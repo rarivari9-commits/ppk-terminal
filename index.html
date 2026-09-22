@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="strict-origin-when-cross-origin"><title>Путь после конца / Терминал</title><style>html,body{margin:0;min-height:100%;background:#030a07;color:#abc8b5;font:14px monospace}</style></head><body>
+<div id="ppk-bootstrap" role="status" style="position:fixed;inset:0;display:grid;place-items:center;background:#030a07;color:#abc8b5">Подключение терминала…</div>
+<script>
+(()=>{const allowed=['terminal','database','map','factions','aisum','trade','world'],key=new URLSearchParams(location.search).get('node')||'terminal';const s=document.createElement('script');s.src='./loader.js?v=1';s.dataset.ppkNode=allowed.includes(key)?key:'terminal';s.onerror=()=>{document.getElementById('ppk-bootstrap').textContent='Не найден loader.js. Загрузите весь комплект файлов.'};document.head.append(s)})();
+</script>
+</body></html>
