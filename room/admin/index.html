@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Архив конвоя · Путь после конца</title>
+  <link rel="stylesheet" href="admin.css">
+  <script src="../public-room.js"></script>
+  <script src="../private-api.js"></script>
+  <script src="admin.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-inner"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <strong>Путь после конца</strong><span class="bar-divider"></span><span class="subbrand">Архив конвоя</span>
+      <button id="signout" class="out" hidden>Выйти</button>
+    </div>
+  </header>
+  <main>
+    <div id="status" role="status" aria-live="polite" hidden></div>
+    <section id="gate" class="gate" hidden>
+      <div class="card gate-card">
+        <div class="kicker">Доступ администратора</div>
+        <h1>Архив конвоя</h1>
+        <p class="lede">Учётные записи игроков и выдача коллекционных находок.</p>
+        <form id="login-form">
+          <label>Логин<input name="login" required maxlength="100" autocomplete="username" spellcheck="false" autocapitalize="none"></label>
+          <label>Пароль<input type="password" name="password" required maxlength="512" autocomplete="current-password"></label>
+          <button class="primary" type="submit">Войти в архив <span aria-hidden="true">↗</span></button>
+        </form>
+      </div>
+    </section>
+    <section id="workspace" hidden>
+      <div class="mast">
+        <div><div class="kicker">Управление коллекциями</div><h1>Архив конвоя</h1></div>
+        <div class="operator"><i aria-hidden="true"></i><span id="operator"></span></div>
+      </div>
+      <nav class="switcher" aria-label="Разделы архива">
+        <button id="open-players" aria-pressed="true">Игроки <span id="user-count"></span></button>
+        <button id="open-library" aria-pressed="false">Каталог находок <span id="item-count"></span></button>
+      </nav>
+      <section id="players-tab" aria-label="Игроки">
+        <div class="split">
+          <aside class="directory card">
+            <div class="pad"><h2>Игроки</h2><label class="search-label">Поиск по логину<input id="search" type="search" autocomplete="off" placeholder="Введите логин"></label></div>
+            <div id="users" class="users"></div>
+            <div class="pad issue"><button id="create-user" class="primary">Выдать аккаунт <span aria-hidden="true">+</span></button></div>
+          </aside>
+          <article id="player" class="card player"></article>
+        </div>
+      </section>
+      <section id="library-tab" class="card library" hidden>
+        <div class="player-head"><h2>Каталог находок</h2><button id="import-tape" class="primary small">Добавить находку</button></div>
+        <p class="muted">Находки, для которых можно выпустить персональный код.</p>
+        <div id="items" class="items"></div>
+      </section>
+    </section>
+  </main>
+  <dialog id="modal" aria-labelledby="dialog-title" aria-describedby="dialog-desc">
+    <div class="modal-top"><div class="kicker">Архив конвоя</div><button id="close-dialog" class="close" type="button" aria-label="Закрыть">×</button></div>
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-desc" class="muted"></p>
+    <p id="dialog-error" role="alert" class="error" hidden></p>
+    <div id="dialog-body"></div>
+  </dialog>
+  <noscript>Для входа в архив включите JavaScript в браузере.</noscript>
+</body>
+</html>

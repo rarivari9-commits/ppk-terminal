@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="168 462 1718 169" width="1718" height="169" role="img" aria-labelledby="title">
+  <title id="title">THE PATH AFTER THE END</title>
+  <defs>
+    <path id="t" d="M0 0H57V12H33V75H21V12H0Z"/>
+    <path id="h" d="M80 0H92V148H80V81H43L27 98V115H15V81H0V69H15V40H27V82L39 69H80Z"/>
+    <path id="e" d="M0 0H59V12H12V63H59V75H0ZM30 29H46V41H30Z"/>
+    <path id="p" d="M27 0H39V39H68C81 39 90 48 90 60C90 72 82 80 70 80V92H58V69H68C74 69 78 66 78 60C78 54 74 51 68 51H39V64H27ZM0 65H20L39 84V150H27V89L15 77H0Z"/>
+    <path id="a" d="M0 75L34 0H47L83 75H68L41 15L14 75Z"/>
+    <path id="f" d="M0 0H59V12H12V75H0ZM30 29H46V41H30Z"/>
+    <path id="r" d="M27 0H39V39H68C81 39 90 48 90 60C90 71 82 78 70 80V86L108 114H88L59 92V69H68C74 69 78 66 78 60C78 54 74 51 68 51H39V63H27ZM0 65H20L39 84V149H27V89L15 77H0Z"/>
+    <path id="n" d="M20 0H32V34L79 81V36H91V109L32 50V72H0V60H20ZM20 81H32V144H20Z"/>
+    <path id="d" d="M27 0H39V30H65C83 30 95 46 95 66C95 87 85 104 65 104H39V126H27V79L14 68H0V56H18L39 75V92H64C76 92 83 82 83 66C83 51 76 42 64 42H39V55H27Z"/>
+    <g id="path">
+      <use xlink:href="#p" x="470.5" y="471.5"/>
+      <use xlink:href="#a" x="571.4" y="510.9"/>
+      <use xlink:href="#t" x="663.7" y="510.9"/>
+      <use xlink:href="#h" x="730.6" y="471.3"/>
+    </g>
+    <g id="end">
+      <use xlink:href="#e" x="1614.0" y="511.8"/>
+      <use xlink:href="#n" x="1682.3" y="477.8"/>
+      <use xlink:href="#d" x="1781.6" y="482.1"/>
+    </g>
+  </defs>
+  <g fill="#060706">
+    <use xlink:href="#t" x="179.2" y="510.8"/>
+    <use xlink:href="#h" x="246.0" y="471.3"/>
+    <use xlink:href="#e" x="349.0" y="510.8"/>
+    <use xlink:href="#path" transform="translate(-11.5)"/>
+    <use xlink:href="#a" x="863.3" y="511.2"/>
+    <use xlink:href="#f" x="957.0" y="511.2"/>
+    <use xlink:href="#t" x="1026.0" y="511.3"/>
+    <use xlink:href="#e" x="1093.6" y="511.3"/>
+    <use xlink:href="#r" x="1162.7" y="472.8"/>
+    <use xlink:href="#t" x="1322.4" y="511.7"/>
+    <use xlink:href="#h" x="1389.1" y="472.2"/>
+    <use xlink:href="#e" x="1491.8" y="511.7"/>
+    <use xlink:href="#end" transform="translate(-11.5)"/>
+  </g>
+  <g fill="#fff200">
+    <use xlink:href="#path"/>
+    <use xlink:href="#end"/>
+  </g>
+</svg>

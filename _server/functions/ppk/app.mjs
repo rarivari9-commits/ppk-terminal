@@ -1,0 +1,304 @@
+import { Repository } from './supabase.mjs';
+
+const browserOrigins = new Set([
+  'https://rarivari9-commits.github.io',
+  'https://neidksalotil-inspiration.ru',
+  'https://tea-palace.tilda.ws',
+]);
+const encoder = new TextEncoder();
+const now = () => Math.floor(Date.now() / 1000);
+const maxFile = 40 * 1024 * 1024;
+const formats = {
+  cassette: { 'audio/mpeg': 'mp3' }, vinyl: { 'audio/mpeg': 'mp3' },
+  vhs: { 'video/mp4': 'mp4' }, object: { 'image/jpeg': 'jpg', 'image/png': 'png' },
+};
+const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+const random = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+const hash = async text => hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
+const dummyVerifier = '0'.repeat(32) + ':' + '0'.repeat(64);
+const denied = 'Требуется вход в учётную запись.';
+const invalidCode = 'Этот код недоступен для вашей учётной записи.';
+const accountFields = 'id,login,active,epoch';
+
+class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+function fail(code, message) { throw new ApiError(code, message); }
+const result = (data, status = 200) => ({data, status});
+
+function equal(a, b) {
+  if (typeof a !== 'string' || a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < b.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return mismatch === 0;
+}
+export async function verifier(password, salt = random(16)) {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bytes = Uint8Array.from(salt.match(/../g), s => parseInt(s, 16));
+  const bits = await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:100000,salt:bytes}, key, 256);
+  return salt + ':' + hex(bits);
+}
+function loginName(value) {
+  const text = typeof value === 'string' ? value.trim().normalize('NFKC') : '';
+  return /^[\p{L}\p{N}_.-]{2,64}$/u.test(text) ? text : '';
+}
+function positiveId(value) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : 0;
+}
+function sessionInfo(s) {
+  return s ? {user:{id:s.uid,login:s.login,role:s.uid === 0 ? 'admin' : 'player'},csrf:s.csrf} : {user:null,csrf:null};
+}
+function viewItem(row, owned = false) {
+  const {id,title,description,color} = row;
+  const kind = /^uploads\/(cassette|vhs|vinyl|object)-/.exec(row.media_key)?.[1] || 'cassette';
+  const item = {id,title,description,color,kind};
+  if (owned) {
+    item.media = '/api/media/' + id;
+    if (kind === 'cassette' || kind === 'vinyl') item.audio = '/api/audio/' + id;
+  }
+  return item;
+}
+
+async function readBytes(request, max) {
+  if (Number(request.headers.get('Content-Length')) > max) fail(413, 'Слишком большой запрос.');
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks = [];
+  let length = 0;
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    length += part.value.length;
+    if (length > max) {
+      await reader.cancel();
+      fail(413, 'Слишком большой запрос.');
+    }
+    chunks.push(part.value);
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  return bytes;
+}
+
+async function jsonBody(request) {
+  if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') fail(415, 'Нужен JSON.');
+  const bytes = await readBytes(request, 8192);
+  try {
+    const value = JSON.parse(new TextDecoder().decode(bytes));
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  } catch {}
+  fail(400, 'Неверные параметры.');
+}
+
+async function rate(repo, key, quota, period) {
+  if (!await repo.rpc('limit', {p_bucket:await hash(key), p_quota:quota, p_period:period})) {
+    fail(429, 'Слишком много попыток. Попробуйте позже.');
+  }
+}
+async function settings(repo) {
+  return (await repo.select('settings',{id:'eq.1',select:'admin_login,admin_verifier'}))[0];
+}
+async function login(repo, request, data) {
+  const name = loginName(data.login);
+  if (!name || typeof data.password !== 'string' || data.password.length > 512 || !['admin','player'].includes(data.role)) {
+    fail(401, 'Неверный логин или пароль.');
+  }
+  const peer = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  await rate(repo, 'login-ip/' + peer, 35, 300);
+  await rate(repo, 'login-name/' + data.role + '/' + name.toLowerCase(), 25, 300);
+  let stored, uid, epoch, displayName;
+  const admin = data.role === 'admin';
+  if (admin) {
+    const config = await settings(repo);
+    if (config && name.toLowerCase() === config.admin_login.toLowerCase()) {
+      uid = 0; epoch = 0; displayName = config.admin_login; stored = config.admin_verifier;
+    }
+  } else {
+    const user = (await repo.rpc('lookup_login', {p_login:name}))[0];
+    if (user?.active) {
+      uid = user.id; epoch = user.epoch; displayName = user.login; stored = user.verifier;
+    }
+  }
+  const target = /^[a-f0-9]{32}:[a-f0-9]{64}$/.test(stored || '') ? stored : dummyVerifier;
+  const actual = await verifier(data.password, target.slice(0,32));
+  if (!equal(actual,target) || uid === undefined || target === dummyVerifier) fail(401, 'Неверный логин или пароль.');
+  const token = random(32), csrf = random(24);
+  await repo.write('sessions','POST',{},{
+    digest:await hash(token),uid,epoch,csrf,expires:now()+(admin?8*3600:7*86400),admin_tag:admin?await hash(target):null,
+  });
+  return result({...sessionInfo({uid,login:displayName,csrf}),token});
+}
+
+async function resolveSession(repo, request) {
+  const token = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('Authorization') || '')?.[1];
+  if (!token) return null;
+  const digest = await hash(token);
+  const session = (await repo.select('sessions',{digest:'eq.'+digest,expires:'gt.'+now(),select:'digest,uid,epoch,csrf,admin_tag'}))[0];
+  if (!session) return null;
+  if (session.uid === 0) {
+    const config = await settings(repo);
+    if (!config?.admin_verifier || !equal(session.admin_tag, await hash(config.admin_verifier))) return null;
+    return {...session, login:config.admin_login};
+  }
+  const user = (await repo.select('accounts',{id:'eq.'+session.uid,active:'eq.true',epoch:'eq.'+session.epoch,select:accountFields}))[0];
+  return user ? {...session, login:user.login} : null;
+}
+
+async function adminList(repo) {
+  const [users,items,codes] = await Promise.all([
+    repo.select('accounts',{select:'id,login,active',order:'login.asc,id.asc'},true),
+    repo.select('items',{select:'id,title,description,color,media_key',order:'id.asc'},true),
+    repo.select('codes',{select:'id,uid,item,hint,active,redeemed',order:'id.desc'},true),
+  ]);
+  const grants = new Map();
+  for (const code of codes) {
+    if (!grants.has(code.uid)) grants.set(code.uid,[]);
+    grants.get(code.uid).push({id:code.id,itemId:code.item,hint:code.hint,active:code.active,redeemed:code.redeemed !== null});
+  }
+  return result({users:users.map(u=>({...u,codes:grants.get(u.id)||[]})),items:items.map(item=>viewItem(item))});
+}
+
+async function adminWrite(repo, path, data) {
+  if (path === '/admin/users') {
+    const name = loginName(data.login);
+    const admin = await settings(repo);
+    if (!name || name.toLowerCase() === admin?.admin_login.toLowerCase()) fail(400,'Проверьте логин игрока.');
+    const password = random(16);
+    try {
+      const [user] = await repo.write('accounts','POST',{select:'id,login'},{login:name,verifier:await verifier(password)});
+      return result({...user,password},201);
+    } catch (error) {
+      if (error.databaseCode === '23505') fail(409,'Такой логин уже занят.');
+      throw error;
+    }
+  }
+  const userRoute = /^\/admin\/users\/(\d+)\/(reset|status)$/.exec(path);
+  if (userRoute) {
+    const reset = userRoute[2] === 'reset';
+    if (!reset && typeof data.active !== 'boolean') fail(400,'Проверьте статус аккаунта.');
+    const password = reset ? random(16) : null;
+    const [user] = await repo.rpc('reset_account',{
+      p_uid:positiveId(userRoute[1]),p_verifier:password ? await verifier(password) : null,p_active:reset ? null : data.active,
+    });
+    if (!user) fail(404,'Игрок не найден.');
+    return result(password ? {...user,password} : {ok:true});
+  }
+  if (path === '/admin/codes') {
+    const code = random(12).toUpperCase().match(/.{4}/g).join('-');
+    const [issued] = await repo.rpc('issue',{
+      p_uid:positiveId(data.userId),p_item:positiveId(data.itemId),p_digest:await hash(code.replaceAll('-','')),p_hint:code.slice(-4),
+    });
+    if (!issued) fail(409,'Проверьте игрока, запись и уже выданные коды.');
+    return result({id:issued.id,code},201);
+  }
+  const revoked = /^\/admin\/codes\/(\d+)\/revoke$/.exec(path);
+  if (revoked) {
+    const rows = await repo.write('codes','PATCH',{id:'eq.'+positiveId(revoked[1]),select:'id'},{active:false});
+    if (!rows.length) fail(404,'Код не найден.');
+    return result({ok:true});
+  }
+  fail(404,'Команда не найдена.');
+}
+
+function validMedia(bytes, mime) {
+  const prefix = String.fromCharCode(...bytes.subarray(0,16));
+  if (mime === 'audio/mpeg') return prefix.startsWith('ID3') || bytes[0] === 255 && (bytes[1]&224) === 224;
+  if (mime === 'video/mp4') return bytes.length >= 12 && prefix.slice(4,8) === 'ftyp';
+  if (mime === 'image/png') return prefix.startsWith('\x89PNG\r\n\x1a\n');
+  return mime === 'image/jpeg' && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+}
+async function upload(repo, request, query) {
+  const kind = query.get('kind') || 'cassette';
+  const mime = request.headers.get('Content-Type')?.split(';')[0];
+  if (!Object.hasOwn(formats,kind) || !Object.hasOwn(formats[kind],mime)) fail(415,'Формат не подходит для выбранного предмета.');
+  const title=(query.get('title')||'').trim(),description=(query.get('description')||'').trim(),color=query.get('color')||'#589e94';
+  if (!title || title.length>100 || description.length>1500 || !/^#[a-f\d]{6}$/i.test(color)) fail(400,'Проверьте описание, название и цвет.');
+  const bytes = await readBytes(request,maxFile);
+  if (bytes.length<4 || !validMedia(bytes,mime)) fail(415,'Содержимое файла не соответствует выбранному формату.');
+  const key='uploads/'+kind+'-'+random(20)+'.'+formats[kind][mime];
+  await repo.put(key,bytes,mime);
+  try {
+    const [row] = await repo.write('items','POST',{select:'id,title,description,color,media_key'},{
+      title,description,color,media_key:key,mime,byte_size:bytes.length,
+    });
+    return result({item:viewItem(row)},201);
+  } catch (error) {
+    // A lost database response may still have committed. Recheck before discarding the object.
+    const [existing] = await repo.select('items',{media_key:'eq.'+key,select:'id,title,description,color,media_key'});
+    if (existing) return result({item:viewItem(existing)},201);
+    await repo.remove(key);
+    throw error;
+  }
+}
+
+async function route(repo, request) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/^\/(?:functions\/v1\/)?ppk(?=\/|$)/,'');
+  const write = request.method === 'POST';
+  if (!write && request.method !== 'GET') fail(405,'Метод недоступен.');
+  if (path === '/login' && write) return login(repo,request,await jsonBody(request));
+  const session = await resolveSession(repo,request);
+  if (path === '/session' && !write) return result(sessionInfo(session));
+  if (!session) fail(401,denied);
+  if (path === '/logout' && write) {
+    await repo.write('sessions','DELETE',{digest:'eq.'+session.digest,select:'digest'});
+    return result(sessionInfo(null));
+  }
+  if (path === '/admin' || path.startsWith('/admin/')) {
+    if (session.uid !== 0) fail(403,'Требуется учётная запись администратора.');
+    if (path === '/admin' && !write) return adminList(repo);
+    if (path === '/admin/catalog' && write) return upload(repo,request,url.searchParams);
+    if (write) return adminWrite(repo,path,await jsonBody(request));
+    fail(404,'Страница не найдена.');
+  }
+  if (!session.uid) fail(403,'Требуется учётная запись игрока.');
+  if (path === '/collection' && !write) {
+    const items = await repo.rpc('owned',{p_uid:session.uid,p_item:null});
+    return result({items:items.map(row=>viewItem(row,true))});
+  }
+  if (path === '/redeem' && write) {
+    await rate(repo,'redeem/'+session.uid,30,300);
+    const data = await jsonBody(request);
+    const value = typeof data.code === 'string' ? data.code.toUpperCase().replace(/[\s-]/g,'') : '';
+    if (!/^[0-9A-F]{24}$/.test(value)) fail(400,invalidCode);
+    const [item] = await repo.rpc('redeem',{p_uid:session.uid,p_digest:await hash(value)});
+    if (!item) fail(400,invalidCode);
+    return result({item:viewItem(item,true)});
+  }
+  const media = /^\/media-url\/(\d+)$/.exec(path);
+  if (media && !write) {
+    const [item] = await repo.rpc('owned',{p_uid:session.uid,p_item:positiveId(media[1])});
+    if (!item) fail(404,'Запись недоступна.');
+    const expiresIn=300;
+    return result({url:await repo.signedUrl(item.media_key,expiresIn),expiresIn});
+  }
+  fail(404,'Страница не найдена.');
+}
+
+export function createHandler(config, repo = new Repository(config.project,config.serviceKey)) {
+  return async request => {
+    const origin = request.headers.get('Origin');
+    const headers = {
+      'Cache-Control':'private, no-store','Content-Type':'application/json; charset=utf-8',
+      'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Origin',
+    };
+    if (origin) {
+      if (!browserOrigins.has(origin)) return new Response(null,{status:403,headers});
+      headers['Access-Control-Allow-Origin']=origin;
+    }
+    if (request.method === 'OPTIONS') {
+      return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers':'Authorization, Content-Type, X-CSRF-Token, apikey','Access-Control-Max-Age':'600'}});
+    }
+    try {
+      const {data,status}=await route(repo,request);
+      return new Response(JSON.stringify(data),{status,headers});
+    } catch (error) {
+      if (error instanceof ApiError) return new Response(JSON.stringify({error:error.message}),{status:error.status,headers});
+      console.error('PPK service request failed',error.name);
+      return new Response(JSON.stringify({error:'Сервис временно недоступен.'}),{status:503,headers});
+    }
+  };
+}
