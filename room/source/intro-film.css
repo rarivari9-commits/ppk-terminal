@@ -1,0 +1,236 @@
+/* The cover, cinema and account projection occupy the same aperture. */
+#room-loading[data-phase="film"] #intro-footer { visibility:hidden;pointer-events:none; }
+#room-loading[data-phase="film"] #intro-art { pointer-events:none; }
+#room-loading[data-phase="film"] #intro-art .intro-art-title { visibility:hidden; }
+#room-loading.art-consumed { background:#030404; }
+#room-loading.art-consumed #intro-art { visibility:hidden; }
+#intro-film {
+  position:absolute;inset:0;z-index:3;isolation:isolate;overflow:hidden;
+  color:#f5efdc;touch-action:manipulation;-webkit-user-select:none;user-select:none;outline:none;
+}
+.intro-film-screen,.intro-film-glass,#intro-film::after { position:absolute;inset:0;pointer-events:none; }
+.intro-film-screen { background:#000;opacity:0;transition:opacity .86s cubic-bezier(.42,0,.25,1); }
+#intro-film.is-in .intro-film-screen { opacity:1; }
+#intro-film-video { display:block;width:100%;height:100%;object-fit:contain;background:#000; }
+.intro-film-glass {
+  background:radial-gradient(ellipse at center,transparent 59%,rgb(5 6 8 / .26) 100%),
+    repeating-linear-gradient(to bottom,transparent 0 2px,rgb(4 9 11 / .10) 2px 3px);
+}
+.intro-film-lockup { position:absolute;pointer-events:none;text-align:center; }
+.intro-film-wordmark { position:relative;isolation:isolate;width:100%; }
+.intro-film-wordmark img { display:block;width:100%;height:auto; }
+.intro-film-wordmark img.intro-film-wordmark-light {
+  position:absolute;inset:0;opacity:0;transition:opacity .75s ease;mix-blend-mode:screen;
+  filter:grayscale(1) invert(1) brightness(.64) contrast(8) brightness(.92);
+}
+#intro-film.is-in .intro-film-wordmark-light { opacity:1; }
+.intro-film-ideal {
+  display:block;opacity:0;margin-top:clamp(8px,1.55vh,22px);color:#e9e4d3;
+  font:500 clamp(16px,2.2vw,39px)/1.1 Georgia,'Times New Roman',serif;
+  letter-spacing:.29em;text-indent:.29em;text-transform:uppercase;text-shadow:0 0 12px #fff8bd38;
+  transition:opacity .22s ease;
+}
+.intro-film-lockup[data-ideal] .intro-film-ideal { opacity:1; }
+/* Tektur by Adam Jagosz; embedded Cyrillic lettering subsets.
+Copyright 2023 The Tektur Project Authors (https://www.github.com/hyvyys/Tektur)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+*/
+@font-face { font-family:'Film Tektur';font-style:normal;font-weight:900;font-display:swap;src:url('data:font/woff2;base64,d09GMgABAAAAAAVcABAAAAAACvQAAAUBAAEBSAAAAAAAAAAAAAAAAAAAAAAAAAAAGiIbgVYccAZgP1NUQVQyAHQRCAqIHIYUATYCJAN0CzwABCAFg3wHIAwHG5oIM6N2e1C6B/FfHMRjXKNI2BLcDu7sQNCuyUpd/aBI54GBR7eUUrpIIkGir+nuptX0P/duczw82X3fudX1MP0thCs62hh09DeUMOgAMGvN5KCwm5s6IOsesEi2XnS+dR+oTd8+wfOpdE6zh9epKGUwefOhEUl19DBxLPUjmqLtgR/oDaODItq2Fxvg46zKoijbdr7RBvS2hzqrQhFLZte+hEBnQFLorIvQzUBhsMFCoDTVYmn12s27dT34zJOO0V+GqmLbOBBHH3rScZoI2LKEk5Qmc7rKEPsafLdJi85C5+pHoaX6XDJVxkIbFWpQ/Vs9g4C8q553D1lnPfTRX5J07kihP1Is6aIAC1LBtBXjrbZTBg/cfvThJx16tLnHHHjKcebOIC0r1+0cLmVVl4c45viDj6mumtRWOZoMqujRuuolp6HFJQrSVanCpm527GdmTAbyKaj+97eilwzPU4pvO950qF1AsWmanp7DcA2R+ubpLTBaOv2QU46IOqcffsQp0RCSEESX4hKQUJzhQpCs7AAX6a6QDbcsd889c/88KA/LI/OUqkIB7M0ekkfkyeXVZ9VBa1srfOv/rf+2/tP6d+tPAf5viKrSDWEIWIhB+IqYjrnYzIeSGMKabmdU4JRalUIt0kFKkpSOZoZECzTMSMUsxdHIwtQXhBHCitylHgWylg0QUeF2uYlcWEylL5NIk2KMNEBUHZKxUhng4YzambsMraM/3FCPDqUotFTJPrl49WhQYceYvFbPPdvk6KAm7RicwFus3jbMqRSWrOprIJlSoYzDziX4QKQ73b8wdO9uELYusxI5T9lh8ubOynZVFlhd1iC+/i3Pp8Xs++J3k175hPWvuaQjk0ChvjAsAk1cUZo0c1Fnz7ZGfziFwrDjtZHrx4NEbXcuT+ffcM9g5YOP8Wns17hH7F4pL3PQH51A0YerCQDcefcLJY5io3ht3Ft65ehXm/V78Llu97bu4BDOd3tCeHXHCm9tHfXs19PavRl/t/ItUdsf21hH3L9NV5g5s+hv9V+SOXaNANXMyQNRNgTMoW+M/b8/Lch44335fmPfPrvhjVfIDJ+a8/axAcXL/1eeLTyX/+nyQgj7EmeXpgwJOs5vz1t87oRILYjfim8WJVtJ2B//VfyN3QgUyuXpi6+3OYNMOWMD23izMW3IMnF1C/sXI7G48K/yqdvXKK1gzK1Ur0tucAGugevgBrgTOIObu5fo0u0KNdLK9JyhM2QMJu5Gpj7AAVMGiZDxMrsknleHAKx442XPjycEItZv2zuD+3db/JdLKr6FD26biOGbhbGM6hR/cnoOdQkEPw3hkyEAMQkHH5JWG+o2aZ1amm1ovGVAvGAoi0xz+vcp41UD0loTnSkr3aibKngyFXqbh4emA9RqV3049j5lmpiK7/V2U4X6VYEh+ir0UIgfgmOgdJ5C5BbchBWEzm4SJF3dJyjM9IwgG+xHQc3CaPLrBsdKQFDL2E/Q0DnWgZvztEEYktQaq07aBgwIi8FiI8WghTxsi9xg1CH5OrWspcnFkKCSMAB1Vo8QQu1j0OhFdLr5kaO1SY3naWykNamVdGA1Wa16errFREGmsKWtnaeiQcekMRhccUJzg1LsMoU6T6plIYBSdQVmS9UqJEGmrdWgklQr9FU/nSaksRk1STll0uYSKGt5kc2J5581ye0JVENYUP1UVL0P5WsBAA==') format('woff2'); }
+@font-face { font-family:'Film Tektur';font-style:normal;font-weight:680;font-display:swap;src:url('data:font/woff2;base64,d09GMgABAAAAAAVQABAAAAAACuQAAAT0AAEBSAAAAAAAAAAAAAAAAAAAAAAAAAAAGiIbgVYccAZgP1NUQVQkAHQRCAqIMIYSATYCJAN0CzwABCAFg2YHIAwHG3QIUZRQzrsIfiRkbnpqRmu1bEIUvU3JIovSO4gSpcUX8yYenj/Ge+7972dYA3VuFtmW4BOa4MgztPL5jzrtfUkOSHIR3QMOHCAHEJy0HbZbRsT5eBtx/vXyF+IE5mphOhViaicFsPZ1A3xxaZrLplcr3QIcoIBHpDcsjWrHWAGMBfDAUirnm9VuP/4P9Pb2b2FeJaaBNhVO//sUAnQASJxmIqMWkCVLCIE2XqewnVduBTByabPXwBwB1H+q1QHiVrHXggukYgKTMtI+6QgB7BlLt8u4aUTXW8FdTyQvAZbdwBlAfa/fwMG29yjfHwRt3LQ5DKMjDpkjoykTB8O5Otvu5Jc8IGBh+7ZrvWIdR25n7RaO5Fhd21cfWOR+TTk6cbudb+Q23rbvBLO426ONmCTyHHvNgHyYLoBdEXqcxYHYBwwzYPn7byZ+Yax4Gn7/P6ax0rCxNifzGxjjRPNfJwwAyAcFu0IO4MG1ik1OEEjQAAZwxHOEzLmM4QTL2TJWJspcWSyrZUvx1IoWmZIsl7Wyr7a+qpt/fr7hS7++P77fv9++bwX4u4Hqv24QlgHLYBC8gxgH82A3vIpsQn7Wh6lCWIYWrVXugKzELEItAtJuqTVvynWUy6XFTK9kuaSYqdJmUoZkIK5icsgmyfaWce8IAh2GGeZhEzoDV3uvCU2RTMkCxRRXQnLJLAtBFtBpzRkNSSZkUaRAbRQmTWYQgVtJmZIJme5Eo0Ia1xzkKm0KxSRpxNu5HJVcRmQ8pqKKK6biKhKVMWlqMkmT8mZZl9nclNQZisXVuj+L53BZkvpZQBsK6lIg9/DGE6ktUxGSM2NSReUiSnlIN2/ZKj4SRN+kIKUEdhtnamYmd/t2ffg7iy11FtrRHWgpkEjctxN1yulLOMpNAYTOZvEVPOGf6oSzhDmYdpUW7uOCq4LmIaXEEDO4QFmphsMGMAI1FZ4XwhCIqKuqO61qvtaJNCkIj48/+2sM1pFMpNddXAldvf1HBhBKgcKYOQxgzOVVT4DqMaq8uDxinhfD5mQaoIP5zX35JoticabjHiz6rDCrvifLGNa0MHbCj88cDFRkedex4P8KdLNSYmK7D2x1p4F5w/r5WhXauH4WnRUYIygM5flLdWcioKJtTWitRUYzMbEShUtfQE2B2qg8vVa1vKCooCbsgHdYSlo1CRJBW73QnWHHegKjMUcTmB44GOAAJygQ4NovQWf3IwryJPvGk+N20uIbOZeQvf7dcphmIz5JJyF+SxTkgVfe+PwQg0DEtX92bzA9euobdfLf8OS5xFP4cILO4jWBd9g30IQBAn4HuTvguNUEELjN4byEFX8gL0NlGp5k2JtjPFmCJ4fYmxqTCfRkonXYc54btczQlKfM5wYtqOiOMaUakxmM7TVP/YkJKASGzeDGcfQrOAZo1cNRcQMegUxJtMdKZsR7JXfAF6Ww5L/ScCJcCoeluIAhvozU9Tmho4KL2jo29VSVVdgsB/gdcJAloKLIH1pUZxvosdzT01ZTlKeFztNLbRXtYp9l13iLbR19J/j4rA+aeJVVCb85kOOV19bkU7FpaNOmPt+co7ul//GBorKBhqye/bz8/A476byCrKaTtDGefNBGn4WELLtAr2prsWbJl5XYeu22hr74d/c6zusgv+TM0rCqQrUirHjSUQ6M1Toc0Pg4/tM/i3wAAA==') format('woff2'); }
+.intro-film-quote {
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:.17em;padding:2.5vw;
+  pointer-events:none;text-align:center;text-transform:uppercase;
+  font:900 clamp(13px,min(8.2vw,14.4vh),186px)/.94 'Film Tektur',sans-serif;
+  letter-spacing:-.027em;color:#ffe14d;
+  text-shadow:.018em .026em #201509,0 .035em .11em #080609;
+}
+.intro-film-quote::before {
+  content:"";position:absolute;inset:6% 0;
+  background:radial-gradient(ellipse at center,#100b0db0 0%,#10090d55 34%,transparent 71%);
+}
+.intro-film-quote-line,.intro-film-quote-question { position:relative;white-space:nowrap; }
+.intro-film-quote-question {
+  min-height:1em;font-size:.51em;font-weight:680;line-height:1.15;
+  letter-spacing:.075em;color:#ffec86;
+}
+.intro-film-quote span { position:relative;display:inline-block; }
+.intro-film-quote span:not(.lit) { display:none; }
+.intro-film-quote span.lit { animation:intro-ink-impact .37s cubic-bezier(.12,.72,.28,1) both; }
+.intro-film-quote span.lit::before,.intro-film-quote span.lit::after {
+  content:attr(data-ink);position:absolute;inset:0;pointer-events:none;
+  color:#ffef98;opacity:0;
+}
+.intro-film-quote span.lit::before {
+  text-shadow:-.038em 0 #bd6323;
+  animation:intro-ink-tear .44s steps(1,end) both,intro-ink-tracking 1.74s .7s steps(1,end) infinite;
+}
+.intro-film-quote span.lit::after {
+  color:#ffc22b;text-shadow:.025em 0 #fff4ad;
+  animation:intro-ink-echo .46s steps(1,end) both,intro-ink-tracking 2.05s 1.31s steps(1,end) infinite reverse;
+}
+@keyframes intro-ink-impact {
+  0% {transform:translateX(-.085em) scale(1.08,.82) skewX(-11deg);}
+  20% {transform:translateX(.045em) scale(.98,1.045) skewX(5deg);}
+  46% {transform:translateX(-.024em) scale(1.015,.99) skewX(-2deg);}
+  100% {transform:none;}
+}
+@keyframes intro-ink-tear {
+  0% {opacity:.99;clip-path:inset(11% 0 43%);transform:translateX(-.24em);}
+  18% {opacity:.95;clip-path:inset(34% 0 41%);transform:translateX(.17em);}
+  39% {opacity:1;clip-path:inset(43% 0 45%);transform:translateX(-.19em);}
+  61% {opacity:.82;clip-path:inset(20% 0 62%);transform:translateX(.09em);}
+  83% {opacity:.65;clip-path:inset(58% 0 33%);transform:translateX(-.045em);}
+  100% {opacity:0;}
+}
+@keyframes intro-ink-echo {
+  0% {opacity:.94;clip-path:inset(59% 0 15%);transform:translateX(.20em);}
+  21% {opacity:.88;clip-path:inset(70% 0 18%);transform:translateX(-.14em);}
+  44% {opacity:.91;clip-path:inset(54% 0 35%);transform:translateX(.13em);}
+  69% {opacity:.75;clip-path:inset(65% 0 23%);transform:translateX(-.085em);}
+  100% {opacity:0;}
+}
+@keyframes intro-ink-tracking {
+  0%,9%,55%,66%,100% {opacity:0;}
+  3% {opacity:.91;clip-path:inset(25% 0 58%);transform:translateX(.125em);}
+  7% {opacity:.7;clip-path:inset(48% 0 42%);transform:translateX(-.084em);}
+  60% {opacity:.82;clip-path:inset(65% 0 21%);transform:translateX(-.105em);}
+}
+.intro-film-skip {
+  position:absolute;right:max(20px,3vw,env(safe-area-inset-right));bottom:max(16px,3vh,env(safe-area-inset-bottom));
+  display:flex;align-items:center;gap:8px;padding:5px;border:0;background:transparent;
+  color:#e6ebdf;opacity:.88;cursor:pointer;touch-action:none;text-align:right;
+  transition:opacity .25s ease;text-shadow:0 1px 5px #000,0 0 13px #000;
+  font:500 clamp(.76rem,1.07vw,.96rem)/1.3 var(--mono,monospace);
+}
+.intro-film-skip:hover,.intro-film-skip:focus-visible,.intro-film-skip[data-holding] { opacity:1; }
+.intro-film-skip:focus:not(:focus-visible) { outline:none; }
+.intro-film-skip:focus-visible { outline:1px solid #bccebb9c;outline-offset:3px; }
+.intro-film-node {
+  position:relative;display:grid;place-items:center;width:clamp(42px,4vw,64px);aspect-ratio:1;
+  border-radius:50%;background:radial-gradient(ellipse,#04100d9c 23%,#02090950 55%,transparent 74%);
+}
+.intro-film-node canvas { width:100%;height:auto; }
+.intro-film-node svg { position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible; }
+.intro-film-ring { fill:none;stroke:#d2ebcf;stroke-width:1.85;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100; }
+.intro-film-recovery {
+  position:absolute;left:50%;top:72%;transform:translate(-50%,-50%);
+  width:min(30rem,92vw);padding:.5rem;text-align:center;background:radial-gradient(ellipse,#030706ed,transparent 75%);
+  font:500 .88rem/1.45 var(--mono,monospace);
+}
+.intro-film-recovery p { margin:0 auto .55rem; }
+.intro-film-recovery button {
+  border:0;border-bottom:1px solid #dad2ac99;background:#111713d9;color:#faf3d7;margin:.2rem;
+  padding:.5rem .72rem;cursor:pointer;font:inherit;
+}
+#intro-film::after { content:"";z-index:5;background:#030404;opacity:0;transition:opacity .58s ease-in-out; }
+#intro-film.is-leaving::after { opacity:1; }
+.intro-film-sr { position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%); }
+@media(max-width:580px) {
+  .intro-film-skip { max-width:75vw;right:max(10px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom)); }
+  .intro-film-skip span { max-width:16em; }
+}
+#intro-film.low-motion .intro-film-glass { background:radial-gradient(ellipse,transparent 56%,#07090a30); }
+#intro-film.low-motion .intro-film-quote span, #intro-film.low-motion .intro-film-quote span::before, #intro-film.low-motion .intro-film-quote span::after { animation:none; }
+#intro-film.low-motion :is(.intro-film-screen,.intro-film-wordmark-light,.intro-film-ideal),#intro-film.low-motion::after { transition-duration:.16s; }
+#room-loading[data-phase="await-room"] :is(#intro-percent,#intro-progress) { display:none; }
+#room-loading[data-phase="await-room"] #intro-loading-status { display:block;text-align:center; }
+/* On widescreen displays the recorded subtitles sit in the bottom matte.
+   Give the hold control its own few lines there, without cropping the picture. */
+@media (min-aspect-ratio:3/2) and (max-aspect-ratio:13/6) {
+  #intro-film { --film-footroom:clamp(20px,4.5vh,38px); }
+  #intro-film-video { box-sizing:border-box;padding-bottom:var(--film-footroom); }
+  .intro-film-quote { bottom:var(--film-footroom); }
+  .intro-film-skip { bottom:max(4px,.65vh,env(safe-area-inset-bottom)); }
+}

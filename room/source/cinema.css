@@ -1,0 +1,34 @@
+#camera-shade {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  background: #010303;
+  opacity: 0;
+  pointer-events: none;
+}
+body.camera-travel { cursor: default; }
+body.camera-travel #room-canvas { cursor: default !important; }
+
+.film-wordmark {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  pointer-events:none;
+}
+.film-wordmark[hidden] { display:none; }
+
+.film-resume-button {
+  position:absolute;
+  z-index:2;
+  inset:50% auto auto 50%;
+  transform:translate(-50%,-50%);
+  padding:.65em 1.15em;
+  border:1px solid #a1c9b677;
+  border-radius:3px;
+  background:#101a16ed;
+  color:#e2f3e8;
+  cursor:pointer;
+}
+.film-resume-button[hidden] { display:none; }

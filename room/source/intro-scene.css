@@ -1,0 +1,66 @@
+.intro-art-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: #08090b;
+}
+.intro-art-stage, .intro-art-layer,
+.intro-art-title, .intro-art-trail, .intro-art-atmosphere, .intro-art-credit {
+  position: absolute;
+}
+.intro-art-stage { left: 0; top: 0; transform-origin: 0 0; }
+.intro-art-atmosphere {
+  pointer-events: none;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, rgb(8 12 17 / .37), transparent 19%, transparent 69%, rgb(7 9 14 / .48) 91%, rgb(5 6 9 / .93)),
+    radial-gradient(ellipse at 53% 47%, transparent 37%, rgb(12 11 20 / .24) 90%, rgb(8 7 13 / .40));
+}
+.intro-art-title { pointer-events: none; display: block; }
+.intro-art-trail { inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.intro-art-credit {
+  display: flex;
+  align-items: center;
+  right: max(3.2vw, env(safe-area-inset-right), 16px);
+  bottom: max(3.4vh, env(safe-area-inset-bottom), 16px);
+  line-height: 1;
+  margin: 0;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  text-shadow: 0 1px 4px #130e08;
+  color: #e9ce70;
+  font: 550 clamp(10px, .85vw, 15px)/1.15 ui-monospace, monospace;
+  letter-spacing: .11em;
+}
+.intro-art-credit img { display: block; height: auto; width: clamp(104px, 10vw, 185px); filter: drop-shadow(0 1px 3px #100d08); }
+@media (max-aspect-ratio: 4/5) {
+  .intro-art-stage {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 7%, black 90%, transparent);
+    mask-image: linear-gradient(to bottom, transparent, black 7%, black 90%, transparent);
+  }
+  .intro-art-atmosphere {
+    background: linear-gradient(to bottom, rgb(8 9 11 / .18) 8%, transparent 35%, transparent 63%, #08090b 92%);
+  }
+  .intro-art-credit { bottom: max(11px, env(safe-area-inset-bottom)); right: max(15px, env(safe-area-inset-right)); }
+}
+.intro-art-ambient { display: none; }
+@media (max-aspect-ratio: 4/5) {
+  .intro-art-ambient {
+    display: block;
+    position: absolute;
+    inset: -26px;
+    pointer-events: none;
+    background-position: 54% center;
+    background-size: cover;
+    opacity: .38;
+    filter: blur(21px) saturate(.62);
+  }
+}
+@media (max-aspect-ratio: 4/5) {
+  .intro-art-title { filter: drop-shadow(0 0 .8px rgb(237 214 177 / .7)); }
+  .intro-art-credit img { width: clamp(123px, 30vw, 156px); }
+}
+
+#intro-film.is-cranking { opacity:0;pointer-events:none; }

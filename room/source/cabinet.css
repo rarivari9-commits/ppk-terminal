@@ -1,0 +1,11 @@
+/* Screen readers and keyboard users operate the same scene objects as a pointer.
+   Visual focus goes through the renderer's material highlight and readout. */
+.cabinet-keyboard-controls {
+  position:absolute;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+  white-space:nowrap;
+  pointer-events:none;
+}
