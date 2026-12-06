@@ -1,7 +1,7 @@
 Путь после конца · звуковые записи
 
-Звуки упакованы в сборку и воспроизводятся с сайта проекта. Все перечисленные
-оригиналы авторы опубликовали на Freesound под CC0 1.0 Universal.
+Звуки упакованы в сборку и воспроизводятся с сайта проекта. Записи Versilian Studios и авторов Freesound
+опубликованы под лицензией CC0 1.0 Universal.
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Грузовик в ангаре
@@ -13,10 +13,15 @@ https://freesound.org/people/canucklovingbrit/sounds/478130/
 
 Реплика в фильме «Идеал»
 Wax_vibe — Cinematic impact.wav. Фрагменты исходной записи смешаны с
-низким ударом, коротким щелчком металла и отражениями помещения. Для
-повтора об обещаниях отдельно синтезированы мембрана барабана,
-удар палочки и дребезг струн малого барабана.
+низким ударом, коротким щелчком металла и отражениями помещения.
 https://freesound.org/people/Wax_vibe/sounds/546622/
+
+Второе произнесение «Все их обещания никогда не будут исполнены»
+Versilian Studios — Versilian Community Sample Library, Snare Drum, Rope Tension.
+Один записанный удар по малому барабану с верёвочным натяжением.
+Выбран дубль RopeSnare_low_tsn_Main_vl3_rr1.wav. Подрезан хвост и выровнен уровень.
+https://versilian-studios.com/vcsl/
+https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Rope%20Tension/Low/RopeSnare_low_tsn_Main_vl3_rr1.wav
 
 Видеомагнитофон
 LukaCafuka — VCR cassette rejection и VCR cassette eject. Из записей механизма

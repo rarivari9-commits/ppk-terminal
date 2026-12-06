@@ -2,24 +2,24 @@
   'use strict';
   const W = 2048, H = 987;
   const media = name => 'media/intro-depth-' + name + '.webp';
-  window.PPK_INTRO_PLATES = {width: W, height: H, poster: 'media/intro-hangar.webp'};
+  window.PPK_INTRO_PLATES = {width: W, height: H, poster: 'media/intro-hangar.webp', ambient: media('hall')};
 
   // Coordinates are in the artist's original frame. Each cutout has its own
   // alpha and restored surface underneath, including the hidden length of the belt.
   const plates = [
     ['hall', 0, 0, W, H, 5],
-    ['posts', 391, 352, 1310, 635, -7],
+    ['cartons', 1627, 786, 248, 130, -2],
+    ['lift-left', 134, 351, 399, 621, -13],
+    ['lift-right', 1420, 351, 285, 621, -13],
     ['truck', 402, 26, 1166, 961, -19],
     ['lamps', 582, 308, 899, 259, -19],
-    ['equipment', 148, 600, 1774, 387, -27],
+    ['toolbox-right', 1690, 835, 283, 100, -27],
     ['barrier', 11, 645, 2014, 342, -43],
     ['figure', 839, 355, 477, 632, -54],
-    ['chain-left', 441, 0, 71, 493, -35],
-    ['chain-right', 1493, 0, 96, 493, -32]
   ];
   const lights = [
-    [176,99,72,324,714], [354,295,46,445,790], [346,549,34,382,928],
-    [1840,161,65,1622,707], [1617,357,44,1455,803], [1758,504,34,1638,870]
+    [151,108,72,316,714], [335,291,46,445,790], [329,551,34,382,928],
+    [1821,161,65,1622,707], [1620,352,44,1455,803], [1756,494,34,1638,870], [1693,565,30,1547,934]
   ];
   function canvas(w,h) {
     const c=document.createElement('canvas'); c.width=w; c.height=h; return c;
@@ -64,13 +64,13 @@
         speed:2.6+rand()*4.8,phase:rand()*6.283, intensity:(near?.11:.19)+rand()*.21, warm:rand()>.25};
     });
     let last=-1,lastVisible=true;
-    return function draw(p){
+    c.drawMotes = function draw(p){
       const visible=!p.reduced;
       if(visible!==lastVisible){c.hidden=!visible;lastVisible=visible;}
       if(!visible || p.t-last<1/24 && last>=0)return;
       last=p.t;g.clearRect(0,0,W,H);
       for(const f of flecks){
-        const time=p.t*f.speed/25+f.phase, depth=near?-60:1;
+        const time=p.t*f.speed/25+f.phase, depth=near?-60:0;
         const x=f.x+Math.sin(time)*16+Math.cos(time*.42)*8+p.x*depth;
         const y=f.y+Math.cos(time*.67)*13+p.y*depth*.49;
         g.fillStyle=f.warm?'#ffe7bb':'#dbdfdf';g.globalAlpha=f.intensity*(.49+.49*Math.sin(time*.6)**2);
@@ -78,74 +78,83 @@
       }
       g.globalAlpha=1;
     };
+    return c;
   }
   function mount(stage,assetURL) {
     const root=document.createElement('div');root.className='intro-depth-scene';stage.append(root);
-    root.setAttribute('aria-hidden','true');
     // The original full painting is the loading/error poster. Switch all planes together.
     root.style.backgroundImage='url("'+assetURL(window.PPK_INTRO_PLATES.poster)+'")';
     const composite=document.createElement('div');composite.className='intro-depth-composite';root.append(composite);
-    let dead=false, complete=false, windowBeam, backDust, frontDust, personCanvas, personCtx, lastHair=-1;
-    const jobs=[], layers=[];
+    let disposed = false, complete = false, windowBeam, backDust;
+    let figure, notice;
+    const jobs = [], layers = [];
     for (const [key,x,y,w,h,depth] of plates) {
-      const el=document.createElement('div');el.dataset.introLayer=key;el.className='intro-depth-plane';
+      const el = document.createElement('div');
+      el.className = 'intro-depth-plane';
+      el.dataset.introLayer = key;
       Object.assign(el.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
-      composite.append(el);const img=new Image();img.decoding='async';img.alt='';img.draggable=false;el.append(img);
-      jobs.push(new Promise(resolve=>{img.onload=()=>resolve(true);img.onerror=()=>resolve(false);
-        img.src=assetURL(key==='lamps'?'media/intro-lamps.webp':media(key));}));
-      const layer={el,img,key,depth};layers.push(layer);
-      if(key==='hall'){windowBeam=windowLight(composite);backDust=particles(composite,false);}
-      if(key==='lamps')el.style.opacity='0';
-      if(key==='figure'){
-        personCanvas=canvas(w,h);personCtx=personCanvas.getContext('2d');
-        personCanvas.hidden=true;el.append(personCanvas);
+      composite.append(el);
+      layers.push({el,key,depth});
+
+      if (key === 'figure') {
+        figure = window.PPKIntroFigure.mount(el, assetURL);
+        jobs.push(figure.ready);
+      } else {
+        const img = new Image();
+        img.decoding = 'async'; img.alt = ''; img.draggable = false;
+        el.append(img);
+        jobs.push(new Promise(resolve => {
+          img.onload = () => resolve(true);
+          img.onerror = () => resolve(false);
+          img.src = assetURL(key === 'lamps' ? 'media/intro-lamps.webp' : media(key));
+        }));
+      }
+      if (key === 'barrier') {
+        notice = window.PPKIntroBarrier.mount(el, stage, assetURL);
+        jobs.push(notice.ready);
+      }
+      if (key === 'lamps') el.style.opacity = '0';
+      if (key === 'hall') {
+        windowBeam = windowLight(composite);
+        backDust = particles(composite, false);
       }
     }
-    frontDust=particles(composite,true);
-    let latest={x:0,y:0,t:0,shakeX:0,shakeY:0,glow:0,reduced:false};
-    function drawing(p) {
-      latest=p;if(dead||!complete)return;
-      for(const {el,img,key,depth} of layers){
-        let x=p.x*depth,y=p.y*depth*.48,extra='';
-        if(key==='hall')extra=' scale(1.022)';
-        if(key==='truck'||key==='lamps'){x+=p.shakeX;y+=p.shakeY;}
-        if(key==='lamps')el.style.opacity=p.glow.toFixed(3);
-        if(key.startsWith('chain')){
-          y=0; // The fastener stays at the roof as the chain pivots below it.
-          const left=key==='chain-left', angle=p.reduced?0:(Math.sin(p.t*(left?.53:.42)+(left?1:4))*.16+p.x*(left?-.28:-.18));
-          extra=' rotate('+angle.toFixed(3)+'deg)';
-        }
-        if(key==='figure'){
-          if(personCtx && !p.reduced){
-            if(lastHair<0||p.t-lastHair>=1/24){
-              lastHair=p.t;
-              personCtx.clearRect(0,0,personCanvas.width,personCanvas.height);
-              // Move a single silhouette. Integer destination rows meet without gaps;
-              // hat and legs stay still, and no copy of the hair remains behind.
-              personCtx.drawImage(img,0,0,477,91,0,0,477,91);
-              for(let top=91;top<396;top+=4){
-                const h=Math.min(4,396-top), v=(top-91)/305;
-                const a=Math.sin(v*Math.PI)**1.35;
-                const drift=a*(2.65*Math.sin(p.t*1.36-v*3)+.71*Math.sin(p.t*2-v*5.5)+.6*p.x);
-                personCtx.drawImage(img,0,top,477,h,drift,top,477,h);
-              }
-              personCtx.drawImage(img,0,396,477,236,0,396,477,236);
-            }
-            personCanvas.hidden=false;img.hidden=true;
-          }else{personCanvas.hidden=true;img.hidden=false;}
-        }
-        pose(el,x,y,extra);
+    const chains = window.PPKIntroChains.mount(composite, stage, lights);
+    const frontDust = particles(composite, true);
+    let latest = {x:0,y:0,t:0,shakeX:0,shakeY:0,glow:0,reduced:false};
+
+    function render(p) {
+      latest = p;
+      if (disposed || !complete) return;
+      for (const {el,key,depth} of layers) {
+        const vehicle = key === 'truck' || key === 'lamps';
+        pose(el, p.x * depth + (vehicle ? p.shakeX : 0),
+          p.y * depth * .48 + (vehicle ? p.shakeY : 0), key === 'hall' ? ' scale(1.022)' : '');
+        if (key === 'lamps') el.style.opacity = p.glow.toFixed(3);
       }
-      pose(windowBeam,p.x*1.5,p.y*1.0,' scale(1.014)');
-      backDust(p);frontDust(p);
+      figure.render(p);
+      chains.render(p);
+      pose(windowBeam,p.x*5,p.y*2.4,' scale(1.022)');
+      pose(backDust,p.x*5,p.y*2.4,' scale(1.022)');
+      backDust.drawMotes(p);
+      frontDust.drawMotes(p);
     }
-    const ready=Promise.all(jobs).then(ok=>{
-      if(dead)return false;
-      if(ok.some(v=>!v))return false;
-      complete=true;drawing(latest);composite.style.visibility='visible';root.style.backgroundImage='none';
+    const ready = Promise.all(jobs).then(results => {
+      if (disposed || !results.every(Boolean)) return false;
+      complete = true;
+      render(latest);
+      composite.style.visibility = 'visible';
+      root.style.backgroundImage = 'none';
       return true;
     });
-    return {ready,render:drawing,destroy(){dead=true;root.remove();if(personCanvas){personCanvas.width=personCanvas.height=1;}}};
+    function destroy() {
+      disposed = true;
+      chains.destroy();
+      figure.destroy();
+      notice.destroy();
+      root.remove();
+    }
+    return {ready, render, destroy};
   }
-  window.PPK_INTRO_DEPTH={mount};
+  window.PPK_INTRO_DEPTH = {mount};
 })();

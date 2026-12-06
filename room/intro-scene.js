@@ -2,7 +2,8 @@
   'use strict';
   const TAU = Math.PI * 2;
   const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
-  const assetURL = src => window.PPK_ROOM_ASSETS?.[src.split('/').pop()] || src;
+  const assetURL = src => window.PPK_ROOM_ASSETS?.[src.split('/').pop()] ||
+    (src.startsWith('media/intro-') && src.endsWith('.webp') ? src + '?v=19' : src);
   const titleBounds = {x:168, y:462, width:1718, height:169};
   const TRAIL_LIFE = 1600;
   const TRAIL_CHARGE = 300;
@@ -64,7 +65,7 @@
 
     const surface = window.PPK_INTRO_DEPTH.mount(stage,assetURL);
     promises.push(surface.ready);
-    ambient.style.backgroundImage='url("'+assetURL(manifest.poster)+'")';
+    ambient.style.backgroundImage='url("'+assetURL(manifest.ambient || manifest.poster)+'")';
     host.classList.toggle('intro-reduced',reduced);
     node('div','intro-art-atmosphere',viewport);
     const title=node('canvas','intro-art-title',viewport);

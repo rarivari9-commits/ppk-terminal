@@ -13,7 +13,7 @@
   // The cover and the film share one gesture-unlocked context with the room.
   // Starting the diesel must not also start the wind and heater behind the cover.
   const samples = new Map();
-  let roomRecording = null, filmRecording = null, roomRequest = null, filmSerial = 0;
+  let roomRecording = null, filmRecording = null, promiseDrum = null, roomRequest = null, filmSerial = 0;
   let screenBus = null;
   const filmVoices = new Set();
 
@@ -105,6 +105,7 @@
     if (!resumeContext()) return;
     const job=++filmSerial;
     decode('ideal-v18').then(buffer=>{if(job===filmSerial)filmRecording=buffer;});
+    decode('archive-snare').then(buffer=>{if(job===filmSerial)promiseDrum=buffer;});
   }
   // Start, length and playback gain in the scored impact recording.
   const filmCues = [
@@ -112,15 +113,16 @@
     [1.04, .21, .19],   // и
     [1.37, .71, .49],   // владеть
     [2.21, 1.04, .33],  // это одно и то же?
-    [3.38, .64, .45],   // second promise: a single dry drumbeat
+    [0, 1.13, .58],     // second promise: the separate acoustic snare take
     [4.15, .85, .41],   // third promise: a lower, damped echo
   ];
   function impact(stage) {
-    if (!enabled || document.hidden || !filmRecording || ctx?.state!=='running') return;
+    const recording = stage === 4 ? promiseDrum : filmRecording;
+    if (!enabled || document.hidden || !recording || ctx?.state!=='running') return;
     const cue = filmCues[stage];
     if (!cue) return;
     const [start, duration, level] = cue;
-    const v=voice(filmRecording,screenOutput(),level);
+    const v=voice(recording,screenOutput(),level);
     filmVoices.add(v);
     v.source.addEventListener('ended',()=>filmVoices.delete(v),{once:true});
     v.source.start(ctx.currentTime, start, duration);
@@ -128,7 +130,7 @@
   function stopFilm() {
     ++filmSerial;
     for (const v of filmVoices) fadeVoice(v);
-    filmVoices.clear(); filmRecording=null;
+    filmVoices.clear(); filmRecording=null; promiseDrum=null;
   }
 
   function prepareRoom() {
