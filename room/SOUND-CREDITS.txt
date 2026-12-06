@@ -54,3 +54,13 @@ https://freesound.org/people/Crinkem/sounds/481790/
 Записка на полке и конверт пластинки
 scholzi982 — Pickup_Note_03.wav. Шелест при поднятии бумаги.
 https://freesound.org/people/scholzi982/sounds/566187/
+
+Архивный терминал
+ganglyimp — Old iMac G4 Fan Hum. Фоновая петля из записи вентилятора и диска
+работающего компьютера. Убран низкочастотный шум, выровнен стык петли.
+https://freesound.org/people/ganglyimp/sounds/828770/
+the_semen_incident — clean modem beep.wav. Аппаратный сигнал записан у платы
+компьютера. Для ответов терминала использованы короткие фрагменты разной высоты.
+https://freesound.org/people/the_semen_incident/sounds/39013/
+Клавиатура и выключатель используют указанные выше записи Mediasaur,
+Breviceps и Joao_Janz. Все звуки терминала доступны в автономной сборке.

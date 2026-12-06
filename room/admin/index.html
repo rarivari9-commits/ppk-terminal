@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="admin.css">
   <script src="../public-room.js"></script>
   <script src="../private-api.js"></script>
-  <script src="admin.js" defer></script>
+  <script src="admin.js?v=21" defer></script>
 </head>
 <body>
   <header class="bar">
@@ -43,7 +43,7 @@
       <section id="players-tab" aria-label="Игроки">
         <div class="split">
           <aside class="directory card">
-            <div class="pad"><h2>Игроки</h2><label class="search-label">Поиск по логину<input id="search" type="search" autocomplete="off" placeholder="Введите логин"></label></div>
+            <div class="pad"><h2>Игроки</h2><label class="search-label">Поиск по логину или имени<input id="search" type="search" autocomplete="off" placeholder="Логин или имя персонажа"></label></div>
             <div id="users" class="users"></div>
             <div class="pad issue"><button id="create-user" class="primary">Выдать аккаунт <span aria-hidden="true">+</span></button></div>
           </aside>

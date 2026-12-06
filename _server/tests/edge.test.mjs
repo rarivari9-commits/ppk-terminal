@@ -62,6 +62,12 @@ test('login issues an opaque bearer and only a digest is stored', async () => {
   assert.deepEqual(user, {id:18,login,role:'player'});
   assert.match(token, /^[a-f0-9]{64}$/);
   assert.notEqual(session.digest, token);
+  account.display_name = 'Ирина Каменная';
+  assert.equal((await (await edge(request('/session', {token}))).json()).user.displayName, account.display_name);
+  const firstSession = session;
+  const named = await sign({login,password,role:'player'});
+  assert.equal((await named.json()).user.displayName, account.display_name);
+  session = firstSession;
   assert.equal((await edge(request('/collection', {token}))).status, 200);
   assert.equal((await edge(request('/admin', {token}))).status, 403);
   assert.equal((await edge(request('/media-url/31', {token}))).status, 404);

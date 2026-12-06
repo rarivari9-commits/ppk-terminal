@@ -18,7 +18,7 @@ const hash = async text => hex(await crypto.subtle.digest('SHA-256', encoder.enc
 const dummyVerifier = '0'.repeat(32) + ':' + '0'.repeat(64);
 const denied = 'Требуется вход в учётную запись.';
 const invalidCode = 'Этот код недоступен для вашей учётной записи.';
-const accountFields = 'id,login,active,epoch';
+const accountFields = 'id,login,display_name,active,epoch';
 
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -42,12 +42,22 @@ function loginName(value) {
   const text = typeof value === 'string' ? value.trim().normalize('NFKC') : '';
   return /^[\p{L}\p{N}_.-]{2,64}$/u.test(text) ? text : '';
 }
+function characterName(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string' || /[\p{Cc}\p{Cf}]/u.test(value)) fail(400,'Проверьте имя персонажа.');
+  const text = value.trim().replace(/\s+/gu,' ').normalize('NFC');
+  if ([...text].length > 96) fail(400,'Имя персонажа слишком длинное.');
+  return text || null;
+}
 function positiveId(value) {
   const id = Number(value);
   return Number.isSafeInteger(id) && id > 0 ? id : 0;
 }
 function sessionInfo(s) {
-  return s ? {user:{id:s.uid,login:s.login,role:s.uid === 0 ? 'admin' : 'player'},csrf:s.csrf} : {user:null,csrf:null};
+  if (!s) return {user:null,csrf:null};
+  const user = {id:s.uid,login:s.login,role:s.uid === 0 ? 'admin' : 'player'};
+  if (s.displayName) user.displayName = s.displayName;
+  return {user,csrf:s.csrf};
 }
 function viewItem(row, owned = false) {
   const {id,title,description,color} = row;
@@ -108,17 +118,17 @@ async function login(repo, request, data) {
   const peer = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
   await rate(repo, 'login-ip/' + peer, 35, 300);
   await rate(repo, 'login-name/' + data.role + '/' + name.toLowerCase(), 25, 300);
-  let stored, uid, epoch, displayName;
+  let stored, uid, epoch, canonicalLogin, displayName;
   const admin = data.role === 'admin';
   if (admin) {
     const config = await settings(repo);
     if (config && name.toLowerCase() === config.admin_login.toLowerCase()) {
-      uid = 0; epoch = 0; displayName = config.admin_login; stored = config.admin_verifier;
+      uid = 0; epoch = 0; canonicalLogin = config.admin_login; stored = config.admin_verifier;
     }
   } else {
     const user = (await repo.rpc('lookup_login', {p_login:name}))[0];
     if (user?.active) {
-      uid = user.id; epoch = user.epoch; displayName = user.login; stored = user.verifier;
+      uid = user.id; epoch = user.epoch; canonicalLogin = user.login; displayName = user.display_name; stored = user.verifier;
     }
   }
   const target = /^[a-f0-9]{32}:[a-f0-9]{64}$/.test(stored || '') ? stored : dummyVerifier;
@@ -128,7 +138,7 @@ async function login(repo, request, data) {
   await repo.write('sessions','POST',{},{
     digest:await hash(token),uid,epoch,csrf,expires:now()+(admin?8*3600:7*86400),admin_tag:admin?await hash(target):null,
   });
-  return result({...sessionInfo({uid,login:displayName,csrf}),token});
+  return result({...sessionInfo({uid,login:canonicalLogin,displayName,csrf}),token});
 }
 
 async function resolveSession(repo, request) {
@@ -143,12 +153,12 @@ async function resolveSession(repo, request) {
     return {...session, login:config.admin_login};
   }
   const user = (await repo.select('accounts',{id:'eq.'+session.uid,active:'eq.true',epoch:'eq.'+session.epoch,select:accountFields}))[0];
-  return user ? {...session, login:user.login} : null;
+  return user ? {...session, login:user.login,displayName:user.display_name} : null;
 }
 
 async function adminList(repo) {
   const [users,items,codes] = await Promise.all([
-    repo.select('accounts',{select:'id,login,active',order:'login.asc,id.asc'},true),
+    repo.select('accounts',{select:'id,login,active,display_name',order:'login.asc,id.asc'},true),
     repo.select('items',{select:'id,title,description,color,media_key',order:'id.asc'},true),
     repo.select('codes',{select:'id,uid,item,hint,active,redeemed',order:'id.desc'},true),
   ]);
@@ -163,16 +173,26 @@ async function adminList(repo) {
 async function adminWrite(repo, path, data) {
   if (path === '/admin/users') {
     const name = loginName(data.login);
+    const displayName = characterName(data.displayName);
     const admin = await settings(repo);
     if (!name || name.toLowerCase() === admin?.admin_login.toLowerCase()) fail(400,'Проверьте логин игрока.');
     const password = random(16);
     try {
-      const [user] = await repo.write('accounts','POST',{select:'id,login'},{login:name,verifier:await verifier(password)});
+      const [user] = await repo.write('accounts','POST',{select:'id,login'},{login:name,display_name:displayName,verifier:await verifier(password)});
       return result({...user,password},201);
     } catch (error) {
       if (error.databaseCode === '23505') fail(409,'Такой логин уже занят.');
       throw error;
     }
+  }
+  const profileRoute = /^\/admin\/users\/(\d+)\/profile$/.exec(path);
+  if (profileRoute) {
+    if (!Object.hasOwn(data,'displayName')) fail(400,'Укажите имя персонажа или позывной.');
+    const [user] = await repo.write('accounts','PATCH',{
+      id:'eq.' + positiveId(profileRoute[1]), select:'id,display_name'
+    },{display_name:characterName(data.displayName)});
+    if (!user) fail(404,'Игрок не найден.');
+    return result({ok:true});
   }
   const userRoute = /^\/admin\/users\/(\d+)\/(reset|status)$/.exec(path);
   if (userRoute) {

@@ -84,7 +84,7 @@
   function badge(active) { return el('span', active ? 'Активен' : 'Отключён', 'badge' + (active ? '' : ' off')); }
   function renderPlayers() {
     const needle = byId('search').value.trim().toLocaleLowerCase('ru');
-    const users = state.users.filter(u => u.login.toLocaleLowerCase('ru').includes(needle));
+    const users = state.users.filter(u => [u.login,u.display_name].some(s=>s?.toLocaleLowerCase('ru').includes(needle)));
     if (!users.some(u => u.id === state.selected)) state.selected = users[0]?.id ?? null;
     const list = byId('users');
     list.replaceChildren();
@@ -105,12 +105,12 @@
     const head = el('div', undefined, 'player-head');
     head.append(el('h2', u.login), badge(u.active));
     const actions = el('div', undefined, 'actions');
-    actions.append(action('Заменить пароль', () => reset(u)), action(u.active ? 'Отключить вход' : 'Включить вход', () => changeStatus(u)));
+    actions.append(action('Имя персонажа', () => editCharacter(u)), action('Заменить пароль', () => reset(u)), action(u.active ? 'Отключить вход' : 'Включить вход', () => changeStatus(u)));
     const heading = el('div', undefined, 'subhead');
     const addCode = action('Выдать код', () => issue(u), 'primary small');
     addCode.disabled = !state.items.length || !u.active;
     heading.append(el('h3', 'Находки и коды'), addCode);
-    player.append(head, actions, heading);
+    player.append(head, el('p', 'Позывной терминала · ' + (u.display_name || u.login), 'muted'), actions, heading);
     if (!u.codes.length) player.append(el('p', 'Этому игроку ещё не выдавали кодов.', 'empty'));
     for (const code of u.codes) {
       const item = state.items.find(i => i.id === code.itemId);
@@ -193,11 +193,23 @@
     actions.append(copy, action('Готово', () => modal.close()));
     byId('dialog-body').append(out, actions); copy.focus();
   }
+  function characterField(value='') {
+    const name=el('input');
+    Object.assign(name,{name:'displayName',value,maxLength:96,autocomplete:'off'});
+    return field('Имя и фамилия персонажа или позывной', name);
+  }
+  function editCharacter(u) {
+    open('Имя персонажа', 'Эту подпись конвоир увидит при входе в свой терминал. Пустое поле оставит в подписи его логин.');
+    form([characterField(u.display_name || '')], 'Сохранить', async data => {
+      await request('/api/admin/users/'+encodeURIComponent(u.id)+'/profile',{displayName:data.get('displayName').trim()});
+      modal.close();
+    });
+  }
   function createUser() {
     open('Выдать аккаунт', 'Игрок получит логин и сгенерированный пароль для терминала у шкафа.');
     const login = el('input'); Object.assign(login,{name:'login', required:true, minLength:2, maxLength:64, autocomplete:'off', spellcheck:false});
-    form([field('Логин игрока', login)], 'Создать аккаунт', async data => {
-      const created = await request('/api/admin/users', {login:data.get('login').trim()});
+    form([field('Логин игрока', login), characterField()], 'Создать аккаунт', async data => {
+      const created = await request('/api/admin/users', {login:data.get('login').trim(),displayName:data.get('displayName').trim()});
       byId('search').value = ''; state.selected = created.id;
       secret('Аккаунт выдан', 'Логин: ' + created.login + '\nПароль: ' + created.password);
     });

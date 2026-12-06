@@ -3,7 +3,8 @@
 (() => {
   'use strict';
   const width = 2048, height = 987;
-  const file = key => 'media/cover20-' + key + '.webp';
+  const restored = new Set(['hall','cab','chassis']);
+  const file = key => 'media/cover' + (restored.has(key) ? '21' : '20') + '-' + key + '.webp';
   window.PPK_INTRO_PLATES = {width, height, poster:file('original')};
 
   const windows = [[162,111],[344,294],[351,550],[1820,159],[1622,353],[1763,494],[1680,544]];

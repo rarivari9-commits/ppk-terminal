@@ -41,6 +41,29 @@
     new BroadcastChannel('ppk-collection-session') : null;
   let user = null, csrf = null, items = [], page = null, ticket = 0, generation = 0, busy = false;
   let audio = null, fault = '', inFlight = null, visited = false;
+  const guestKey = 'ppk.room.guest.v1';
+  let guestMode = false;
+  try { guestMode = sessionStorage.getItem(guestKey) === 'yes'; } catch {}
+  function setGuestMode(on) {
+    guestMode = on;
+    try {
+      if (on) sessionStorage.setItem(guestKey,'yes');
+      else sessionStorage.removeItem(guestKey);
+    } catch {}
+  }
+  function enterGuest() {
+    ++generation; inFlight?.abort(); setGuestMode(true);
+    privateApi?.forget();
+    clearAccount();
+  }
+  async function checkSession(signal) {
+    if (guestMode || !canUseSession) return {user:null,csrf:null};
+    const serial = generation;
+    const session = await api('session',undefined,signal);
+    if (serial !== generation || guestMode) return {user,csrf};
+    user = session.user; csrf = session.csrf;
+    return session;
+  }
   const guestMessage = fileRoom
     ? 'В скачанной комнате доступен гостевой режим. Личные находки хранятся на сервере коллекции.'
     : 'Комната открыта для гостей. Личный архив пока не подключён.';
@@ -109,7 +132,7 @@
   }
   async function refresh() {
     visited = true;
-    if (!canUseSession || busy) return;
+    if (!canUseSession || busy || guestMode) return;
     const serial = ++generation;
     inFlight?.abort(); const request = new AbortController(); inFlight = request;
     try {
@@ -181,7 +204,8 @@
     try {
       const result = await api(path,data);
       if (path === 'redeem') message = 'На полке — «' + result.item.title + '».';
-      if (path === 'logout') clearAccount();
+      if (path === 'logout') {setGuestMode(false);clearAccount();}
+      if (path === 'login' && result.user?.role === 'player') setGuestMode(false);
       fault = ''; reload = true; channel?.postMessage('refresh');
     } catch(e) {
       message = e.message;
@@ -367,9 +391,10 @@
     const session = await api('login',{login,password,role:'player'},signal);
     if (session.user?.role !== 'player') throw new Error('Вход игрока не подтверждён.');
     ++generation; inFlight?.abort();
+    setGuestMode(false);
     items = []; user = session.user; csrf = session.csrf; fault = ''; publish();
     channel?.postMessage('refresh');
     return user;
   }
-  window.PPKCollection = {canUseSession,guestMessage,accountRoomUrl,accountLink,checkSession:signal=>api('session',undefined,signal),signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
+  window.PPKCollection = {canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
 })();

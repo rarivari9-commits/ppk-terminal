@@ -8,6 +8,10 @@ create table if not exists public.ppk_accounts (
     active boolean not null default true,
     epoch bigint not null default 1
 );
+alter table public.ppk_accounts
+  add column if not exists display_name text
+  check (display_name is null or char_length(display_name) between 1 and 96);
+
 create unique index if not exists ppk_accounts_login_ci on public.ppk_accounts (lower(login));
 
 create table if not exists public.ppk_settings (

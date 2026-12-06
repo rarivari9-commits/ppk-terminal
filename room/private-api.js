@@ -70,7 +70,7 @@
       }
       return url.href;
     }
-    return {request, media};
+    return {request, media, forget:()=>remember('')};
   }
 
   window.PPKPrivateAPI = {forRole};

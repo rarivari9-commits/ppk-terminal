@@ -1,11 +1,9 @@
 (() => {
   'use strict';
-  const key = 'ppk.room.guest.v1';
-  let guestTab = false, completed = false, waiting = null;
-  try { guestTab = sessionStorage.getItem(key) === 'yes'; } catch {}
+  let completed = false, waiting = null;
   const access = window.PPKCollection;
   async function restorePlayer() {
-    if (guestTab || !access.canUseSession) return null;
+    if (access.asGuest() || !access.canUseSession) return null;
     const controller = new AbortController();
     const timer = setTimeout(()=>controller.abort(),2400);
     try { return (await access.checkSession(controller.signal)).user; }
@@ -32,10 +30,7 @@
   async function finish(mode) {
     if (completed) return;
     completed = true;
-    if (mode === 'guest') {
-      guestTab = true;
-      try { sessionStorage.setItem(key,'yes'); } catch {}
-    }
+    if (mode === 'guest') access.enterGuest();
     form.reset();
     await window.roomProjection.hide(dialog);
     if (dialog.open) dialog.close();
@@ -61,7 +56,7 @@
     finally { clearTimeout(timer); signing = false; submit.disabled = false; guest.disabled = false; }
   });
   async function choose() {
-    if (guestTab || (await initial)?.role === 'player') { completed = true; return; }
+    if (access.asGuest() || (await initial)?.role === 'player') { completed = true; return; }
     return new Promise(resolve=>{
       release = resolve;
       dialog.hidden = false;

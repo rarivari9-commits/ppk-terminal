@@ -2,25 +2,53 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="dark">
-  <title>Терминал | Путь после конца</title>
-  <style>
-    *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;color:#d5f4e4;background:radial-gradient(ellipse at 50% 45%,#10241e,#050807 70%);font:16px/1.6 Consolas,monospace}
-    main{width:min(32rem,88vw);padding:2rem;border:1px solid #405f51;border-left:3px solid #a7e5b8;background:repeating-linear-gradient(0deg,#88c9b006 0 1px,transparent 1px 4px),#0b1511}
-    h1{font-size:1.5rem;font-weight:500;margin:0 0 .45em}p{margin:0 0 1.8rem;color:#b6cabc}a{color:#a4e2bc;text-underline-offset:.3em}a:focus-visible{outline:2px solid #9fefc1;outline-offset:5px}
-  </style>
+  <title>Архив конвоиров · Путь после конца</title>
+  <link rel="stylesheet" href="terminal.css?v=21">
+  <script defer src="../terminal-session.js?v=21"></script>
+  <script defer src="../viadeyl.js?v=21"></script>
+  <script defer src="../archive.js?v=21"></script>
+  <script defer src="sound.js?v=21"></script>
+  <script defer src="terminal.js?v=21"></script>
 </head>
 <body>
-  <main><h1>Терминал</h1><p>Ожидание связи с архивом.</p><a id="back" href="../index.html">Вернуться в комнату</a></main>
-  <script>
-    if(location.protocol==='blob:'){
-      document.getElementById('back').addEventListener('click',event=>{
-        event.preventDefault();
-        history.back();
-      });
-    }
-  </script>
+  <main class="case">
+    <div class="glass">
+      <div class="screen">
+        <header class="ribbon">
+          <div class="station"><span class="mast" aria-hidden="true"><i></i><i></i><i></i></span><h1>Архив конвоиров</h1></div>
+          <a id="back" class="return" href="../index.html"><span aria-hidden="true">←</span> В комнату</a>
+        </header>
+        <div class="workspace" id="workspace">
+          <section class="welcome" id="welcome" aria-label="Виадейл">
+            <div class="phosphor-mark" aria-hidden="true"><canvas id="viadeyl" width="464" height="264"></canvas></div>
+            <h2>Виадейл</h2>
+            <p id="salute" role="status">Устанавливаю связь<span class="boot-dots">…</span></p>
+          </section>
+          <div id="output" role="region" aria-label="Вывод терминала" tabindex="0" hidden></div>
+        </div>
+        <section id="controls" aria-label="Ввод команд" hidden>
+          <form id="shell" autocomplete="off">
+            <label for="command" class="sr-only">Команда терминала</label>
+            <span class="prompt" aria-hidden="true">&gt;</span>
+            <input id="command" name="command" type="text" maxlength="128" placeholder="справка" autocomplete="off" autocapitalize="none" enterkeyhint="go" spellcheck="false" aria-describedby="command-hint">
+            <button class="send" type="submit" title="Выполнить команду"><span aria-hidden="true">↵</span> Ввод</button>
+          </form>
+          <footer class="statusline">
+            <span class="keys"><kbd>↑ ↓</kbd> история <span class="tab-hint"><kbd>Tab</kbd> дополнение</span></span>
+            <span class="owner">Оператор <span aria-hidden="true">/</span> <b id="operator">…</b></span>
+          </footer>
+        </section>
+        <span class="sr-only" id="command-hint">Наберите «справка» и нажмите ввод для списка команд.</span>
+        <span class="sr-only" role="status" id="response-status"></span>
+      </div>
+    </div>
+    <div class="hardware" aria-hidden="true"><i class="vents"></i><i class="power"></i></div>
+  </main>
+  <dialog id="map-dialog" aria-labelledby="map-title">
+    <header><h2 id="map-title">Маршрутная карта</h2><div><button type="button" id="map-scale">1:1</button><button type="button" id="map-close">Закрыть <span aria-hidden="true">×</span></button></div></header>
+    <div class="map-pan" tabindex="0" aria-label="Просмотр карты"><img id="map-image" alt="Дороги и аванпосты Острова Забытой Надежды"></div>
+  </dialog>
 </body>
 </html>

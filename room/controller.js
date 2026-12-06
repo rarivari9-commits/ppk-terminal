@@ -74,6 +74,7 @@
   let welcomeTimer = 0, welcomeDue = false, noticeTimer = 0;
   let touchInput = false, touchPreview = null, touchTimer = 0;
   let journey=null, journeySerial=0, shadeAnimation=null;
+  let terminalFrame=null, terminalOrigin='', terminalUser=null, terminalWait=Promise.resolve(), terminalLoadTimer=0;
   let enteredFullscreen=false, requestedFullscreen=false;
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const movieEntry = () => state.history.find(row => row.type === 'tape' && row.id === activeVideo);
@@ -530,6 +531,10 @@
     document.body.classList.add('camera-travel');
     await fadeTo(1,state.effects?220:65);
     if(serial!==journeySerial)return;
+    if (terminalFrame) {
+      clearTimeout(terminalLoadTimer);
+      terminalFrame.remove(); terminalFrame=null; terminalUser=null;
+    }
     if(requestedFullscreen && document.fullscreenElement){
       try {await document.exitFullscreen();} catch {}
     }
@@ -547,16 +552,70 @@
     journey=null;document.body.classList.remove('camera-travel');
     finishDismissal();
   }
-  async function openTerminal(id) {
+  function sendTerminalProfile() {
+    if (!terminalFrame) return;
+    const u = terminalUser?.role === 'player' ? terminalUser : null;
+    const name = u?.displayName || u?.login || 'гость';
+    terminalFrame.contentWindow.postMessage({
+      type:'ppk:terminal:profile',
+      profile:{name, guest:!u, sound:state.sound, effects:state.effects, volume:state.volume}
+    }, terminalOrigin === 'null' ? '*' : terminalOrigin);
+  }
+  function leaveTerminal() {
+    if (!terminalFrame || journey==='returning') return;
+    if (window.history.state?.roomTerminal) window.history.back();
+    returnToRoom();
+  }
+  async function terminalMessage(event) {
+    if (!terminalFrame || event.source!==terminalFrame.contentWindow || event.origin!==terminalOrigin) return;
+    const type=event.data?.type;
+    if (type==='ppk:terminal:hello') {
+      const frame=terminalFrame;
+      await terminalWait;
+      if (frame===terminalFrame) sendTerminalProfile();
+    } else if (type==='ppk:terminal:leave') {
+      leaveTerminal();
+    } else if (type==='ppk:terminal:record' && typeof event.data.id==='string' && byArticle(event.data.id)) {
+      history('article', event.data.id);
+    }
+  }
+  async function openTerminal(id, restoring=false) {
     if(journey)return;
     const serial=beginJourney('boot');
+    const check=new AbortController(), timer=setTimeout(()=>check.abort(),3500);
+    terminalUser=null;
+    terminalWait=window.PPKCollection.checkSession(check.signal)
+      .then(s=>{if(serial===journeySerial)terminalUser=s.user;})
+      .catch(()=>{}).finally(()=>clearTimeout(timer));
     scene('setBoot',true);
     await wait(state.effects?1450:540);
     if(serial!==journeySerial || !await pushIntoDarkness('terminal',serial))return;
     const target=new URL(window.PPK_TERMINAL_URL||'terminal/index.html',location.href);
-    if(id)target.hash=id;
+    if(byArticle(id))target.hash=id;
     checkpoint(true);
-    location.assign(target.href);
+    scene('setSuspended',true);
+    window.roomSound?.setAmbient?.(false);
+    const frame=document.createElement('iframe');
+    frame.id='room-terminal-screen';
+    frame.title='Терминал Виадейла';
+    frame.allow='autoplay'; frame.src=target.href;
+    terminalFrame=frame; terminalOrigin=target.origin; journey='terminal';
+    if(!restoring) {
+      try {window.history.pushState({...window.history.state,roomTerminal:{id:byArticle(id) ? id : ''}},'');}
+      catch {} // File previews may block history updates; the in-screen exit still works.
+    }
+    frame.addEventListener('load',()=>{
+      if(frame!==terminalFrame || serial!==journeySerial)return;
+      clearTimeout(terminalLoadTimer);
+      fadeTo(0,state.effects?290:0);
+      frame.focus({preventScroll:true});
+    },{once:true});
+    terminalLoadTimer=setTimeout(()=>{
+      if(frame!==terminalFrame || serial!==journeySerial)return;
+      leaveTerminal();
+      notice('Не удалось открыть терминал.',true);
+    },15000);
+    document.body.append(frame);
   }
   async function openEvoScreen(){
     if(!canInteract('evoScreen') || journey)return;
@@ -931,6 +990,21 @@
     }
   }
   function bind() {
+    // The document can also be reloaded while the child terminal is open.
+    if (window.history.state?.roomTerminal) {
+      const prior={...window.history.state}; delete prior.roomTerminal;
+      try {window.history.replaceState(prior,'');} catch {}
+    }
+    window.addEventListener('message',terminalMessage);
+    window.addEventListener('ppk:collection-changed',event=>{
+      if(!terminalFrame)return;
+      terminalUser=event.detail.user;
+      sendTerminalProfile();
+    });
+    window.addEventListener('popstate',event=>{
+      if(terminalFrame && !event.state?.roomTerminal && journey!=='returning') returnToRoom();
+      else if(!journey && event.state?.roomTerminal) openTerminal(event.state.roomTerminal.id,true);
+    });
     for(const id of bayParts){
       const button=document.createElement('button');
       button.type='button';button.dataset.object=id;
@@ -1047,6 +1121,9 @@
     window.addEventListener('pageshow',event=>{
       if(!event.persisted || !journey)return;
       ++journeySerial;journey=null;clearEvoReturn();
+      if (terminalFrame) {
+        clearTimeout(terminalLoadTimer); terminalFrame.remove(); terminalFrame=null; terminalUser=null;
+      }
       requestedFullscreen=enteredFullscreen=false;
       concealPanel();
       fadeTo(0,0);
