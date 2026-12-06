@@ -7,6 +7,47 @@
   const lockup = root.querySelector('.intro-film-lockup');
   const quote = root.querySelector('.intro-film-quote');
   const words = [...quote.querySelectorAll('span')];
+  const promise = document.createElement('div');
+  promise.className = 'intro-film-promise';
+  promise.hidden = true;
+  promise.setAttribute('aria-hidden','true');
+  const copy = document.createElement('div');
+  copy.className = 'document-copy';
+  promise.append(copy);
+  quote.after(promise);
+
+  // Attach each ink run to a letter stem so it follows the typesetting at every size.
+  const lines = ['Все их обещания', 'никогда не будут', 'исполнены.'];
+  const stems = [
+    [[0,.16,.30],[7,.14,.54],[13,.84,.26]],
+    [[0,.17,.36],[8,.14,.49],[14,.84,.33]],
+    [[0,.17,.57],[2,.80,.25],[6,.79,.40]]
+  ];
+  lines.forEach((text,row) => {
+    const line = document.createElement('span');
+    line.className = 'document-line';
+    line.dataset.text = text;
+    let previous = 0;
+    for (const [index,x,length] of stems[row]) {
+      line.append(text.slice(previous,index));
+      const letter = document.createElement('span');
+      letter.className = 'document-stem';
+      letter.textContent = text[index];
+      letter.style.setProperty('--stem-x', x * 100 + '%');
+      letter.style.setProperty('--bleed-length', length + 'em');
+      line.append(letter);
+      previous = index+1;
+    }
+    line.append(text.slice(previous));
+    copy.append(line,document.createTextNode(' '));
+  });
+  // During these two repetitions the source has already burnt the following
+  // sentence into the lower black matte. Cover only that row, in video coordinates.
+  const subtitleMask = document.createElement('div');
+  subtitleMask.className = 'intro-film-caption-mask';
+  subtitleMask.hidden = true;
+  video.after(subtitleMask);
+
   const skip = root.querySelector('.intro-film-skip');
   const node = skip.querySelector('canvas');
   const ring = skip.querySelector('circle');
@@ -18,7 +59,7 @@
 
   function start({sound,reduced,reveal}) {
     let ended = false, hold = null, animation = 0, lastNodePaint = -Infinity;
-    let lastStage = -1, lastTime = 0, showStage = -1, resumeWhenVisible = false;
+    let lastTime = -1, showStage = -1, showPass = 0, resumeWhenVisible = false;
     let canRetry = false, lastRing = -1, onScreen = false, revealTimer = 0;
     let openingError = null, visibleSeconds = 0, lastPaint = performance.now();
     const listeners = new AbortController();
@@ -38,6 +79,14 @@
     };
 
     function positionMark() {
+      const availableHeight = video.clientHeight - (parseFloat(getComputedStyle(video).paddingBottom) || 0);
+      const vw = video.videoWidth || 854, vh = video.videoHeight || 480;
+      const scale = Math.min(video.clientWidth/vw,availableHeight/vh);
+      Object.assign(subtitleMask.style,{
+        left: ((video.clientWidth-vw*scale)/2) + 'px', width: vw*scale + 'px',
+        top: Math.floor((availableHeight-vh*scale)/2 + vh*scale*.9125) + 'px',
+        height: Math.ceil(vh*scale*.058) + 'px'
+      });
       const box = coverMark?.getBoundingClientRect();
       if (box?.width) {
         Object.assign(lockup.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px'});
@@ -105,12 +154,30 @@
         words.forEach((word,i) => word.classList.toggle('lit',i<stage));
         showStage = stage;
       }
-      // A stalled decoder or a manual seek must not fire all past hits at once.
-      if (stage && stage !== lastStage && Math.abs(t-lastTime)<.22 && !video.seeking &&
-          !video.paused && sound && t-cue.words[stage-1]<.17) {
-        window.PPK_SOUNDS?.impact(stage-1);
+      // Opacity follows playback (also on seeks and pauses) and is already zero at the cut.
+      if (stage) quote.style.opacity = String(Math.min(1,(cue.questionEnd-t)/cue.questionFade));
+      const pass = t >= cue.alarm.start && t < cue.alarm.end ? 3 :
+        t >= cue.statement.start && t < cue.statement.end ? 2 : 0;
+      if (pass !== showPass) {
+        promise.hidden = !pass;
+        promise.dataset.pass = String(pass);
+        showPass = pass;
       }
-      lastStage = stage;
+      if (pass) {
+        const span = pass === 3 ? cue.alarm : cue.statement;
+        promise.style.opacity = String(Math.min(1,(t-span.start)/.09,(span.end-t)/span.fade));
+        if (pass === 3) promise.style.setProperty('--bleed',noMotion ? '.72' :
+          Math.min(1,Math.max(0,(t-span.start-.22)/(span.end-span.start-.65))).toFixed(3));
+      }
+      const masking = t >= cue.maskStart && t < cue.maskEnd;
+      if (subtitleMask.hidden === masking) subtitleMask.hidden = !masking;
+      // Play only a boundary actually crossed by uninterrupted forward playback.
+      if (lastTime >= 0 && t >= lastTime && t-lastTime < .28 && !video.seeking &&
+          !video.paused && sound) {
+        const beat = stage ? cue.words[stage-1] :
+          pass === 2 ? cue.statement.start : pass === 3 ? cue.alarm.start : Infinity;
+        if (lastTime < beat && t >= beat) window.PPK_SOUNDS?.impact(stage ? stage-1 : pass+2);
+      }
       lastTime = t;
     }
     function showRecovery(failed) {
@@ -212,7 +279,10 @@
     },events);
     leave.addEventListener('click',finish,events);
     retry.addEventListener('click',resume,events);
+    video.addEventListener('loadedmetadata',positionMark,events);
+    video.addEventListener('pause',() => root.setAttribute('data-film-paused',''),events);
     video.addEventListener('playing',() => {
+      root.removeAttribute('data-film-paused');
       if (!recovery.hidden && recovery.contains(document.activeElement)) root.focus({preventScroll:true});
       openingError = null;recovery.hidden = true;
     },events);

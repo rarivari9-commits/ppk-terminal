@@ -396,7 +396,38 @@
     const back=welcomeReturn; welcomeReturn=false;
     if (back) openTablet('settings'); else closePanel();
   }
+  let fullscreenChanging = false;
+  function syncFullscreen(message = '') {
+    const toggle = $('set-fullscreen');
+    const active = document.fullscreenElement || document.webkitFullscreenElement;
+    const supported = document.fullscreenEnabled ?? document.webkitFullscreenEnabled;
+    toggle.checked = Boolean(active);
+    toggle.disabled = !active && !supported;
+    $('fullscreen-status').textContent = toggle.disabled
+      ? 'Этот браузер не разрешает полный экран для комнаты.'
+      : message;
+  }
+  async function toggleFullscreen() {
+    if (fullscreenChanging) { syncFullscreen(); return; }
+    const root = document.documentElement;
+    const active = document.fullscreenElement || document.webkitFullscreenElement;
+    fullscreenChanging = true;
+    try {
+      if (active) {
+        await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      } else {
+        await (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+      }
+      syncFullscreen();
+      sound('toggle');
+    } catch {
+      syncFullscreen('Браузер отклонил переключение экрана.');
+    } finally {
+      fullscreenChanging = false;
+    }
+  }
   function drawSettings() {
+    syncFullscreen();
     $('set-training').checked=state.training;
     $('set-sound').checked=state.sound;
     $('set-effects').checked=state.effects;
@@ -946,6 +977,10 @@
     $('welcome').addEventListener('change',event=>{
       if (event.target.matches('input[type="checkbox"]')) sound('toggle');
     });
+    $('set-fullscreen').addEventListener('change',toggleFullscreen);
+    document.addEventListener('fullscreenchange',()=>syncFullscreen());
+    document.addEventListener('webkitfullscreenchange',()=>syncFullscreen());
+    window.addEventListener('pageshow',()=>syncFullscreen());
     $('show-welcome').addEventListener('click',()=>{gesture(); sound('open'); openWelcome(true);});
     for (const [id,setting] of [['set-training','training'],['set-sound','sound'],['set-effects','effects']]) {
       $(id).addEventListener('change',()=>{gesture();state[setting]=$(id).checked;saveSettings();sound('toggle');});
@@ -1000,7 +1035,7 @@
           if (welcomeReturn) {welcomeReturn=false;openTablet('settings');}
         } else {sound('close');closePanel();}
       } else if (event.key==='Tab') {
-        const focusable=[...$(panel).querySelectorAll('button:not(:disabled), input, video[controls], [tabindex="0"]')].filter(el=>el.getClientRects().length);
+        const focusable=[...$(panel).querySelectorAll('button:not(:disabled), input:not(:disabled), video[controls], [tabindex="0"]')].filter(el=>el.getClientRects().length);
         const first=focusable[0], last=focusable.at(-1);
         if (event.shiftKey && (document.activeElement===first || document.activeElement===$('welcome-title'))) {event.preventDefault();last?.focus();}
         else if (!event.shiftKey && document.activeElement===last) {event.preventDefault();first?.focus();}

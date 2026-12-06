@@ -14,10 +14,10 @@
     #intro-footer { visibility:hidden }
     #room-loading[data-phase] #intro-footer { visibility:visible }
   </style>
-  <link rel="stylesheet" href="style.css" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
+  <link rel="stylesheet" href="style.css?v=18" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
   <link rel="stylesheet" href="cinema.css" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
-  <link rel="stylesheet" href="intro-scene.css" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
-  <link rel="stylesheet" href="intro-film.css" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
+  <link rel="stylesheet" href="intro-scene.css?v=18" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
+  <link rel="stylesheet" href="intro-film.css?v=18" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
   <link rel="stylesheet" href="entry.css" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
   <link rel="stylesheet" href="cabinet.css" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
   <link rel="stylesheet" href="collection.css" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
@@ -166,6 +166,8 @@
         <label class="setting"><span class="setting-name"><svg aria-hidden="true"><use href="#ico-guide"/></svg>Подсказки обучения</span><input type="checkbox" id="set-training"><i class="switch"></i></label>
         <label class="setting"><span class="setting-name"><svg aria-hidden="true"><use href="#ico-speaker"/></svg>Звук</span><input type="checkbox" id="set-sound"><i class="switch"></i></label>
         <label class="setting"><span class="setting-name"><svg aria-hidden="true"><use href="#ico-phosphor"/></svg>Визуальные эффекты</span><input type="checkbox" id="set-effects"><i class="switch"></i></label>
+        <label class="setting"><span class="setting-name"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>Полный экран</span><input type="checkbox" role="switch" id="set-fullscreen" aria-describedby="fullscreen-status"><i class="switch" aria-hidden="true"></i></label>
+        <p id="fullscreen-status" class="setting-status" role="status"></p>
         <button type="button" class="text-button" id="show-welcome"><svg><use href="#ico-guide"/></svg>Открыть обучение</button>
       </div>
       <div class="device-body" id="history-view" hidden><div id="history-list" class="record-list"></div></div>
@@ -178,12 +180,12 @@
   </section>
   <div id="camera-shade" aria-hidden="true"></div>
 
-  <script src="intro-plates.js"></script>
-  <script src="sound.js"></script>
+  <script src="intro-plates.js?v=18"></script>
+  <script src="sound.js?v=18"></script>
   <script src="viadeyl.js"></script>
   <script src="intro-scene.js"></script>
-  <script src="intro-film-cues.js"></script>
-  <script src="intro-film.js"></script>
+  <script src="intro-film-cues.js?v=18"></script>
+  <script src="intro-film.js?v=18"></script>
   <script src="intro-entry.js"></script>
   <script src="three.min.js"></script>
   <script src="tape-titles.js"></script>
@@ -192,7 +194,7 @@
   <script src="phosphor.js"></script>
   <script src="archive.js"></script>
   <script src="hologram.js"></script>
-  <script src="controller.js"></script>
+  <script src="controller.js?v=18"></script>
   <script src="layout.js"></script>
   <script src="evo-layout.js"></script>
   <script src="cabinet-photo.js"></script>

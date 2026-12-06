@@ -104,16 +104,26 @@
   function primeFilm() {
     if (!resumeContext()) return;
     const job=++filmSerial;
-    decode('film-impact').then(buffer=>{if(job===filmSerial)filmRecording=buffer;});
+    decode('ideal-v18').then(buffer=>{if(job===filmSerial)filmRecording=buffer;});
   }
+  // Start, length and playback gain in the scored impact recording.
+  const filmCues = [
+    [0, .94, .44],       // Использовать
+    [1.04, .21, .19],   // и
+    [1.37, .71, .49],   // владеть
+    [2.21, 1.04, .33],  // это одно и то же?
+    [3.38, .64, .45],   // second promise: a single dry drumbeat
+    [4.15, .85, .41],   // third promise: a lower, damped echo
+  ];
   function impact(stage) {
     if (!enabled || document.hidden || !filmRecording || ctx?.state!=='running') return;
-    const levels=[.50,.11,.42,.52], rates=[1,1.16,.94,.86];
-    if (!Object.hasOwn(levels,stage)) return;
-    const v=voice(filmRecording,screenOutput(),levels[stage],0,rates[stage]);
+    const cue = filmCues[stage];
+    if (!cue) return;
+    const [start, duration, level] = cue;
+    const v=voice(filmRecording,screenOutput(),level);
     filmVoices.add(v);
     v.source.addEventListener('ended',()=>filmVoices.delete(v),{once:true});
-    v.source.start();
+    v.source.start(ctx.currentTime, start, duration);
   }
   function stopFilm() {
     ++filmSerial;
