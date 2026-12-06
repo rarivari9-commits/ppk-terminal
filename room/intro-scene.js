@@ -2,9 +2,8 @@
   'use strict';
   const TAU = Math.PI * 2;
   const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
-  const assetURL = src => window.PPK_ROOM_ASSETS?.[src.split('/').pop()] ||
-    (src.startsWith('media/intro-') && src.endsWith('.webp') ? src + '?v=19' : src);
-  const titleBounds = {x:168, y:462, width:1718, height:169};
+  const assetURL = src => window.PPK_ROOM_ASSETS?.[src.split('/').pop()] || src;
+  const titleBounds = {width:1718, height:169};
   const TRAIL_LIFE = 1600;
   const TRAIL_CHARGE = 300;
   const MAX_POINTS = 110;
@@ -30,7 +29,6 @@
     const manifest = window.PPK_INTRO_PLATES;
     const {width:sourceWidth, height:sourceHeight} = manifest;
     const viewport = node('div','intro-art-viewport',host);
-    const ambient = node('div','intro-art-ambient',viewport);
     const stage = node('div','intro-art-stage',viewport);
     stage.style.width = sourceWidth+'px'; stage.style.height = sourceHeight+'px';
     const promises=[], controls=new AbortController();
@@ -65,7 +63,6 @@
 
     const surface = window.PPK_INTRO_DEPTH.mount(stage,assetURL);
     promises.push(surface.ready);
-    ambient.style.backgroundImage='url("'+assetURL(manifest.ambient || manifest.poster)+'")';
     host.classList.toggle('intro-reduced',reduced);
     node('div','intro-art-atmosphere',viewport);
     const title=node('canvas','intro-art-title',viewport);
@@ -87,14 +84,15 @@
       const rect=host.getBoundingClientRect();
       width=Math.max(1,rect.width);height=Math.max(1,rect.height);
       const portrait=width/height<.8;
-      scale=portrait?Math.min(height*.80/900,width/818):Math.min(Math.max(width/(sourceWidth-30),height/(sourceHeight-24)),width/1230);
+      // Fit the original frame, including both tool racks and the small sign.
+      scale=Math.min(width/(sourceWidth-42),height/(951-34));
       originX=(width-sourceWidth*scale)*.5;
-      originY=height*(portrait?.465:.5)-sourceHeight*scale*.5;
+      originY=height*.5-(34+951)*.5*scale;
       stage.style.transform='translate('+originX.toFixed(2)+'px,'+originY.toFixed(2)+'px) scale('+scale+')';
       logoWidth=Math.min(width*(portrait?.93:.86),titleBounds.width*scale);
       logoHeight=logoWidth*titleBounds.height/titleBounds.width;
       logoX=(width-logoWidth)*.5;
-      logoY=originY+(titleBounds.y+titleBounds.height/2)*scale-logoHeight/2;
+      logoY=(height-logoHeight)*.5;
       sizeBox(title,logoX,logoY,logoWidth,logoHeight);
       titleDpr=Math.min(window.devicePixelRatio || 1,2);
       title.width=Math.ceil(logoWidth*titleDpr);title.height=Math.ceil(logoHeight*titleDpr);
@@ -134,7 +132,7 @@
       trace.push({x,y,t:time,nx,ny,energy,seed:nextSeed++,path:pathId});
     }
     function pointer(event) {
-      if(!active || !event.isPrimary) return;
+      if(!active || engine || !event.isPrimary) return;
       const box=host.getBoundingClientRect();
       const mouseX=event.clientX-box.left,mouseY=event.clientY-box.top;
       goalX=clamp(mouseX/width*2-1,-1,1);goalY=clamp(mouseY/height*2-1,-1,1);
@@ -164,14 +162,15 @@
       lastPointer={x:mouseX,y:mouseY,t:time};
       schedule();
     }
-    function leave() { goalX=goalY=0;lastPointer=null;disturbed=-Infinity;resetLogo=true; }
+    function leave() { if(engine)return; goalX=goalY=0;lastPointer=null;disturbed=-Infinity;resetLogo=true; }
     listen(viewport,'pointermove',pointer,{passive:true});
     listen(viewport,'pointerdown',pointer,{passive:true});
     listen(viewport,'pointerleave',leave);
     listen(viewport,'pointercancel',leave);
     function startEngine() {
       if (!active || engine) return;
-      leave();
+      // Keep the camera where the player left it for the entire starter sequence.
+      goalX=panX; goalY=panY; lastPointer=null; disturbed=-Infinity; resetLogo=true;
       engineStarted=performance.now();
       setEngine(1);
       startSound();
@@ -245,11 +244,6 @@
       }
       oldBounds={x:Math.floor(left)-24,y:Math.floor(top)-24,w:Math.ceil(right-left)+50,h:Math.ceil(bottom-top)+50};
     }
-    const transforms = new WeakMap();
-    function follow(el,transform) {
-      if(transforms.get(el)===transform)return;
-      el.style.transform=transform; transforms.set(el,transform);
-    }
     function draw(now) {
       rafRequested=false;
       if(!active || document.hidden) return;
@@ -275,9 +269,8 @@
         glow=.96+.016*Math.sin(TAU*7.3*t);
       }
       if(reduced) {shakeX=shakeY=0;glow=engine===2?1:0;}
-      const translate=(x,y)=>'translate('+x.toFixed(2)+'px,'+y.toFixed(2)+'px)';
       surface.render({x:ex,y:ey,t,shakeX,shakeY,glow,reduced});
-      follow(title,translate(ex*.95,ey*.55));paintTitle(now);paintTrail(now);
+      paintTitle(now);paintTrail(now);
       if(!reduced || engine===1 || (titleOK && resetLogo))schedule();
     }
     function schedule() {

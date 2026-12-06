@@ -79,7 +79,6 @@
   const artReady = beginScene();
   prompt.addEventListener('click',proceed,events);
   document.addEventListener('keydown', event => {
-    if (event.target instanceof Element && event.target.closest('[data-intro-interactive]')) return;
     if (event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     if (['Tab','Shift','Control','Meta','Alt','CapsLock','NumLock','ScrollLock'].includes(event.key)) return;
     proceed(event);

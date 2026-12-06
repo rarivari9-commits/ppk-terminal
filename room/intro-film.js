@@ -91,7 +91,7 @@
       if (box?.width) {
         Object.assign(lockup.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px'});
       } else {
-        Object.assign(lockup.style,{left:'7%',top:'45%',width:'86%'});
+        Object.assign(lockup.style,{left:'7%',top:'calc(50% - 4.23vw)',width:'86%'});
       }
     }
     function updateRing(value) {
