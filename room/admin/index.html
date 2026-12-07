@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Архив конвоя · Путь после конца</title>
-  <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="admin.css?v=22">
   <script src="../public-room.js"></script>
   <script src="../private-api.js"></script>
-  <script src="admin.js?v=21" defer></script>
+  <script src="../archive-caption.js?v=22" defer></script>
+  <script src="archive-editor.js?v=22" defer></script>
+  <script src="admin.js?v=22" defer></script>
 </head>
 <body>
   <header class="bar">
@@ -23,7 +25,7 @@
       <div class="card gate-card">
         <div class="kicker">Доступ администратора</div>
         <h1>Архив конвоя</h1>
-        <p class="lede">Учётные записи игроков и выдача коллекционных находок.</p>
+        <p class="lede">Учётные записи, коллекционные находки и записи терминала.</p>
         <form id="login-form">
           <label>Логин<input name="login" required maxlength="100" autocomplete="username" spellcheck="false" autocapitalize="none"></label>
           <label>Пароль<input type="password" name="password" required maxlength="512" autocomplete="current-password"></label>
@@ -33,12 +35,13 @@
     </section>
     <section id="workspace" hidden>
       <div class="mast">
-        <div><div class="kicker">Управление коллекциями</div><h1>Архив конвоя</h1></div>
+        <div><div class="kicker">Управление архивом</div><h1>Архив конвоя</h1></div>
         <div class="operator"><i aria-hidden="true"></i><span id="operator"></span></div>
       </div>
       <nav class="switcher" aria-label="Разделы архива">
         <button id="open-players" aria-pressed="true">Игроки <span id="user-count"></span></button>
         <button id="open-library" aria-pressed="false">Каталог находок <span id="item-count"></span></button>
+        <button id="open-terminal" aria-pressed="false">Записи терминала</button>
       </nav>
       <section id="players-tab" aria-label="Игроки">
         <div class="split">
@@ -55,8 +58,54 @@
         <p class="muted">Находки, для которых можно выпустить персональный код.</p>
         <div id="items" class="items"></div>
       </section>
+      <section id="terminal-tab" aria-label="Записи терминала" hidden>
+        <div class="split archive-split">
+          <aside class="card directory">
+            <div class="pad">
+              <h2>Записи терминала</h2>
+              <label class="search-label">Найти запись<input id="record-search" type="search" autocomplete="off" placeholder="Команда или название"></label>
+            </div>
+            <div id="record-list" class="users record-list"></div>
+            <div class="pad issue"><button type="button" class="primary" id="record-new">Новая запись <span aria-hidden="true">+</span></button></div>
+          </aside>
+          <div class="card record-sheet">
+            <div id="record-notice" role="status" aria-live="polite" hidden></div>
+            <button type="button" id="record-reload" class="small" hidden>Загрузить сохранённую версию</button>
+            <p id="record-empty" class="empty">Выберите запись из списка или создайте новую.</p>
+            <form id="record-form" hidden>
+              <fieldset id="record-fields">
+                <div class="player-head"><h2 id="record-heading">Новая запись</h2><span id="record-state" class="badge"></span></div>
+                <div class="record-metadata">
+                  <label>Команда<input name="command" required maxlength="40" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="Например, чайнотаун"></label>
+                  <label>Название<input name="title" required maxlength="150"></label>
+                </div>
+                <label>Описание для команды «справка»<input name="description" required maxlength="300"></label>
+                <section aria-labelledby="record-content-heading">
+                  <div class="record-subhead"><h3 id="record-content-heading">Содержание</h3></div>
+                  <div id="record-blocks"></div>
+                  <div class="record-add">
+                    <button type="button" class="small" id="record-add-text">+ Абзац</button>
+                    <button type="button" class="small" id="record-add-image">+ Иллюстрация</button>
+                  </div>
+                </section>
+                <div class="record-save">
+                  <button type="button" class="small" id="record-preview">Предпросмотр</button>
+                  <div class="record-save-actions">
+                    <button type="submit" class="small" name="save" value="draft">Сохранить черновик</button>
+                    <button type="submit" class="primary small" name="save" value="publish">Опубликовать</button>
+                  </div>
+                </div>
+              </fieldset>
+            </form>
+          </div>
+        </div>
+      </section>
     </section>
   </main>
+  <dialog id="record-preview-dialog" aria-labelledby="record-preview-title">
+    <div class="preview-toolbar"><span>Предпросмотр</span><button type="button" class="small" id="record-preview-close">Закрыть</button></div>
+    <article id="record-preview-body"><h2 id="record-preview-title"></h2></article>
+  </dialog>
   <dialog id="modal" aria-labelledby="dialog-title" aria-describedby="dialog-desc">
     <div class="modal-top"><div class="kicker">Архив конвоя</div><button id="close-dialog" class="close" type="button" aria-label="Закрыть">×</button></div>
     <h2 id="dialog-title"></h2>

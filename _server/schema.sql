@@ -195,5 +195,48 @@ create policy ppk_enforce_private_collection on storage.objects as restrictive
     for all to anon, authenticated
     using (bucket_id <> 'ppk-collection') with check (bucket_id <> 'ppk-collection');
 
+create table if not exists public.ppk_archive (
+    id text primary key,
+    command text not null unique check (char_length(command) between 1 and 40),
+    draft jsonb not null check (jsonb_typeof(draft) = 'object'),
+    published jsonb check (jsonb_typeof(published) = 'object'),
+    version integer not null check (version >= 1),
+    published_version integer check (published_version between 1 and version),
+    created_at timestamptz not null default clock_timestamp(),
+    check ((published is null) = (published_version is null))
+);
+alter table public.ppk_archive enable row level security;
+revoke all on table public.ppk_archive from public, anon, authenticated;
+grant select,insert,update on table public.ppk_archive to service_role;
+
+create or replace function public.ppk_archive_notify()
+returns trigger language plpgsql security invoker set search_path = ''
+as $$
+begin
+    if new.published_version is not null then
+        if tg_op = 'INSERT' or new.published_version is distinct from old.published_version then
+            perform realtime.send('{}'::jsonb, 'published', 'ppk-archive', false);
+        end if;
+    end if;
+    return null;
+end;
+$$;
+revoke all on function public.ppk_archive_notify() from public, anon, authenticated;
+grant execute on function public.ppk_archive_notify() to service_role;
+drop trigger if exists ppk_archive_publication on public.ppk_archive;
+create trigger ppk_archive_publication after insert or update of published_version
+    on public.ppk_archive for each row execute function public.ppk_archive_notify();
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values ('ppk-archive', 'ppk-archive', true, 6291456,
+            array['image/jpeg','image/png','image/webp']::text[])
+on conflict (id) do update set public = true,
+    file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+-- Public image URLs serve downloads. Only the server can list, upload or modify archive objects.
+drop policy if exists ppk_archive_managed_objects on storage.objects;
+create policy ppk_archive_managed_objects on storage.objects as restrictive
+    for all to anon, authenticated
+    using (bucket_id <> 'ppk-archive') with check (bucket_id <> 'ppk-archive');
+
 notify pgrst, 'reload schema';
 commit;

@@ -33,8 +33,8 @@
       else if (location.protocol==='blob:') history.back();
       else location.assign('../index.html');
     },
-    record(id) {
-      if (bound && typeof id === 'string') send('ppk:terminal:record',{id});
+    record(id, title) {
+      if (bound && typeof id === 'string') send('ppk:terminal:record',{id,title});
     }
   });
   if (framed) {

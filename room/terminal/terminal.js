@@ -3,18 +3,21 @@
   const $ = id => document.getElementById(id);
   const input=$('command'), output=$('output'), welcome=$('welcome'), modal=$('map-dialog');
   const canvas=$('viadeyl'), g=canvas.getContext('2d');
-  const records=window.PPK_ARCHIVE;
-  const byCommand=new Map(records.map(record => [record.command,record]));
-  const commands=[
-    ['справка','Показать список команд'],
-    ...records.map(record=>[record.command,record.description]),
-    ['очистить','Очистить экран терминала'],
-    ['выход','Вернуться в комнату']
-  ];
+  let records = window.PPK_ARCHIVE;
+  let byCommand = new Map(records.map(record=>[record.command, record]));
+  function commandList() {
+    return [
+      ['справка','Показать список команд'],
+      ...records.map(record=>[record.command,record.description]),
+      ['очистить','Очистить экран терминала'],
+      ['выход','Выйти из терминала']
+    ];
+  }
   const aliases=new Map(Object.entries({
     'помощь':'справка', 'команды':'справка', 'help':'справка', '?':'справка',
     'конвоиры':'конвои','фракции':'аванпосты','локации':'карта',
-    'clear':'очистить','exit':'выход'
+    'clear':'очистить','exit':'выход','выйти':'выход',
+    'выйти из терминала':'выход','выход из терминала':'выход'
   }));
   const media = name => window.PPK_TERMINAL_ASSETS?.[name] || '../media/'+name;
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -62,52 +65,117 @@
     b.type='button';b.dataset.command=command;return b;
   }
   function showHelp(entry) {
+    entry.dataset.help='yes';
     entry.append(element('h2','','Каталог команд'));
     const list=element('dl','catalog');
-    for(const [cmd,description] of commands) {
+    for(const [cmd,description] of commandList()) {
       const row=element('div','catalog-row'), term=element('dt');
-      term.append(button(cmd,cmd));
+      term.append(cmd==='выход' ? element('code','typed-command',cmd) : button(cmd,cmd));
       row.append(term,element('dd','',description));list.append(row);
     }
     entry.append(list);
   }
-  function showPicture(entry,record) {
-    const figure=element('figure','archive-print'), isMap=record.id==='map';
-    const frame=element(isMap?'button':'div','print-frame');
-    const image=new Image(); image.alt=record.alt; image.decoding='async';
-    image.width=isMap?948:2048; image.height=isMap?1600:824;
-    const caption=element('figcaption','',record.imageCaption);
-    if(isMap){
-      figure.classList.add('is-map');frame.type='button'; frame.classList.add('read-image');
+  function pictureURL(src) {
+    if (/^(?:archive-(?:map|mosaic)|world-0[2-8])\.webp$/.test(src)) return media(src);
+    if (!window.PPK_COLLECTION_API) return '';
+    try {
+      const url = new URL(src);
+      const origin = new URL(window.PPK_COLLECTION_API).origin;
+      if (url.protocol==='https:' && url.origin===origin && !url.search && !url.hash &&
+          url.pathname.startsWith('/storage/v1/object/public/ppk-archive/')) return url.href;
+    } catch {}
+    return '';
+  }
+  function showPicture(entry, block, record, first) {
+    const src = pictureURL(block.src);
+    if (!src) return;
+    const figure = element('figure','archive-print');
+    const isMap = record.id==='map' && block.src==='archive-map.webp';
+    const frame = element(isMap?'button':'div','print-frame');
+    const image = new Image();
+    image.alt = block.alt || block.caption || '';
+    image.decoding='async';
+    image.loading=first?'eager':'lazy';
+    if (isMap) { image.width=948; image.height=1600; }
+    else if (block.src==='archive-mosaic.webp') { image.width=2048; image.height=824; }
+    else if (/^world-0[2-8]\.webp$/.test(block.src)) {
+      image.width=block.src==='world-06.webp'?1280:2048;
+      image.height=block.src==='world-06.webp'?720:915;
+    }
+    const caption = element('figcaption');
+    window.PPKArchiveCaption(caption,block.caption || '');
+    if (isMap) {
+      figure.classList.add('is-map');
+      frame.type='button';
+      frame.classList.add('read-image');
       frame.setAttribute('aria-label','Развернуть маршрутную карту');
-      frame.addEventListener('click',()=>openMap(record));
+      frame.addEventListener('click',()=>openMap(src,image.alt));
       caption.append(element('span','','Развернуть ↗'));
     }
     image.addEventListener('error',()=>{
       frame.hidden=true;
-      caption.textContent=record.imageCaption+' Изображение не загрузилось.';
+      caption.textContent=[block.caption,'Изображение не загрузилось.'].filter(Boolean).join(' ');
     },{once:true});
-    image.src=media(record.image);
-    frame.append(image);figure.append(frame,caption);entry.append(figure);
+    image.src=src;
+    frame.append(image);
+    figure.append(frame,caption);
+    entry.append(figure);
   }
   function showRecord(entry, record) {
+    entry.dataset.record=record.id;
     entry.append(element('h2','',record.title));
-    for(const text of record.paragraphs) entry.append(element('p','',text));
-    if(record.image)showPicture(entry,record);
-    session.record(record.id);
+    let first=true;
+    for (const block of record.blocks) {
+      if (block.type==='text') entry.append(element('p','',block.text));
+      if (block.type==='image') {
+        showPicture(entry,block,record,first);
+        first=false;
+      }
+    }
+    session.record(record.id,record.title);
   }
-  function openMap(record) {
-    const image=$('map-image');image.src=media(record.image);
+  function openMap(src,alt) {
+    const image=$('map-image'); image.src=src; image.alt=alt;
     modal.querySelector('.map-pan').classList.remove('full');$('map-scale').textContent='1:1';
     modal.showModal();$('map-close').focus({preventScroll:true});
     sound?.confirm();
   }
+  function updateCatalog(incoming) {
+    if (leaving || !incoming.every(r=>typeof r?.command==='string' && typeof r.id==='string' &&
+        typeof r.title==='string' && typeof r.description==='string' && Array.isArray(r.blocks))) return;
+    const previous=records;
+    const published=new Map(incoming.map(record=>[record.id,record]));
+    records=window.PPK_ARCHIVE.map(bundled=>{
+      const record=published.get(bundled.id) || bundled;
+      published.delete(bundled.id);
+      return record;
+    }).concat([...published.values()]);
+    byCommand=new Map(records.map(record=>[record.command,record]));
+    const entry=output.lastElementChild;
+    if (!entry || output.hidden) return;
+    const log=entry.querySelector('.logline');
+    if (entry.dataset.help) {
+      const fingerprint = list=>JSON.stringify(list.map(r=>[r.command,r.description]));
+      if (fingerprint(previous)===fingerprint(records)) return;
+      entry.replaceChildren(log);
+      showHelp(entry);
+    } else if (entry.dataset.record) {
+      const record=records.find(r=>r.id===entry.dataset.record);
+      const old=previous.find(r=>r.id===entry.dataset.record);
+      if (!record || JSON.stringify(old?.blocks)===JSON.stringify(record.blocks) && old?.title===record.title) return;
+      const scroll=output.scrollTop;
+      entry.replaceChildren(log);
+      showRecord(entry,record);
+      output.scrollTop=scroll;
+    }
+  }
+  const feed=window.PPKArchiveFeed.connect(updateCatalog);
   function focusInput() {
     if(desktop.matches && !leaving)input.focus({preventScroll:true});
   }
   function leave() {
     if(leaving)return;
-    leaving=true;stopOrb();sound?.destroy();
+    leaving=true;feed.close();stopOrb();sound?.destroy();
     session.leave();
   }
   function run(raw) {
@@ -135,6 +203,13 @@
       const error=element('p','','Команда не распознана. Наберите ');
       error.append(button('справка','справка'),document.createTextNode(', чтобы открыть каталог.'));
       entry.append(error);
+      feed.refresh().then(()=>{
+        const latest=byCommand.get(command);
+        if (!latest || leaving || !entry.isConnected) return;
+        error.remove();
+        showRecord(entry,latest);
+        $('response-status').textContent=latest.title;
+      });
     }
     welcome.hidden=true;stopOrb();output.hidden=false;output.append(entry);
     if(output.childElementCount>32)output.firstElementChild.remove();
@@ -148,7 +223,7 @@
     if(event.isComposing || event.ctrlKey || event.metaKey || event.altKey)return;
     if(event.key==='Tab' && !event.shiftKey && input.value.trim()){
       const prefix=input.value.trim().toLocaleLowerCase('ru-RU');
-      const matches=commands.filter(([name])=>name.startsWith(prefix)&&name!==prefix);
+      const matches=commandList().filter(([name])=>name.startsWith(prefix)&&name!==prefix);
       if(matches.length===1){event.preventDefault();input.value=matches[0][0];draft=input.value;}
     }else if((event.key==='ArrowUp'||event.key==='ArrowDown')&&history.length){
       event.preventDefault();
@@ -162,7 +237,6 @@
     const button=event.target.closest('[data-command]');
     if(button)run(button.dataset.command);
   });
-  $('back').addEventListener('click',event=>{event.preventDefault();leave();});
   $('map-close').addEventListener('click',()=>modal.close());
   $('map-scale').addEventListener('click',()=>{
     const pan=modal.querySelector('.map-pan'),full=pan.classList.toggle('full');
@@ -178,11 +252,14 @@
   paint(performance.now());
   const opening=new Promise(resolve=>setTimeout(resolve,motion.matches?150:1050));
   session.ready.then(p=>{if(!profile && !leaving)updateProfile(p);});
-  opening.then(()=>{
+  opening.then(async()=>{
     if(leaving)return;
     $('salute').textContent='Канал открыт. Слушаю, конвоир.';
     $('controls').hidden=false;ready=true;
-    const record=records.find(item=>'#'+item.id===location.hash);
+    const requested=location.hash.slice(1);
+    if (requested && !records.some(item=>item.id===requested)) await feed.refresh();
+    if (leaving) return;
+    const record=records.find(item=>item.id===requested);
     if(record)run(record.command);else focusInput();
   });
 })();

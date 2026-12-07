@@ -23,7 +23,9 @@
     byId(id).textContent = text;
     byId(id).hidden = !text;
   }
+  const archiveEditor = window.PPKArchiveEditor(request);
   function enterGate() {
+    archiveEditor.reset();
     refreshVersion++;
     Object.assign(state, { user: null, csrf: '', users: [], items: [], selected: null, section: 'players' });
     if (modal.open) modal.close();
@@ -60,12 +62,15 @@
         enterGate();
         message('status', 'Войдите в архив повторно.');
       }
-      throw new Error(body?.error || 'Сервер не смог выполнить запрос.');
+      const error = new Error(body?.error || 'Сервер не смог выполнить запрос.');
+      error.status = response.status;
+      throw error;
     }
     return body;
   }
   function session(data) {
     if (data.user?.role !== 'admin') { enterGate(); return false; }
+    if (!state.user && ['#terminal','#library'].includes(location.hash)) state.section = location.hash.slice(1);
     state.user = data.user;
     state.csrf = data.csrf;
     byId('gate').hidden = true;
@@ -76,10 +81,11 @@
   }
   function selectTab(section) {
     state.section = section;
-    for (const name of ['players','library']) {
+    for (const name of ['players','library','terminal']) {
       byId(name + '-tab').hidden = section !== name;
       byId('open-' + name).setAttribute('aria-pressed', String(section === name));
     }
+    if (section === 'terminal') archiveEditor.open();
   }
   function badge(active) { return el('span', active ? 'Активен' : 'Отключён', 'badge' + (active ? '' : ' off')); }
   function renderPlayers() {
@@ -274,8 +280,12 @@
   }
   byId('create-user').addEventListener('click', createUser);
   byId('import-tape').addEventListener('click', importTape);
-  byId('open-players').addEventListener('click', () => selectTab('players'));
-  byId('open-library').addEventListener('click', () => selectTab('library'));
+  for (const section of ['players','library','terminal']) {
+    byId('open-' + section).addEventListener('click', () => {
+      history.replaceState(null,'',location.pathname + location.search + (section === 'players' ? '' : '#' + section));
+      selectTab(section);
+    });
+  }
   byId('search').addEventListener('input', renderPlayers);
   byId('close-dialog').addEventListener('click', () => modal.close());
   modal.addEventListener('cancel', e => { if (submitting) e.preventDefault(); });

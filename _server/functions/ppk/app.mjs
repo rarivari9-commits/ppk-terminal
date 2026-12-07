@@ -92,9 +92,9 @@ async function readBytes(request, max) {
   return bytes;
 }
 
-async function jsonBody(request) {
+async function jsonBody(request, limit = 8192) {
   if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') fail(415, 'Нужен JSON.');
-  const bytes = await readBytes(request, 8192);
+  const bytes = await readBytes(request, limit);
   try {
     const value = JSON.parse(new TextDecoder().decode(bytes));
     if (value && typeof value === 'object' && !Array.isArray(value)) return value;
@@ -253,12 +253,115 @@ async function upload(repo, request, query) {
   }
 }
 
+const archiveFields = 'id,command,draft,published_version,version';
+const defaultCommands = {world:'мир',convoys:'конвои',outposts:'аванпосты',map:'карта'};
+const reservedCommands = new Set([
+  'справка','помощь','команды','help','очистить','clear','выход','выйти','выйти из терминала','выход из терминала','exit',
+  'конвоиры','фракции','локации'
+]);
+const archiveImageFormats = {'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const localArchiveImage = /^(?:archive-(?:map|mosaic)|world-0[2-8])\.webp$/;
+const publicImagePath = '/storage/v1/object/public/ppk-archive/';
+
+function archiveText(value, maxLength, required = false) {
+  if (typeof value !== 'string' || value.length > maxLength || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)) {
+    fail(400,'Проверьте длину и содержание полей записи.');
+  }
+  const clean = value.trim();
+  if (required && !clean) fail(400,'Заполните обязательные поля записи.');
+  return clean;
+}
+
+function archiveBlock(block, origin) {
+  if (block?.type === 'text') return {type:'text',text:archiveText(block.text,12000,true)};
+  if (block?.type !== 'image') fail(400,'Неизвестный вид блока.');
+  const src = archiveText(block.src,300,true);
+  const imageBase = origin + publicImagePath;
+  if (!localArchiveImage.test(src)) {
+    const [imageId,extension,...extra] = src.slice(imageBase.length).split('.');
+    if (!src.startsWith(imageBase) || !uuid.test(imageId) || !['jpg','png','webp'].includes(extension) || extra.length) {
+      fail(400,'Выберите загруженную в архив иллюстрацию.');
+    }
+  }
+  return {type:'image',src,caption:archiveText(block.caption ?? '',500),alt:archiveText(block.alt ?? '',350)};
+}
+
+function adminRecord(row) {
+  return {id:row.id,command:row.command,...row.draft,version:row.version,
+    status:!row.published_version ? 'draft' : row.published_version===row.version ? 'published' : 'changes'};
+}
+
+async function archiveList(repo, admin) {
+  const filter = admin ? {select:archiveFields} : {select:'id,command,published,published_version',published_version:'not.is.null'};
+  const rows = await repo.select('archive',{...filter,order:'created_at.asc,id.asc'},true);
+  const records = admin ? rows.map(adminRecord) : rows.map(row=>({
+    id:row.id,command:row.command,...row.published,version:row.published_version
+  }));
+  return result({records});
+}
+
+async function saveArticle(repo, data) {
+  const id = data.id ?? crypto.randomUUID();
+  const version = data.version;
+  const builtIn = Object.hasOwn(defaultCommands,id);
+  if (typeof id !== 'string' || (!uuid.test(id) && !builtIn) || !Number.isSafeInteger(version) || version < 0 ||
+      !['draft','publish'].includes(data.action)) fail(400,'Проверьте параметры записи.');
+  const command = archiveText(data.command,40,true).normalize('NFC').toLocaleLowerCase('ru-RU');
+  if (!/^[\p{L}\p{N}]+(?:[ -][\p{L}\p{N}]+)*$/u.test(command) || reservedCommands.has(command) ||
+      (Object.values(defaultCommands).includes(command) && defaultCommands[id] !== command) ||
+      (builtIn && defaultCommands[id] !== command)) fail(400,'Выберите другое имя команды.');
+  if (!Array.isArray(data.blocks) || data.blocks.length>128 || (data.action==='publish' && !data.blocks.length)) {
+    fail(400,'Опубликованной записи нужен хотя бы один блок. В одной записи допускается до 128 блоков.');
+  }
+  const draft = {command,title:archiveText(data.title,150,true),description:archiveText(data.description ?? '',300),
+    blocks:data.blocks.map(block=>archiveBlock(block,repo.origin))};
+  const next = {draft,version:version+1};
+  if (data.action==='publish') Object.assign(next,{command,published:draft,published_version:next.version});
+  try {
+    let rows;
+    if (version===0) {
+      rows = await repo.write('archive','POST',{select:archiveFields},{...next,id,command});
+    } else {
+      const filter={id:'eq.'+id,version:'eq.'+version};
+      if (data.action==='draft') {
+        const [current]=await repo.select('archive',{...filter,select:'published_version'});
+        if (!current) fail(409,'Запись изменилась в другой вкладке. Загрузите её снова.');
+        // Keep the live command until a saved rename is published.
+        if (current.published_version==null) next.command=command;
+      }
+      rows = await repo.write('archive','PATCH',{...filter,select:archiveFields},next);
+    }
+    if (!rows.length) fail(409,'Запись изменилась в другой вкладке. Загрузите её снова.');
+    return result({record:adminRecord(rows[0])},version===0?201:200);
+  } catch (error) {
+    if (error.databaseCode==='23505') fail(409,'Такая команда уже сохранена. Обновите список записей.');
+    throw error;
+  }
+}
+
+async function uploadArchiveImage(repo, request) {
+  const mime = request.headers.get('Content-Type')?.split(';')[0];
+  if (!Object.hasOwn(archiveImageFormats,mime)) fail(415,'Выберите изображение PNG, JPEG или WebP.');
+  const bytes = await readBytes(request,6*1024*1024);
+  const header = String.fromCharCode(...bytes.subarray(0,16));
+  const isWebp = bytes.length >= 20 && header.startsWith('RIFF') && header.slice(8,12)==='WEBP' &&
+    ['VP8 ','VP8L','VP8X'].includes(header.slice(12,16));
+  if (bytes.length < 16 || (mime==='image/webp' ? !isWebp : !validMedia(bytes,mime))) {
+    fail(415,'Содержимое файла не соответствует выбранному формату.');
+  }
+  const filename = crypto.randomUUID()+'.'+archiveImageFormats[mime];
+  await repo.putArchiveImage(filename,bytes,mime);
+  return result({src:repo.origin+publicImagePath+filename},201);
+}
+
 async function route(repo, request) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/(?:functions\/v1\/)?ppk(?=\/|$)/,'');
   const write = request.method === 'POST';
   if (!write && request.method !== 'GET') fail(405,'Метод недоступен.');
   if (path === '/login' && write) return login(repo,request,await jsonBody(request));
+  if (path === '/archive' && !write) return archiveList(repo,false);
   const session = await resolveSession(repo,request);
   if (path === '/session' && !write) return result(sessionInfo(session));
   if (!session) fail(401,denied);
@@ -268,6 +371,10 @@ async function route(repo, request) {
   }
   if (path === '/admin' || path.startsWith('/admin/')) {
     if (session.uid !== 0) fail(403,'Требуется учётная запись администратора.');
+    if (path === '/admin/archive') {
+      return write ? saveArticle(repo,await jsonBody(request,384*1024)) : archiveList(repo,true);
+    }
+    if (path === '/admin/archive/images' && write) return uploadArchiveImage(repo,request);
     if (path === '/admin' && !write) return adminList(repo);
     if (path === '/admin/catalog' && write) return upload(repo,request,url.searchParams);
     if (write) return adminWrite(repo,path,await jsonBody(request));

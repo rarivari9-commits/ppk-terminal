@@ -64,6 +64,12 @@ export class Repository {
     });
   }
 
+  putArchiveImage(filename, bytes, mime) {
+    return this.request('/storage/v1/object/ppk-archive/' + encodeURIComponent(filename), {
+      method:'POST', headers:{'Content-Type':mime,'x-upsert':'false'}, body:bytes,
+    });
+  }
+
   remove(key) {
     return this.request('/storage/v1/object/' + this.objectPath(key), { method: 'DELETE' });
   }

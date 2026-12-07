@@ -29,11 +29,12 @@
   }
   state.tape = Object.hasOwn(tapes,saved.tape) ? saved.tape : null;
   const byArticle = (id) => window.PPK_ARCHIVE?.find(item => item.id === id);
+  const archiveId = id => typeof id === 'string' && /^(?:[a-z][a-z-]{0,40}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.test(id);
   const savedHistory = Array.isArray(saved.history) ? saved.history : [];
   state.history = savedHistory.filter(entry =>
     entry && typeof entry.id === 'string' &&
              ((entry.type === 'tape' && Object.hasOwn(tapes,entry.id)) ||
-              (entry.type === 'article' && byArticle(entry.id)))
+              (entry.type === 'article' && archiveId(entry.id) && (byArticle(entry.id) || typeof entry.title==='string')))
   ).slice(0,80);
   const persist = () => { try {localStorage.setItem(key,JSON.stringify(state));} catch {} };
   const scene = (method,...args) => window.roomScene?.[method]?.(...args);
@@ -82,9 +83,10 @@
     const seconds = Math.floor(Number.isFinite(n) && n > 0 ? n : 0);
     return Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
   };
-  function history(type,id) {
+  function history(type,id,title) {
     const index = state.history.findIndex(item => item.type === type && item.id === id);
     const entry = index >= 0 ? state.history.splice(index,1)[0] : {type,id,position:0};
+    if (type==='article' && typeof title==='string') entry.title=title.slice(0,200);
     entry.date = Date.now();
     state.history.unshift(entry);
     state.history.length = Math.min(state.history.length,80);
@@ -471,7 +473,7 @@
     checkpoint(true);
     const list=$('history-list'); list.replaceChildren();
     for (const item of state.history) {
-      const title=item.type==='tape'?tapes[item.id]:byArticle(item.id)?.title;
+      const title=item.type==='tape'?tapes[item.id]:(item.title || byArticle(item.id)?.title);
       if (!title) continue;
       const detail=item.type==='tape'?'VHS · '+elapsed(item.position):'Терминал';
       row(list,'history-row',title,detail,()=>{
@@ -575,8 +577,8 @@
       if (frame===terminalFrame) sendTerminalProfile();
     } else if (type==='ppk:terminal:leave') {
       leaveTerminal();
-    } else if (type==='ppk:terminal:record' && typeof event.data.id==='string' && byArticle(event.data.id)) {
-      history('article', event.data.id);
+    } else if (type==='ppk:terminal:record' && archiveId(event.data.id) && typeof event.data.title==='string') {
+      history('article', event.data.id, event.data.title);
     }
   }
   async function openTerminal(id, restoring=false) {
@@ -591,7 +593,7 @@
     await wait(state.effects?1450:540);
     if(serial!==journeySerial || !await pushIntoDarkness('terminal',serial))return;
     const target=new URL(window.PPK_TERMINAL_URL||'terminal/index.html',location.href);
-    if(byArticle(id))target.hash=id;
+    if(archiveId(id))target.hash=id;
     checkpoint(true);
     scene('setSuspended',true);
     window.roomSound?.setAmbient?.(false);
@@ -601,7 +603,7 @@
     frame.allow='autoplay'; frame.src=target.href;
     terminalFrame=frame; terminalOrigin=target.origin; journey='terminal';
     if(!restoring) {
-      try {window.history.pushState({...window.history.state,roomTerminal:{id:byArticle(id) ? id : ''}},'');}
+      try {window.history.pushState({...window.history.state,roomTerminal:{id:archiveId(id) ? id : ''}},'');}
       catch {} // File previews may block history updates; the in-screen exit still works.
     }
     frame.addEventListener('load',()=>{
@@ -1095,7 +1097,7 @@
     });
     document.addEventListener('keydown',(event)=>{
       if(!sceneReady)return;
-      if (journey && (event.key==='Escape' || event.key==='ArrowDown')){
+      if (journey && journey!=='terminal' && (event.key==='Escape' || event.key==='ArrowDown')){
         event.preventDefault();returnToRoom();return;
       }
       if(journey && journey!=='watching')return;
