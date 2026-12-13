@@ -39,6 +39,58 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
     else move(next===-1);
     return true;
   }
+  // Only phones and touch tablets show these shortcuts. Use the same travel
+  // guards as a swipe, so an in-flight transition can't open another screen.
+  const rail=document.createElement('nav');
+  rail.className='room-touch-nav';
+  rail.setAttribute('aria-label','Перемещение по комнате');
+  const shortcut=(icon,label,action)=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.innerHTML='<svg aria-hidden="true"><use href="#ico-'+icon+'"/></svg>';
+    button.append(label);
+    button.addEventListener('click',()=>{
+      if(blocked())return;
+      action();
+    },options);
+    rail.append(button);
+    return button;
+  };
+  // Some touch browsers suppress the compatibility click right after a pan.
+  // Commit a short tap on release and suppress only its synthetic mouse event.
+  let tap=null;
+  rail.addEventListener('touchstart',event=>{
+    const button=event.target.closest('button');
+    tap=button && event.touches.length===1 ? {button,point:event.touches[0]} : null;
+  },{...options,passive:true});
+  rail.addEventListener('touchcancel',()=>{tap=null;},options);
+  rail.addEventListener('touchend',event=>{
+    const start=tap;tap=null;
+    if(!start||!event.cancelable||event.touches.length)return;
+    const t=event.changedTouches[0],p=start.point;
+    if(!t||t.identifier!==p.identifier||Math.hypot(t.clientX-p.clientX,t.clientY-p.clientY)>12)return;
+    event.preventDefault();
+    if(!start.button.hidden)start.button.click();
+  },{...options,passive:false});
+  const desk=[
+    shortcut('evo','EVO-5',()=>travel(-1)),
+    shortcut('terminal','Терминал',()=>window.roomGame.activate('terminal')),
+    shortcut('tablet','Планшет',()=>window.roomGame.activate('tablet')),
+    shortcut('list','Стенд',()=>travel(1))
+  ];
+  const back=shortcut('back','К столу',()=>travel(-stop()));
+  function sync(){
+    const atDesk=stop()===0;
+    for(const button of desk)button.hidden=!atDesk;
+    back.hidden=atDesk;
+  }
+  canvas.parentElement.append(rail);
+  window.addEventListener('ppkbaychange',sync,options);
+  window.addEventListener('ppkcabinetchange',sync,options);
+  sync();
+  canvas.addEventListener('contextmenu',event=>{
+    if(event.pointerType==='touch'||press?.touch)event.preventDefault();
+  },options);
   canvas.addEventListener('pointermove',event=>{
     if(event.pointerType!=='mouse'||event.buttons||press||blocked()){clearEdge();return;}
     const rect=canvas.getBoundingClientRect(),rim=Math.min(50,rect.width*.045);
@@ -55,7 +107,7 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
     const from=stop();
     // On a narrow display the desk can pan before the camera travels to EVO-5.
     // The antennas reserve horizontal drags for their own hinges.
-    press={id:event.pointerId,x:event.clientX,y:event.clientY,from,
+    press={id:event.pointerId,x:event.clientX,y:event.clientY,from,touch:event.pointerType==='touch',
       left:from===1 || !canSwipe || canSwipe(from===0,event),
       right:from===1 || !canSwipe || canSwipe(false,event)};
   },options);
@@ -79,5 +131,5 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
     const direction=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:event.key==='Escape'?-stop():0;
     if(direction && travel(direction))event.preventDefault();
   },options);
-  return ()=>{cancel();listeners.abort();};
+  return ()=>{cancel();listeners.abort();rail.remove();};
 };

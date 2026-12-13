@@ -396,5 +396,9 @@
     channel?.postMessage('refresh');
     return user;
   }
-  window.PPKCollection = {canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
+  // Same-origin EVO screen shares the active room session, including memory-only sessions.
+  function evo(layout,signal) {
+    return api(layout===undefined?'evo':'evo/inventory',layout,signal);
+  }
+  window.PPKCollection = {evo,canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
 })();

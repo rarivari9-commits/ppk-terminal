@@ -12,8 +12,9 @@
     const maxImageBytes = 6 * 1024 * 1024;
     const imageTypes = ['image/png','image/jpeg','image/webp'];
     const builtInIds = new Set(['world','convoys','outposts','map']);
-    const statusLabels = {draft:'Черновик',published:'В эфире',changes:'Есть черновик'};
-    let records = [], article = null;
+    const statusLabels = {hidden:'Скрыта',deleted:'В корзине',draft:'Черновик',published:'В эфире',changes:'Есть черновик'};
+    let records = [], article = null, bin = false;
+    const binToggle=byId('record-bin'), hide=byId('record-hide'), deleteRecord=byId('record-delete');
     let active = false, loading = false, saving = false, dirty = false, generation = 0;
 
     function node(tag, text, className) {
@@ -44,7 +45,7 @@
     function reset() {
       generation++;
       releaseArticle();
-      records = []; article = null;
+      records = []; article = null; bin=false;
       active = false; loading = false; saving = false; dirty = false;
       fields.disabled = false;
       form.reset(); form.hidden = true; byId('record-empty').hidden = false;
@@ -62,7 +63,10 @@
     function drawList() {
       list.replaceChildren();
       const query = byId('record-search').value.trim().toLocaleLowerCase('ru');
+      binToggle.textContent=(bin ? '← Все записи' : 'Корзина · '+records.filter(r=>r.status==='deleted').length);
+      binToggle.setAttribute('aria-pressed',String(bin));
       for (const record of records) {
+        if ((record.status==='deleted')!==bin) continue;
         if (![record.command, record.title].some(text => text.toLocaleLowerCase('ru').includes(query))) continue;
         const pick = button('', () => {
           if (record.id !== article?.id && canReplace()) { report(); edit(record); }
@@ -216,6 +220,14 @@
       byId('record-heading').textContent = record ? record.title : 'Новая запись';
       byId('record-state').textContent = record ? statusLabels[record.status] : 'Не сохранено';
       byId('record-state').className = 'badge' + (record?.status === 'published' ? '' : ' off');
+      bin = article.status==='deleted';
+      byId('record-life').hidden = !article.version;
+      hide.hidden = article.status==='draft';
+      hide.textContent = bin ? (article.hasPublished?'Восстановить и показать':'Восстановить в черновики') : article.status==='hidden' ? 'Показать в терминале' : 'Скрыть';
+      deleteRecord.hidden = bin;
+      for(const field of fields.children) {
+        if (field.id!=='record-life' && !field.classList.contains('player-head')) field.hidden=bin;
+      }
       drawBlocks(); drawList();
       if (!record) form.elements.command.focus();
     }
@@ -261,7 +273,7 @@
     }
     async function save(event) {
       event.preventDefault();
-      if (saving || !article) return;
+      if (saving || !article || bin) return;
       if (!article.blocks.length) { report('Добавьте в запись абзац или иллюстрацию.',true); return; }
       const current = generation;
       const action = event.submitter?.value === 'publish' ? 'publish' : 'draft';
@@ -295,6 +307,34 @@
         }
       }
     }
+    binToggle.addEventListener('click',()=>{
+      if (!canReplace()) return;
+      releaseArticle(); article=null; dirty=false; bin=!bin;
+      byId('record-search').value=''; form.hidden=true; byId('record-empty').hidden=false;
+      report(); drawList();
+    });
+    async function changeStatus(action) {
+      if (!article?.version || !canReplace()) return;
+      if (action==='delete' && !confirm('Переместить «'+article.title+'» в корзину? Запись исчезнет из терминала. Её можно будет восстановить.')) return;
+      const current=generation;
+      saving=true; fields.disabled=true; report('Обновление…');
+      try {
+        const {record}=await request('/api/admin/archive',{action,id:article.id,version:article.version});
+        if(current!==generation)return;
+        records=records.map(r=>r.id===record.id?record:r);
+        edit(record);
+        report(action==='delete'?'Запись в корзине.':action==='hide'?'Запись скрыта.':'Запись восстановлена. '+statusLabels[record.status]+'.');
+        try { const channel=new BroadcastChannel('ppk-archive'); channel.postMessage('published'); channel.close(); } catch {}
+      } catch(error) {
+        if(current!==generation)return;
+        report(error.message,true);
+        if(error.status===409){reload.textContent='Загрузить сохранённую версию';reload.hidden=false;}
+      } finally {
+        if(current===generation){saving=false;fields.disabled=false;notice.scrollIntoView({block:'nearest'});}
+      }
+    }
+    hide.addEventListener('click',()=>changeStatus(['deleted','hidden'].includes(article.status)?'restore':'hide'));
+    deleteRecord.addEventListener('click',()=>changeStatus('delete'));
     form.addEventListener('submit',save);
     for (const name of ['command','title','description']) form.elements[name].addEventListener('input',markChanged);
     byId('record-search').addEventListener('input',drawList);

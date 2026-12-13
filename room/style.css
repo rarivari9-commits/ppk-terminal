@@ -23,6 +23,37 @@ svg { width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .symbol-defs { position:absolute;width:0;height:0;overflow:hidden }
 #scene-container,#room-canvas { position:absolute;inset:0;width:100%;height:100%;display:block }
 #room-canvas { touch-action:none }
+#scene-container, #scene-container canvas, .room-touch-nav, .room-touch-nav button {
+  -webkit-tap-highlight-color:transparent;
+  -webkit-touch-callout:none;
+  -webkit-user-select:none;
+  user-select:none;
+}
+.room-touch-nav {display:none}
+@media (pointer:coarse) and (hover:none) and (max-width:1024px) {
+  body:not(.camera-travel):not(.panel-open) #scene-container:not([inert]) .room-touch-nav {
+    position:absolute;z-index:3;display:flex;align-items:stretch;justify-content:center;
+    left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);
+    background:linear-gradient(180deg,#102321ec,#081412ed);box-shadow:0 6px 22px #0007;
+    border:1px solid #8ce2ca52;border-radius:6px;max-width:calc(100% - 16px);
+  }
+  .room-touch-nav button {
+    display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;
+    flex:1 1 85px;min-width:0;padding:7px clamp(5px,2.4vw,14px);
+    min-height:48px;color:#d0ebe1;font:600 clamp(10px,2.9vw,12px)/1.1 var(--mono);white-space:nowrap;
+  }
+  .room-touch-nav button:not([hidden])+button:not([hidden]) {border-left:1px solid #8ce2ca33}
+  .room-touch-nav button:last-child {flex-direction:row;gap:8px;flex-basis:auto;padding-inline:20px}
+  .room-touch-nav button:active {background:#23534a}
+  body #notice {bottom:calc(68px + max(12px,env(safe-area-inset-bottom)))}
+  .room-touch-nav svg {color:var(--mint);width:18px;height:18px}
+  .room-touch-nav button:focus-visible {outline-offset:-3px}
+  .welcome-options .check-row, .accept, .close, .device .setting {min-height:44px}
+  @media (max-height:500px) {
+    body:not(.camera-travel):not(.panel-open) #scene-container:not([inert]) .room-touch-nav {bottom:max(4px,env(safe-area-inset-bottom))}
+    .room-touch-nav button {flex-direction:row;flex-basis:auto;gap:8px;min-height:42px}
+  }
+}
 .room-header { z-index:2;position:fixed;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding: max(22px,env(safe-area-inset-top)) var(--gutter) 42px;pointer-events:none;background:linear-gradient(180deg,rgba(6,12,12,.68),rgba(6,12,12,.23) 58%,transparent) }
 .identity { display:flex;align-items:center;gap:15px;text-shadow:0 2px 6px #101715 }
 .identity-mark { width:39px;height:39px;color:#c4e7d7;filter:drop-shadow(0 1px 3px #192b26) }

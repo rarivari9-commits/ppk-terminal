@@ -2,47 +2,61 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <title>EVO-NET | Путь после конца</title>
-  <style>
-    * {box-sizing:border-box}
-    html {background:#070f12; color:#d6f5e6; font-family:Consolas,"Lucida Console",monospace}
-    body {margin:0; min-height:100vh; min-height:100dvh; display:grid; place-items:center; padding:24px;
-      background:radial-gradient(ellipse at 50% 42%,#172c30,transparent 66%)}
-    main {width:min(100%,34rem); padding:clamp(24px,6vw,52px); position:relative;
-      border:1px solid #405656; border-radius:12px; background:#101e21;
-      box-shadow:inset 0 1px #adcac32b,0 12px 42px #0006}
-    header {display:flex; justify-content:space-between; align-items:center; color:#accabe; font-size:.82rem}
-    .stripes {width:42px;height:8px;transform:skew(-15deg);background:linear-gradient(90deg,#63bc9e 0 29%,transparent 29% 35%,#bf654d 35% 64%,transparent 64% 70%,#c7a758 70%)}
-    .signal {height:48px; display:flex; gap:4px; align-items:center; margin:32px 0 8px}
-    .signal i {width:4px;height:24px;background:#8ef5c4;box-shadow:0 0 9px #8effb22b;
-      transform:scaleY(var(--amp)); animation:receive 2.6s ease-in-out infinite alternate; animation-delay:var(--delay)}
-    @keyframes receive {to{transform:scaleY(.24);opacity:.48}}
-    h1 {font-size:clamp(2.5rem,9vw,4rem); font-weight:500; line-height:1.12; margin:.12em 0}
-    p {line-height:1.5; margin:.8rem 0 2.5rem; color:#bed2c9}
-    a {display:inline-block; color:#a9f0d2;text-underline-offset:.35em; padding:6px 0}
-    a:focus-visible {outline:2px solid #a9f0d2;outline-offset:5px}
-    @media (prefers-reduced-motion:reduce){.signal i{animation:none}}
-  </style>
+  <title>EVO-5 · Сеть конвоиров</title>
+  <link rel="stylesheet" href="evo-net.css?v=23">
+  <link rel="stylesheet" href="../evo/body.css?v=23">
+  <link rel="stylesheet" href="../evo/inventory.css?v=23">
+  <script defer src="../public-room.js"></script>
+  <script defer src="../private-api.js"></script>
+  <script defer src="../terminal-session.js?v=22"></script>
+  <script defer src="../evo/body.js?v=23"></script>
+  <script defer src="../evo/inventory-model.js?v=23"></script>
+  <script defer src="../evo/inventory.js?v=23"></script>
+  <script defer src="evo-net.js?v=23"></script>
 </head>
 <body>
+  <div class="exposure" aria-hidden="true"></div>
+  <header class="rail">
+    <div class="brand"><svg viewBox="0 0 42 32" width="38" height="32" fill="none" stroke="currentColor" stroke-width="5" aria-hidden="true"><path d="M3 28 17 4m-3 24L28 4M25 28 39 4"/></svg>EVO-5</div>
+    <div id="route">Сеть конвоиров</div>
+    <button id="leave" class="control"><span aria-hidden="true">←</span> <span id="back">В комнату</span></button>
+  </header>
   <main>
-    <header><span>Станция EVO-5</span><span class="stripes" aria-hidden="true"></span></header>
-    <div class="signal" aria-hidden="true"><i style="--amp:.25;--delay:-.2s"></i><i style="--amp:.56;--delay:-1.1s"></i><i style="--amp:1;--delay:-.5s"></i><i style="--amp:.66;--delay:-1.8s"></i><i style="--amp:.34;--delay:-.8s"></i></div>
-    <h1>EVO-NET</h1>
-    <p>Ожидание подключения к сети.</p>
-    <a id="back" href="../index.html#evo">Вернуться к EVO-5</a>
+    <div id="nodes" aria-label="Сеть конвоиров">
+      <svg class="links" aria-hidden="true" viewBox="0 0 1000 300" preserveAspectRatio="none">
+        <path d="M150 150H850"/><path class="pulse" d="M150 150H850"/>
+        <path d="M311 145 316 150 311 155 M321 145 326 150 321 155 M661 145 666 150 661 155 M671 145 676 150 671 155"/>
+      </svg>
+      <button class="node" data-go="self">
+        <span class="code">01</span>
+        <span class="scope">
+          <svg viewBox="0 0 80 80" aria-hidden="true"><path d="M11 28V12H27M53 12H69V28M69 52V68H53M27 68H11V52"/><path d="M20 60V56Q20 49 32 46L40 52 48 46Q60 49 60 56V60M30 28C30 14 50 14 50 28V33C50 37 44 43 40 43S30 37 30 33Z"/><path d="M26 61H54M40 52V60"/></svg>
+        </span>
+        <strong>Конвоир</strong><small id="designation">Личное дело</small>
+      </button>
+      <button class="node" data-go="team">
+        <span class="code">02</span>
+        <span class="scope">
+          <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="27" r="10"/><path d="M21 63V56C21 38 59 38 59 56V63ZM22 24a8 8 0 1 0 0 16M20 46Q8 46 8 56V58H14M58 24a8 8 0 1 1 0 16M60 46Q72 46 72 56V58H66M34 46 40 52 46 46"/></svg>
+        </span>
+        <strong>Другие конвоиры</strong><small>Действующий состав</small>
+      </button>
+      <button class="node" data-go="files">
+        <span class="code">03</span>
+        <span class="scope">
+          <svg viewBox="0 0 80 80" aria-hidden="true"><path d="M11 32V19H32L39 26H65V32M9 35H71L66 62H14ZM30 43V49H50V43ZM45 20H61"/></svg>
+        </span>
+        <strong>Архив</strong><small>Прошлые сезоны</small>
+      </button>
+    </div>
+    <div id="page" hidden></div>
+    <div id="alert" role="status" hidden></div>
   </main>
-  <script>
-    const fromRoom = location.protocol === 'blob:' ||
-      document.referrer.split('#')[0] === new URL('../index.html', location.href).href;
-    if (fromRoom) {
-      document.getElementById('back').addEventListener('click', event => {
-        event.preventDefault();
-        history.back();
-      });
-    }
-  </script>
+  <footer class="rail">
+    <span id="status">Подключение…</span>
+    <span id="operator">Гость</span>
+  </footer>
 </body>
 </html>

@@ -3,7 +3,14 @@
   const $ = id => document.getElementById(id);
   const input=$('command'), output=$('output'), welcome=$('welcome'), modal=$('map-dialog');
   const canvas=$('viadeyl'), g=canvas.getContext('2d');
-  let records = window.PPK_ARCHIVE;
+  const onlineEdition=/^https?:$/.test(location.protocol) && !!window.PPK_COLLECTION_API;
+  const withdrawnKey='ppk.archive.withdrawn.v1';
+  let withdrawn=[];
+  if (onlineEdition) try {
+    const saved=JSON.parse(localStorage.getItem(withdrawnKey));
+    if (Array.isArray(saved)) withdrawn=saved;
+  } catch {}
+  let records = window.PPK_ARCHIVE.filter(r=>!withdrawn.includes(r.id));
   let byCommand = new Map(records.map(record=>[record.command, record]));
   function commandList() {
     return [
@@ -121,7 +128,7 @@
     figure.append(frame,caption);
     entry.append(figure);
   }
-  function showRecord(entry, record) {
+  function showRecord(entry, record, logVisit=true) {
     entry.dataset.record=record.id;
     entry.append(element('h2','',record.title));
     let first=true;
@@ -132,7 +139,7 @@
         first=false;
       }
     }
-    session.record(record.id,record.title);
+    if(logVisit) session.record(record.id,record.title);
   }
   function openMap(src,alt) {
     const image=$('map-image'); image.src=src; image.alt=alt;
@@ -140,34 +147,49 @@
     modal.showModal();$('map-close').focus({preventScroll:true});
     sound?.confirm();
   }
-  function updateCatalog(incoming) {
+  function updateCatalog(incoming,hiddenIds=[]) {
     if (leaving || !incoming.every(r=>typeof r?.command==='string' && typeof r.id==='string' &&
         typeof r.title==='string' && typeof r.description==='string' && Array.isArray(r.blocks))) return;
     const previous=records;
+    const hidden=new Set(hiddenIds);
+    try { localStorage.setItem(withdrawnKey,JSON.stringify(hiddenIds)); } catch {}
+    if (hidden.has('map') && modal.open) modal.close();
     const published=new Map(incoming.map(record=>[record.id,record]));
     records=window.PPK_ARCHIVE.map(bundled=>{
       const record=published.get(bundled.id) || bundled;
       published.delete(bundled.id);
       return record;
-    }).concat([...published.values()]);
+    }).concat([...published.values()]).filter(r=>!hidden.has(r.id));
     byCommand=new Map(records.map(record=>[record.command,record]));
-    const entry=output.lastElementChild;
-    if (!entry || output.hidden) return;
-    const log=entry.querySelector('.logline');
-    if (entry.dataset.help) {
-      const fingerprint = list=>JSON.stringify(list.map(r=>[r.command,r.description]));
-      if (fingerprint(previous)===fingerprint(records)) return;
-      entry.replaceChildren(log);
-      showHelp(entry);
-    } else if (entry.dataset.record) {
-      const record=records.find(r=>r.id===entry.dataset.record);
-      const old=previous.find(r=>r.id===entry.dataset.record);
-      if (!record || JSON.stringify(old?.blocks)===JSON.stringify(record.blocks) && old?.title===record.title) return;
-      const scroll=output.scrollTop;
-      entry.replaceChildren(log);
-      showRecord(entry,record);
-      output.scrollTop=scroll;
+    const fingerprint=list=>JSON.stringify(list.map(r=>[r.command,r.description]));
+    const changed=fingerprint(previous)!==fingerprint(records);
+    // A reader can scroll back to several open copies of the same article.
+    // Compare the body once per ID, without adding visits to the room history.
+    const updates=new Map();
+    const scroll=output.scrollTop;
+    for(const entry of output.children) {
+      const log=entry.querySelector('.logline');
+      if(entry.dataset.help && changed) {
+        entry.replaceChildren(log); showHelp(entry);
+      } else if (entry.dataset.record) {
+        const record=records.find(r=>r.id===entry.dataset.record);
+        if (!record) {
+          entry.replaceChildren(element('p','','Запись снята с публикации.'));
+          delete entry.dataset.record;
+          if(entry===output.lastElementChild) $('response-status').textContent='Запись недоступна.';
+        } else {
+          if(!updates.has(record.id)) {
+            const old=previous.find(r=>r.id===record.id);
+            updates.set(record.id,old?.title!==record.title || JSON.stringify(old?.blocks)!==JSON.stringify(record.blocks));
+          }
+          if(updates.get(record.id)) {
+            entry.replaceChildren(log); showRecord(entry,record,false);
+            if(entry===output.lastElementChild) $('response-status').textContent=record.title;
+          }
+        }
+      }
     }
+    output.scrollTop=scroll;
   }
   const feed=window.PPKArchiveFeed.connect(updateCatalog);
   function focusInput() {
@@ -208,7 +230,7 @@
         if (!latest || leaving || !entry.isConnected) return;
         error.remove();
         showRecord(entry,latest);
-        $('response-status').textContent=latest.title;
+        if(entry===output.lastElementChild) $('response-status').textContent=latest.title;
       });
     }
     welcome.hidden=true;stopOrb();output.hidden=false;output.append(entry);
@@ -252,7 +274,7 @@
   paint(performance.now());
   const opening=new Promise(resolve=>setTimeout(resolve,motion.matches?150:1050));
   session.ready.then(p=>{if(!profile && !leaving)updateProfile(p);});
-  opening.then(async()=>{
+  Promise.all([opening,feed.refresh()]).then(async()=>{
     if(leaving)return;
     $('salute').textContent='Канал открыт. Слушаю, конвоир.';
     $('controls').hidden=false;ready=true;

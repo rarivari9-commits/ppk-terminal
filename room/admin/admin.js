@@ -24,8 +24,9 @@
     byId(id).hidden = !text;
   }
   const archiveEditor = window.PPKArchiveEditor(request);
+  const evoEditor = window.PPKEvoEditor(request);
   function enterGate() {
-    archiveEditor.reset();
+    archiveEditor.reset(); evoEditor.reset();
     refreshVersion++;
     Object.assign(state, { user: null, csrf: '', users: [], items: [], selected: null, section: 'players' });
     if (modal.open) modal.close();
@@ -70,7 +71,7 @@
   }
   function session(data) {
     if (data.user?.role !== 'admin') { enterGate(); return false; }
-    if (!state.user && ['#terminal','#library'].includes(location.hash)) state.section = location.hash.slice(1);
+    if (!state.user && ['#terminal','#library','#evo'].includes(location.hash)) state.section = location.hash.slice(1);
     state.user = data.user;
     state.csrf = data.csrf;
     byId('gate').hidden = true;
@@ -81,11 +82,13 @@
   }
   function selectTab(section) {
     state.section = section;
-    for (const name of ['players','library','terminal']) {
+    for (const name of ['players','library','terminal','evo']) {
       byId(name + '-tab').hidden = section !== name;
       byId('open-' + name).setAttribute('aria-pressed', String(section === name));
     }
     if (section === 'terminal') archiveEditor.open();
+    if (section === 'evo') evoEditor.open();
+    else evoEditor.conceal();
   }
   function badge(active) { return el('span', active ? 'Активен' : 'Отключён', 'badge' + (active ? '' : ' off')); }
   function renderPlayers() {
@@ -280,7 +283,7 @@
   }
   byId('create-user').addEventListener('click', createUser);
   byId('import-tape').addEventListener('click', importTape);
-  for (const section of ['players','library','terminal']) {
+  for (const section of ['players','library','terminal','evo']) {
     byId('open-' + section).addEventListener('click', () => {
       history.replaceState(null,'',location.pathname + location.search + (section === 'players' ? '' : '#' + section));
       selectTab(section);

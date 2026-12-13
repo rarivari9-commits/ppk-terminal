@@ -1,0 +1,73 @@
+.ev-top,.ev-tabs,.ev-footer,.ev-credential,.ev-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ev-top,.ev-footer{justify-content:space-between}
+.ev-top{margin:0 0 16px}
+.ev-tabs{gap:4px;background:#e6e5db;border-radius:6px;padding:4px;width:fit-content}
+.ev-tabs button{border:0;color:var(--sub)}
+.ev-tabs [aria-pressed=true]{color:var(--ink);background:var(--card);box-shadow:0 1px 3px #1a402429}
+.ev-refresh{color:var(--sub)}
+.ev-sheet,.ev-access{min-width:0;padding:clamp(16px,2.5vw,30px);display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.ev-sheet{padding-bottom:0;scroll-margin-top:10px}
+.ev-title{flex:1 1 190px;overflow-wrap:anywhere}
+.ev-title .kicker{margin-bottom:5px}
+.ev-toggle{display:flex;align-items:center;gap:9px;color:var(--active);cursor:pointer;min-height:44px}
+.ev-toggle input{appearance:none;display:inline-block;width:38px;min-height:0;height:22px;border-radius:13px;border:0;background:#828a80;padding:3px;cursor:pointer;margin:0}
+.ev-toggle input::before{content:'';display:block;width:16px;height:16px;background:white;border-radius:50%}
+.ev-toggle input:checked{background:var(--active)}
+.ev-toggle input:checked::before{transform:translateX(16px)}
+.ev-toggle input:not(:checked)+span{color:var(--sub)}
+.ev-content,.ev-grid{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:15px}
+.ev-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ev-sizes{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ev-docnames{grid-template-columns:minmax(0,.64fr) minmax(0,1.36fr)}
+.ev-field{min-width:0;align-content:start}
+.ev-field :is(input,select,textarea){font:400 .95rem/1.35 "Segoe UI",Arial,sans-serif}
+.ev-field textarea{line-height:1.55;resize:vertical}
+.ev-save{position:sticky;bottom:0;background:var(--card);padding:12px 0 16px;border-top:1px solid var(--line);z-index:3}
+.ev-status,.ev-warning{padding:9px 12px;color:var(--active);background:#e8efe2;border-left:3px solid var(--active);margin-bottom:12px;font-size:.92rem;line-height:1.4;overflow-wrap:anywhere}
+.ev-error,.ev-warning{background:#faead8;border-color:var(--accent);color:#773918}
+.ev-reload{margin-bottom:10px}
+.ev-state{font:.77rem var(--mono);color:var(--sub)}
+.ev-modified{color:var(--accent)}
+.ev-preview{border-radius:5px;padding:clamp(16px,3vw,34px);background:#101b1a;color:#c4d9d2;font:1rem/1.62 var(--mono);overflow-wrap:anywhere}
+.ev-preview small{color:#89efd0}
+.ev-preview h2{color:#eaf4e9;font:600 1.44rem/1.3 var(--mono);margin:7px 0 18px}
+.ev-preview p{white-space:pre-wrap}
+.ev-credential{border-top:1px solid var(--line);padding-top:16px}
+.ev-credential b{width:85px;font-size:.86rem}
+.ev-value{font:1rem/1.5 var(--mono);flex:1 1 120px;overflow-wrap:anywhere;user-select:all;white-space:pre-wrap}
+.ev-links a{border-radius:5px;padding:10px 14px;text-decoration:none;font-size:.9rem;font-weight:600}
+.ev-access{max-width:760px}
+.ev-access .ev-status{margin:0}
+.ev-body,.ev-load{container-type:inline-size}
+.ev-body .ppkb-widget,.ev-load .ppk-load{border-radius:6px;overflow:hidden}
+.ev-sheet .ppkb-widget textarea{display:block}
+@container (min-width:625px){
+  .ev-body .ppkb-widget{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,1fr);grid-template-rows:auto auto 1fr}
+  .ev-body .ppkb-bar{grid-column:1/-1}
+  .ev-body .ppkb-plot{grid-row:2/4;border-right:1px solid var(--bb-line);border-bottom:0;align-self:start;position:sticky;top:0}
+  .ev-body .ppkb-details,.ev-body .ppkb-registry{grid-column:2;align-content:start}
+  .ev-body .ppkb-registry{max-height:260px}
+}
+@media(max-width:780px){
+  .ev-tabs button,.ev-top button,.ev-links button,.ev-credential button{min-height:40px;padding:8px}
+  .ev-sheet,.ev-access{padding:14px;gap:14px}
+  .ev-sheet{padding-bottom:0}
+  .ev-save{padding:10px 0}
+  .ev-field :is(input,select,textarea){font-size:16px}
+  .ev-credential b{width:100%}
+}
+@media(max-width:540px){
+  .ev-tabs{width:100%}
+  .ev-tabs button{flex:1;padding:5px 3px;font-size:.78rem}
+  .ev-grid:not(.ev-sizes){grid-template-columns:1fr}
+  .ev-sizes{gap:7px}
+  .ev-sizes label{font-size:.77rem}
+  .ev-sizes input{padding:8px}
+  .ev-footer button{font-size:.82rem;padding:8px 10px}
+  .ev-value{flex-basis:100%}
+}
+#record-bin{width:100%;margin-top:12px}
+#record-bin[aria-pressed=true]{background:#e7eadf;color:var(--active)}
+.record-life{display:flex;gap:8px;flex-wrap:wrap}
+.record-life .danger{color:#8f301f;border-color:#ccae9a}
+.record-life .danger:hover{background:#f9e3d6}

@@ -73,7 +73,7 @@
   let panel = null, previousFocus = null, welcomeReturn = false;
   let hovered = null, pointerX = 0, pointerY = 0, held = null, holdTimer = 0, longDone = false;
   let welcomeTimer = 0, welcomeDue = false, noticeTimer = 0;
-  let touchInput = false, touchPreview = null, touchTimer = 0;
+  let touchInput = false, inspecting = false;
   let journey=null, journeySerial=0, shadeAnimation=null;
   let terminalFrame=null, terminalOrigin='', terminalUser=null, terminalWait=Promise.resolve(), terminalLoadTimer=0;
   let enteredFullscreen=false, requestedFullscreen=false;
@@ -223,9 +223,10 @@
     const k=Math.max(0,Math.min(1,((x-route.originX)*dx+(y-route.originY)*dy)/(dx*dx+dy*dy||1)));
     return Math.hypot(x-route.originX-k*dx,y-route.originY-k*dy)<11;
   }
-  function hover(id,x=pointerX,y=pointerY) {
+  function hover(id,x=pointerX,y=pointerY,pointerType) {
+    // Hybrid laptops can switch from touch back to hover without a click.
+    if(pointerType)touchInput=pointerType==='touch';
     if (!canInteract(id)) id=null;
-    if (!panel && !journey && !id && touchInput && touchPreview) return;
     if(!id && arguments.length>=3 && !touchInput && !panel && !journey && !held && state.training &&
       !$('tooltip').hidden && staysOnReadout(x,y))return;
     id = !panel && !journey && labelFor(id) ? id : null;
@@ -236,7 +237,14 @@
     const tip = $('tooltip');
     if (!tip) return;
     const leader=$('tip-leader');
-    if (!id || !state.training || frontKeys.includes(id)) { tipRoute=null; projection.hide(tip); return; }
+    // A quick tap acts immediately, without flashing the desktop tooltip.
+    // Tape transport has its own long-press action and keeps its progress bar.
+    const transport=Object.hasOwn(windDirections,id)||(id==='vcr' && activeVideo);
+    if (!id || !state.training || frontKeys.includes(id) || (touchInput && !inspecting && !transport)) {
+      tipRoute=null;
+      if(!tip.hidden)projection.hide(tip);
+      return;
+    }
     if (id!==displayedTip && !tip.hidden) {
       if (!switchingTip) {
         switchingTip=true;
@@ -250,7 +258,7 @@
     let [name,action,info] = labelFor(id);
     if (typeof info==='function') info=info();
     if (id === 'vcr' && !activeVideo) { action='Нажмите'; info='Проверить приёмник видеокассет'; }
-    if (touchInput && touchPreview===id) action='Коснитесь ещё раз';
+    if(touchInput && inspecting && (id==='volume'||action==='Нажмите'))action='Короткое касание';
     const opening=tip.hidden||displayedTip!==id||tip.dataset.projection==='exit';
     displayedTip=id;
     if(opening || $('tip-action').textContent!==action || $('tip-info').textContent!==info){
@@ -276,7 +284,7 @@
     if (winding) finishWind();
     else if (Object.hasOwn(windDirections,held)) scene('setWindKey',0);
     held = null;
-    longDone = false;
+    longDone = false; inspecting = false;
     $('tooltip')?.style.removeProperty('--hold');
     $('tooltip')?.classList.remove('holding');
   }
@@ -292,7 +300,7 @@
     hover(id,x,y);
     held = id;
     if (frontKeys.includes(id)) depressKey(id);
-    if (Object.hasOwn(windDirections,id) && (!touchInput || !state.training || touchPreview===id)) {
+    if (Object.hasOwn(windDirections,id)) {
       scene('setWindKey',windDirections[id]);
       holdTimer=setTimeout(()=>{
         if (held===id && !panel && !journey) {
@@ -307,20 +315,18 @@
       holdTimer = setTimeout(() => {
         if (held === id && !panel) { longDone = true; eject(); }
       },650);
+    } else if (touchInput && state.training && !Object.hasOwn(windDirections,id) && !frontKeys.includes(id)) {
+      holdTimer=setTimeout(()=>{
+        if(held!==id || panel || journey)return;
+        longDone=inspecting=true;
+        hover(id,x,y);
+      },430);
     }
   }
   function release(id) {
     const use = held && id === held && !longDone;
     cancel();
     if (!use || frontKeys.includes(id)) return;
-    if (touchInput && state.training && touchPreview !== id && !isCabinetPart(id)) {
-      clearTimeout(touchTimer);
-      touchPreview=id;
-      hover(id);
-      touchTimer=setTimeout(()=>{touchPreview=null;hover(null);},4800);
-      return;
-    }
-    clearTimeout(touchTimer); touchPreview=null;
     activate(id);
   }
   const dialogs = ['welcome','tablet-panel','video-panel'];
@@ -346,7 +352,6 @@
   function showPanel(id) {
     if (!panel && !journey) previousFocus=document.activeElement;
     const menu=$('object-menu'); if (menu) menu.open=false;
-    clearTimeout(touchTimer);touchPreview=null;
     panel=id;
     hover(null); cancel();
     const serial=++panelSerial;
@@ -448,7 +453,7 @@
   function saveSettings() {
     persist(); drawSettings();
     if (!state.training) {
-      clearTimeout(touchTimer); touchPreview=null; tipRoute=null;
+      tipRoute=null;
       projection.hide($('tooltip'),true);
       if (!noticeIsError) dismissNotice(true);
       $('step-back').hidden=true;
@@ -469,7 +474,19 @@
     button.append(label,sub); button.addEventListener('click',()=>{gesture();action();});
     parent.append(button);
   }
-  function drawHistory() {
+  function drawHistory(sync=true) {
+    // Drop withdrawn articles from the tablet even if the embedded edition has them.
+    if (sync && window.PPK_COLLECTION_API && state.history.some(x=>x.type==='article')) {
+      fetch(window.PPK_COLLECTION_API+'/archive',{cache:'no-store',credentials:'omit'})
+        .then(r=>r.ok?r.json():null).then(data=>{
+          if (!Array.isArray(data?.hiddenIds)) return;
+          const hidden=new Set(data.hiddenIds);
+          if(state.history.some(x=>x.type==='article' && hidden.has(x.id))) {
+            state.history=state.history.filter(x=>x.type!=='article' || !hidden.has(x.id));
+            persist(); drawHistory(false);
+          }
+        }).catch(()=>{});
+    }
     checkpoint(true);
     const list=$('history-list'); list.replaceChildren();
     for (const item of state.history) {
@@ -490,7 +507,7 @@
   }
   function beginJourney(name) {
     if (!panel) previousFocus=document.activeElement;
-    clearTimeout(touchTimer);touchPreview=null;hover(null);cancel();
+    hover(null);cancel();
     concealPanel();
     dismissNotice();
     document.body.classList.add('camera-travel');
@@ -581,29 +598,32 @@
       history('article', event.data.id, event.data.title);
     }
   }
-  async function openTerminal(id, restoring=false) {
+  async function openTerminal(id, restoring=false, evo=false) {
     if(journey)return;
-    const serial=beginJourney('boot');
+    const serial=beginJourney(evo ? 'enter-evo' : 'boot');
     const check=new AbortController(), timer=setTimeout(()=>check.abort(),3500);
     terminalUser=null;
     terminalWait=window.PPKCollection.checkSession(check.signal)
       .then(s=>{if(serial===journeySerial)terminalUser=s.user;})
       .catch(()=>{}).finally(()=>clearTimeout(timer));
-    scene('setBoot',true);
-    await wait(state.effects?1450:540);
-    if(serial!==journeySerial || !await pushIntoDarkness('terminal',serial))return;
-    const target=new URL(window.PPK_TERMINAL_URL||'terminal/index.html',location.href);
+    if (!evo) {
+      scene('setBoot',true);
+      await wait(state.effects?1450:540);
+    }
+    if(serial!==journeySerial || !await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
+    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=23') :
+      (window.PPK_TERMINAL_URL||'terminal/index.html?v=23'),location.href);
     if(archiveId(id))target.hash=id;
     checkpoint(true);
     scene('setSuspended',true);
     window.roomSound?.setAmbient?.(false);
     const frame=document.createElement('iframe');
     frame.id='room-terminal-screen';
-    frame.title='Терминал Виадейла';
+    frame.title=evo?'EVO-5 · Сеть конвоиров':'Терминал Виадейла';
     frame.allow='autoplay'; frame.src=target.href;
     terminalFrame=frame; terminalOrigin=target.origin; journey='terminal';
     if(!restoring) {
-      try {window.history.pushState({...window.history.state,roomTerminal:{id:archiveId(id) ? id : ''}},'');}
+      try {window.history.pushState({...window.history.state,roomTerminal:{evo,id:archiveId(id) ? id : ''}},'');}
       catch {} // File previews may block history updates; the in-screen exit still works.
     }
     frame.addEventListener('load',()=>{
@@ -621,12 +641,8 @@
   }
   async function openEvoScreen(){
     if(!canInteract('evoScreen') || journey)return;
-    const serial=beginJourney('enter-evo');
     sound('evoLink');
-    if (!await pushIntoDarkness('evoScreen',serial)) return;
-    checkpoint(true);
-    window.history.replaceState({...window.history.state,evoReturn:true},'');
-    location.assign(new URL(window.PPK_EVO_URL || 'evo-net/index.html',location.href).href);
+    return openTerminal('',false,true);
   }
   function changeVolume(delta) {
     volume=Math.round(Math.max(0,Math.min(1,volume+delta))*100)/100;
@@ -861,7 +877,7 @@
     finishWind();
     gesture();
     const menu=$('object-menu'); if (menu) menu.open=false;
-    touchPreview=null;clearTimeout(touchTimer);hover(null);
+    hover(null);
     if(isCabinetPart(id)){
       window.PPKCabinet.activate(id);return;
     }
@@ -1005,7 +1021,7 @@
     });
     window.addEventListener('popstate',event=>{
       if(terminalFrame && !event.state?.roomTerminal && journey!=='returning') returnToRoom();
-      else if(!journey && event.state?.roomTerminal) openTerminal(event.state.roomTerminal.id,true);
+      else if(!journey && event.state?.roomTerminal) openTerminal(event.state.roomTerminal.id,true,!!event.state.roomTerminal.evo);
     });
     for(const id of bayParts){
       const button=document.createElement('button');
@@ -1041,7 +1057,7 @@
     window.addEventListener('ppkbaychange',event=>showBayControls(event.detail));
     document.addEventListener('pointerdown',event=>{
       touchInput=event.pointerType==='touch';
-      if (!touchInput || event.target.tagName!=='CANVAS') {clearTimeout(touchTimer);touchPreview=null;hover(null);}
+      if (!touchInput || event.target.tagName!=='CANVAS') hover(null);
     },true);
     window.addEventListener('ppkcabinetchange',e=>{
       if(!e.detail && welcomeDue && !panel && !journey)openWelcome();
@@ -1049,6 +1065,10 @@
     document.addEventListener('close',()=>{
       if(welcomeDue && !panel && !journey && !window.PPKCabinet?.isOpen() && !window.PPKCollection?.isOpen()) openWelcome();
     },true);
+    if(matchMedia('(pointer:coarse)').matches){
+      const tip=$('welcome').querySelector('.welcome-scroll > p:last-of-type');
+      if(tip)tip.textContent='Коснитесь предмета, чтобы воспользоваться им. Задержите палец для подсказки. Ведите пальцем вбок, чтобы осмотреть комнату.';
+    }
     $('welcome-accept').addEventListener('click',accept);
     $('welcome').addEventListener('change',event=>{
       if (event.target.matches('input[type="checkbox"]')) sound('toggle');
@@ -1081,7 +1101,7 @@
     for (const btn of document.querySelectorAll('[data-object]')) {
       const preview=()=>{
         const rect=btn.getBoundingClientRect();
-        hover(btn.dataset.object,rect.right,rect.top);
+        hover(btn.dataset.object,rect.right,rect.top,'keyboard');
       };
       btn.addEventListener('focus',preview);
       btn.addEventListener('blur',()=>hover(null));

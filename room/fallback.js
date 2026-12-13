@@ -117,7 +117,10 @@ function makeBakedTube(layout, refresh) {
 // A baked view of the same room for browsers that cannot create a WebGL context.
 window.buildRoomFallback = function buildRoomFallback(canvas) {
   const layout = window.PPK_FALLBACK_LAYOUT;
-  const {width, height, objects} = layout;
+  const {width, height} = layout;
+  // The photographed pick map contains detached fragments on the TV base.
+  // Expanding that entire box for touch made most of the screen a dial.
+  const objects={...layout.objects,volume:[801,405,28,25]};
   const layer = document.createElement('canvas');
   layer.setAttribute('aria-hidden', 'true');
   Object.assign(layer.style, {
@@ -149,6 +152,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const word=i=>data.charCodeAt(i)+256*data.charCodeAt(i+1);
     for(let i=0;i<data.length;i+=6){
       const x=word(i),y=word(i+2),span=word(i+4);
+      if(ids[index]==='volume' && y*2>objects.volume[1]+objects.volume[3])continue;
       map.fill(index+1,y*pickWidth+x,y*pickWidth+x+span);
       path?.rect(x*2,y*2,span*2,2);
     }
@@ -199,8 +203,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     vw = Math.max(1, b.width);
     vh = Math.max(1, b.height);
     dpr = Math.min(2, devicePixelRatio || 1, Math.sqrt(3_200_000/(vw*vh)));
-    layer.width = Math.round(vw * dpr);
-    layer.height = Math.round(vh * dpr);
+    const targetW=Math.round(vw*dpr),targetH=Math.round(vh*dpr);
+    if(layer.width!==targetW)layer.width=targetW;
+    if(layer.height!==targetH)layer.height=targetH;
+    ctx.imageSmoothingEnabled=true;
+    ctx.imageSmoothingQuality='medium';
     Object.assign(layer.style, {left: b.left + 'px', top: b.top + 'px', width: vw + 'px', height: vh + 'px'});
     updateView();updateBayFraming();
     if(inBay && shot)view=targetView(shot);
@@ -290,17 +297,26 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     points.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py));
     ctx.closePath();ctx.clip();
   }
+  // Skip work on cropped layers in portrait mode, including warping the CRT
+  // image to the curved glass. Keep all layers when the camera is in transit.
+  function onDesk(x,y,w,h){
+    return bayMoving || cabinet.busy() ||
+      (view.x+x*view.scale<vw && view.x+(x+w)*view.scale>0 &&
+       view.y+y*view.scale<vh && view.y+(y+h)*view.scale>0);
+  }
   function drawScreen(t) {
     const r=layout.screen,[x,y,w,h]=r;
-    ctx.save();clipOutline(layout.screenOutline);
-    if(video)tube.draw(ctx,video,t,tracking,effects);
-    if(effects) {
-      const range=(t*.00022)%1, bandY=y+(h+18)*range-14;
-      const beam=ctx.createLinearGradient(0,bandY,0,bandY+12);
-      beam.addColorStop(0,'rgba(170,221,198,0)');beam.addColorStop(.69,'rgba(191,245,216,.075)');beam.addColorStop(1,'rgba(170,221,198,0)');
-      ctx.fillStyle=beam;ctx.fillRect(x,bandY,w,12);
+    if(onDesk(x,y,w,h)){
+      ctx.save();clipOutline(layout.screenOutline);
+      if(video)tube.draw(ctx,video,t,tracking,effects);
+      if(effects) {
+        const range=(t*.00022)%1, bandY=y+(h+18)*range-14;
+        const beam=ctx.createLinearGradient(0,bandY,0,bandY+12);
+        beam.addColorStop(0,'rgba(170,221,198,0)');beam.addColorStop(.69,'rgba(191,245,216,.075)');beam.addColorStop(1,'rgba(170,221,198,0)');
+        ctx.fillStyle=beam;ctx.fillRect(x,bandY,w,12);
+      }
+      ctx.restore();
     }
-    ctx.restore();
     if(boot && layout.terminalScreen && window.drawPPKBoot){
       ctx.save();
       clipOutline(layout.terminalOutline);
@@ -409,12 +425,12 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     await new Promise(resolve=>requestAnimationFrame(t=>{paint(t);resolve();}));
   }
   function drawTapes(t,state){
-    const sorted=tapeNames.slice().sort((a,b)=>Number(travel.some(m=>m.id===a))-Number(travel.some(m=>m.id===b)));
+    const sorted=travel.length?tapeNames.slice().sort((a,b)=>Number(travel.some(m=>m.id===a))-Number(travel.some(m=>m.id===b))):tapeNames;
     for(const id of sorted){
       const pose=frameIndex(id,t),frames=layout.transport[id];
       if(pose>=1||!frames)continue;
       const f=frames[Math.min(frames.length-1,Math.round(pose*(frames.length-1)))];
-      if(f)ctx.drawImage(state.sprites,f[0],f[1],f[4],f[5],f[2],f[3],f[4],f[5]);
+      if(f && onDesk(f[2],f[3],f[4],f[5]))ctx.drawImage(state.sprites,f[0],f[1],f[4],f[5],f[2],f[3],f[4],f[5]);
     }
   }
   function drawState(t,bundle){
@@ -422,7 +438,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const patch=homeStationPatch(bundle);
     if(patch && hasImage(bundle.station)){
       const [sx,sy,x,y,w,h]=patch;
-      ctx.drawImage(bundle.station,sx,sy,w,h,x,y,w,h);
+      if(onDesk(x,y,w,h))ctx.drawImage(bundle.station,sx,sy,w,h,x,y,w,h);
     }
     drawTapes(t,bundle);
     if(!hasImage(bundle.detail) || !effects)return;
@@ -431,6 +447,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     for(const [id,entry] of Object.entries(layout.flutter)){
       if(id==='lampLeft'&&!(bundle.bits&1)||id==='lampRight'&&!(bundle.bits&2))continue;
       const [x,y,w,h]=entry.rect;
+      if(!onDesk(x,y,w,h))continue;
       ctx.drawImage(bundle.detail,(fi%5)*w,entry.y+Math.floor(fi/5)*h,w,h,x,y,w,h);
     }
   }
@@ -539,7 +556,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function snow(t) {
     const r = layout.window;
-    if (!effects || curtainAmount>=.995 || !r || !layout.windowPanes?.length) return;
+    if (!effects || curtainAmount>=.995 || !r || !layout.windowPanes?.length || !onDesk(...r)) return;
     const [x,y,w,h] = r;
     ctx.save();
     if(windowMask)ctx.clip(windowMask);
@@ -915,16 +932,19 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     canSwipe:(opening,e)=>{
       if(e && antennas.includes(hit(e)))return false;
       if(vw>=vh*.92)return true;
-      return !opening || panCenter<=vw/(overview.scale*2)+2;
+      if(opening)return panCenter<=vw/(overview.scale*2)+2;
+      if(inBay||e.pointerType!=='touch')return true;
+      return panCenter>=objects.tablet[0]-vw/(overview.scale*2);
     }
   });
   canvas.addEventListener('pointermove', e => {
-    if (blocked()) return;
+    if (blocked() || !e.isPrimary || (pointer!==null && e.pointerId!==pointer)) return;
     if(cabinet.opened()&&e.pointerType==='mouse')cabinet.aim(e.clientX-currentBounds.left,e.clientY-currentBounds.top);
     if (pointer === e.pointerId && pressOrigin) {
       const dx = e.clientX-pressOrigin.x, dy = e.clientY-pressOrigin.y;
+      const slop=e.pointerType==='touch'?12:9;
       if(antennas.includes(pressOrigin.id)){
-        if(!panning && Math.hypot(dx,dy)>9){
+        if(!panning && Math.hypot(dx,dy)>slop){
           panning=true;window.roomGame?.cancel();window.roomGame?.hover(null,e.clientX,e.clientY);
         }
         if(panning){
@@ -933,7 +953,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         }
         return;
       }
-      if (!panning && Math.hypot(dx,dy) > 9) {
+      if (!panning && Math.hypot(dx,dy) > slop) {
         panning = true;
         window.roomGame?.cancel();
         window.roomGame?.hover(null,e.clientX,e.clientY);
@@ -949,7 +969,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         return;
       }
     }
-    window.roomGame?.hover(hit(e),e.clientX,e.clientY);
+    if(e.pointerType!=='touch')window.roomGame?.hover(hit(e),e.clientX,e.clientY,e.pointerType);
   });
   canvas.addEventListener('pointerdown', e => {
     if (blocked() || !e.isPrimary || e.button !== 0) return;
@@ -970,14 +990,17 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   canvas.addEventListener('pointerup', e => {
     if (e.pointerId !== pointer) return;
     pointer = null;
-    if (panning || blocked()) { panning=false; window.roomGame?.cancel(); return; }
-    window.roomGame?.release(hit(e));
+    const touch=e.pointerType==='touch';
+    const moved=touch && Math.hypot(e.clientX-pressOrigin.x,e.clientY-pressOrigin.y)>12;
+    if (panning || moved || blocked()) {
+      panning=false;window.roomGame?.cancel();
+    } else window.roomGame?.release(touch?pressOrigin.id:hit(e));
     if (e.pointerType !== 'mouse') window.roomGame?.hover(null,e.clientX,e.clientY);
   });
   function cancel(e) {
     if (pointer !== e.pointerId) return;
-    pointer = null;
-    window.roomGame?.cancel();
+    pointer = null;panning=false;
+    window.roomGame?.cancel();window.roomGame?.hover(null);
   }
   canvas.addEventListener('pointercancel',cancel);
   canvas.addEventListener('lostpointercapture',cancel);

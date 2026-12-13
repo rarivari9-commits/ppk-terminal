@@ -20,7 +20,7 @@
         .then(async response=>{
           if (!response.ok) return;
           const body = await response.json();
-          if (!stopped && Array.isArray(body.records)) onCatalog(body.records);
+          if (!stopped && Array.isArray(body.records)) onCatalog(body.records,Array.isArray(body.hiddenIds) ? body.hiddenIds : []);
         })
         .catch(()=>{}) // A disconnected reader can still use the embedded edition.
         .finally(()=>{

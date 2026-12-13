@@ -7,6 +7,8 @@
   const lockup = root.querySelector('.intro-film-lockup');
   const quote = root.querySelector('.intro-film-quote');
   const words = [...quote.querySelectorAll('span')];
+  const strokeDurations = [.58,.12,.43,.70];
+  words[0].textContent = words[0].textContent.replace(/^и/, 'И');
   const promise = document.createElement('div');
   promise.className = 'intro-film-promise';
   promise.hidden = true;
@@ -19,11 +21,15 @@
   // Attach each ink run to a letter stem so it follows the typesetting at every size.
   const lines = ['Все их обещания', 'никогда не будут', 'исполнены.'];
   const stems = [
-    [[0,.16,.30],[7,.14,.54],[13,.84,.26]],
-    [[0,.17,.36],[8,.14,.49],[14,.84,.33]],
-    [[0,.17,.57],[2,.80,.25],[6,.79,.40]]
+    [[0,.20,.30],[7,.47,.54],[13,.78,.26]],
+    [[0,.20,.36],[8,.18,.49],[14,.29,.33]],
+    [[0,.16,.57],[2,.78,.25],[6,.24,.40]]
   ];
-  lines.forEach((text,row) => {
+  // Use film time for every keystroke. A seek or a paused tab cannot leave
+  // the carriage behind. The second pass restrikes the same lines faster.
+  const cadence = [.048,.038,.057,.044,.052,.04];
+  let nextKey = 0;
+  const rows = lines.map((text,row) => {
     const line = document.createElement('span');
     line.className = 'document-line';
     line.dataset.text = text;
@@ -39,8 +45,49 @@
       previous = index+1;
     }
     line.append(text.slice(previous));
-    copy.append(line,document.createTextNode(' '));
+    if (row) copy.append(' ');
+    copy.append(line);
+    const times = [...text].map((letter,i) => {
+      const stamp = nextKey;
+      nextKey += letter === ' ' ? .074 : cadence[(row+i)%cadence.length];
+      return stamp;
+    });
+    nextKey += .146;
+    return {line, times, shown:-1};
   });
+
+  const unit = n => Math.max(0, Math.min(1, n));
+  const easeOut = n => 1 - (1 - unit(n)) ** 3;
+  function typeDocument(seconds, alarm, reduced) {
+    const time = reduced ? Infinity : seconds * (alarm ? 2.8 : 1);
+    for (const row of rows) {
+      const index = row.times.findIndex(stamp => stamp > time);
+      if (row.shown === index) continue;
+      row.shown = index;
+      row.line.style.visibility = index === 0 ? 'hidden' : '';
+      row.line.toggleAttribute('data-striking',index > 0);
+      if (index > 0) row.line.style.setProperty('--untyped', (100 * (1 - index / row.times.length)) + '%');
+      else row.line.style.removeProperty('--untyped');
+    }
+  }
+  function writeQuestion(t, cue) {
+    const [, join,, question] = cue.words;
+    // Hold the first word on the optical centre until the voice continues.
+    const solo = 1 - easeOut((t - join + .26) / .42);
+    const lift = 1 - easeOut((t - question + .12) / .36);
+    quote.style.setProperty('--solo', (22 * solo).toFixed(2) + '%');
+    quote.style.setProperty('--lift', (.40 * lift).toFixed(3) + 'em');
+    quote.style.setProperty('--underline', easeOut((t - question - .53) / .39).toFixed(3));
+    words.forEach((word,i) => {
+      const age = t - cue.words[i];
+      if (age < 0) return;
+      const written = unit(age / strokeDurations[i]);
+      // Draw the stroke in short accelerations, slowing where the pen turns.
+      const pen = written + Math.sin(written * 6 * Math.PI) * .023;
+      if (written === 1) word.style.removeProperty('--pen');
+      else word.style.setProperty('--pen', (pen * 120 - 10).toFixed(2) + '%');
+    });
+  }
   // During these two repetitions the source has already burnt the following
   // sentence into the lower black matte. Cover only that row, in video coordinates.
   const subtitleMask = document.createElement('div');
@@ -72,6 +119,9 @@
     const finished = new Promise(resolve => { resolveFinished = resolve; });
     const source = window.PPK_MEDIA?.introFilm || 'media/intro-ideal.mp4';
     const noMotion = reduced || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Both subsets are embedded. Decode only when the viewer enters the film.
+    document.fonts?.load('400 40px "PPK Type"', 'обещания').catch(() => {});
+    document.fonts?.load('700 40px "PPK Pen"', 'владеть').catch(() => {});
     const clearHold = () => {
       hold = null;
       delete skip.dataset.holding;
@@ -155,7 +205,10 @@
         showStage = stage;
       }
       // Opacity follows playback (also on seeks and pauses) and is already zero at the cut.
-      if (stage) quote.style.opacity = String(Math.min(1,(cue.questionEnd-t)/cue.questionFade));
+      if (stage && lastTime !== t) {
+        quote.style.opacity = String(unit((cue.questionEnd-t)/cue.questionFade));
+        if (!noMotion) writeQuestion(t, cue);
+      }
       const pass = t >= cue.alarm.start && t < cue.alarm.end ? 3 :
         t >= cue.statement.start && t < cue.statement.end ? 2 : 0;
       if (pass !== showPass) {
@@ -163,8 +216,9 @@
         promise.dataset.pass = String(pass);
         showPass = pass;
       }
-      if (pass) {
+      if (pass && lastTime !== t) {
         const span = pass === 3 ? cue.alarm : cue.statement;
+        typeDocument(t - span.start, pass === 3, noMotion);
         promise.style.opacity = String(Math.min(1,(t-span.start)/.09,(span.end-t)/span.fade));
         if (pass === 3) promise.style.setProperty('--bleed',noMotion ? '.72' :
           Math.min(1,Math.max(0,(t-span.start-.22)/(span.end-span.start-.65))).toFixed(3));

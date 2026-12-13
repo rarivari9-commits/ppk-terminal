@@ -209,12 +209,17 @@ alter table public.ppk_archive enable row level security;
 revoke all on table public.ppk_archive from public, anon, authenticated;
 grant select,insert,update on table public.ppk_archive to service_role;
 
+-- Upgrade from the existing PPK archive schema. No data or image deletion.
+alter table public.ppk_archive add column if not exists visibility text not null default 'visible'
+    check (visibility in ('visible','hidden','deleted'));
+
 create or replace function public.ppk_archive_notify()
 returns trigger language plpgsql security invoker set search_path = ''
 as $$
 begin
     if new.published_version is not null then
-        if tg_op = 'INSERT' or new.published_version is distinct from old.published_version then
+        if tg_op = 'INSERT' or new.published_version is distinct from old.published_version
+                           or new.visibility is distinct from old.visibility then
             perform realtime.send('{}'::jsonb, 'published', 'ppk-archive', false);
         end if;
     end if;
@@ -224,8 +229,82 @@ $$;
 revoke all on function public.ppk_archive_notify() from public, anon, authenticated;
 grant execute on function public.ppk_archive_notify() to service_role;
 drop trigger if exists ppk_archive_publication on public.ppk_archive;
-create trigger ppk_archive_publication after insert or update of published_version
+create trigger ppk_archive_publication after insert or update of published_version, visibility
     on public.ppk_archive for each row execute function public.ppk_archive_notify();
+
+-- Private sheets. Only the independent UUID (not the account ID) is used in the public directory.
+create table if not exists public.ppk_evo_characters (
+    uid bigint primary key references public.ppk_accounts(id) on delete cascade,
+    id uuid not null unique default gen_random_uuid(),
+    version integer not null default 1 check (version >= 1),
+    accepted boolean not null default false,
+    profile jsonb not null check (jsonb_typeof(profile) = 'object'),
+    injuries jsonb not null check (jsonb_typeof(injuries) = 'array' and jsonb_array_length(injuries) <= 128),
+    inventory jsonb not null check (jsonb_typeof(inventory) = 'object')
+);
+create table if not exists public.ppk_evo_documents (
+    id uuid primary key default gen_random_uuid(),
+    version integer not null default 1 check (version >= 1),
+    season text not null check (char_length(season) between 1 and 80),
+    title text not null check (char_length(title) between 1 and 160),
+    body text not null check (char_length(body) between 1 and 40000),
+    hidden boolean not null default false,
+    created_at timestamptz not null default clock_timestamp()
+);
+-- Holds only a reference to the encrypted secret for a single dedicated player.
+create table if not exists public.ppk_evo_demo (
+    singleton boolean primary key default true check (singleton),
+    uid bigint not null unique references public.ppk_accounts(id),
+    secret_id uuid not null
+);
+alter table public.ppk_evo_characters enable row level security;
+alter table public.ppk_evo_documents enable row level security;
+alter table public.ppk_evo_demo enable row level security;
+revoke all on table public.ppk_evo_characters, public.ppk_evo_documents, public.ppk_evo_demo
+    from public, anon, authenticated, service_role;
+grant select,insert,update on table public.ppk_evo_characters, public.ppk_evo_documents to service_role;
+grant select on table public.ppk_evo_demo to service_role;
+
+create or replace view public.ppk_evo_roster with (security_invoker = true) as
+    select c.id, c.profile->>'name' as name, c.profile->>'callSign' as callsign,
+        c.profile->>'race' as race, c.profile->>'role' as role
+    from public.ppk_evo_characters c
+    join public.ppk_accounts a on a.id = c.uid
+    where c.accepted and a.active;
+revoke all on table public.ppk_evo_roster from public, anon, authenticated, service_role;
+grant select on table public.ppk_evo_roster to service_role;
+
+create or replace function public.ppk_evo_credentials()
+returns table(uid bigint, login text, password text)
+language sql stable security invoker set search_path = ''
+as $$
+    select a.id, a.login, v.decrypted_secret
+    from public.ppk_evo_demo d
+    join public.ppk_accounts a on a.id = d.uid
+    join vault.decrypted_secrets v on v.id = d.secret_id;
+$$;
+
+-- The ordinary password reset UI must keep the pinned login usable and revoke old sessions.
+create or replace function public.ppk_evo_reset_demo(p_uid bigint, p_verifier text, p_password text)
+returns table(id bigint, login text)
+language plpgsql volatile security invoker set search_path = ''
+as $$
+declare
+    target uuid;
+begin
+    select d.secret_id into strict target from public.ppk_evo_demo d where d.uid = p_uid;
+    if p_password is null or p_password !~ '^[a-f0-9]{32}$' or
+       p_verifier is null or p_verifier !~ '^[a-f0-9]{32}:[a-f0-9]{64}$' then
+        raise exception 'Invalid demo credentials';
+    end if;
+    return query select * from public.ppk_reset_account(p_uid, p_verifier, null);
+    perform vault.update_secret(target, p_password);
+end;
+$$;
+revoke all on function public.ppk_evo_credentials(), public.ppk_evo_reset_demo(bigint,text,text)
+    from public, anon, authenticated;
+grant execute on function public.ppk_evo_credentials(), public.ppk_evo_reset_demo(bigint,text,text)
+    to service_role;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
     values ('ppk-archive', 'ppk-archive', true, 6291456,

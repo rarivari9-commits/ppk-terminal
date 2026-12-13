@@ -12,7 +12,9 @@ begin
         foreach t in array array[
             'public.ppk_accounts'::regclass, 'public.ppk_settings'::regclass,
             'public.ppk_sessions'::regclass, 'public.ppk_items'::regclass,
-            'public.ppk_codes'::regclass, 'public.ppk_attempts'::regclass
+            'public.ppk_codes'::regclass, 'public.ppk_attempts'::regclass,
+            'public.ppk_archive'::regclass, 'public.ppk_evo_characters'::regclass,
+            'public.ppk_evo_documents'::regclass, 'public.ppk_evo_demo'::regclass
         ] loop
             if (select not relrowsecurity from pg_class where oid = t)
                 or has_table_privilege(role_name, t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') then
@@ -25,12 +27,17 @@ begin
             'public.ppk_reset_account(bigint,text,boolean)'::regprocedure,
             'public.ppk_owned(bigint,bigint)'::regprocedure,
             'public.ppk_issue(bigint,bigint,text,text)'::regprocedure,
-            'public.ppk_redeem(bigint,text)'::regprocedure
+            'public.ppk_redeem(bigint,text)'::regprocedure,
+            'public.ppk_evo_credentials()'::regprocedure,
+            'public.ppk_evo_reset_demo(bigint,text,text)'::regprocedure
         ] loop
             if has_function_privilege(role_name, fn, 'EXECUTE') then
                 raise exception '% can execute %', role_name, fn;
             end if;
         end loop;
+        if has_table_privilege(role_name, 'public.ppk_evo_roster', 'SELECT') then
+            raise exception 'Direct directory access by %', role_name;
+        end if;
     end loop;
     if not exists (select 1 from storage.buckets where id = 'ppk-collection' and public = false)
        or not exists (
@@ -52,9 +59,21 @@ declare
     item_id bigint;
     grant_id bigint;
     redeemed_at bigint;
+    sheet_id uuid;
 begin
     insert into public.ppk_accounts (login, verifier) values (tag || '-A', 'fixture') returning id into owner_uid;
     insert into public.ppk_accounts (login, verifier) values (tag || '-B', 'fixture') returning id into other_uid;
+    insert into public.ppk_evo_characters(uid,profile,injuries,inventory)
+        values(owner_uid,'{"name":"Иней","callSign":"Тест","bio":"Личное"}','[]','{}')
+        returning id into sheet_id;
+    if exists (select from public.ppk_evo_roster where id = sheet_id) then
+        raise exception 'Unapproved sheet in directory';
+    end if;
+    update public.ppk_evo_characters set accepted = true, version = 2 where uid = owner_uid;
+    if not exists (select from public.ppk_evo_roster r where r.id = sheet_id and r.callsign = 'Тест'
+                   and to_jsonb(r) - array['id','name','callsign','race','role'] = '{}'::jsonb) then
+        raise exception 'Directory fields are incomplete or not restricted';
+    end if;
     insert into public.ppk_items (title, description, color, media_key, mime, byte_size)
         values ('Проверка', '', '#525252', tag, 'image/png', 17) returning id into item_id;
     if (select count(*) from public.ppk_lookup_login(upper(tag || '-a'))) <> 1
@@ -99,7 +118,8 @@ begin
     end if;
     perform * from public.ppk_reset_account(owner_uid, null, false);
     if exists (select 1 from public.ppk_redeem(owner_uid, tag || '-other'))
-       or exists (select 1 from public.ppk_owned(owner_uid)) then
+       or exists (select 1 from public.ppk_owned(owner_uid))
+       or exists (select 1 from public.ppk_evo_roster where id = sheet_id) then
         raise exception 'Inactive account retains access';
     end if;
 end;

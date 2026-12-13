@@ -1,4 +1,5 @@
 import { Repository } from './supabase.mjs';
+import '../../../room/evo/inventory-model.js';
 
 const browserOrigins = new Set([
   'https://rarivari9-commits.github.io',
@@ -199,9 +200,12 @@ async function adminWrite(repo, path, data) {
     const reset = userRoute[2] === 'reset';
     if (!reset && typeof data.active !== 'boolean') fail(400,'Проверьте статус аккаунта.');
     const password = reset ? random(16) : null;
-    const [user] = await repo.rpc('reset_account',{
-      p_uid:positiveId(userRoute[1]),p_verifier:password ? await verifier(password) : null,p_active:reset ? null : data.active,
-    });
+    const uid = positiveId(userRoute[1]);
+    const demo = reset && (await repo.select('evo_demo',{select:'uid',uid:'eq.'+uid}))[0];
+    const credentials = {p_uid:uid,p_verifier:password ? await verifier(password) : null};
+    const [user] = demo
+      ? await repo.rpc('evo_reset_demo',{...credentials,p_password:password})
+      : await repo.rpc('reset_account',{...credentials,p_active:reset ? null : data.active});
     if (!user) fail(404,'Игрок не найден.');
     return result(password ? {...user,password} : {ok:true});
   }
@@ -253,7 +257,7 @@ async function upload(repo, request, query) {
   }
 }
 
-const archiveFields = 'id,command,draft,published_version,version';
+const archiveFields = 'id,command,draft,published,published_version,version,visibility';
 const defaultCommands = {world:'мир',convoys:'конвои',outposts:'аванпосты',map:'карта'};
 const reservedCommands = new Set([
   'справка','помощь','команды','help','очистить','clear','выход','выйти','выйти из терминала','выход из терминала','exit',
@@ -288,17 +292,36 @@ function archiveBlock(block, origin) {
 }
 
 function adminRecord(row) {
+  // A visibility change increments the lock version, but never changes the draft or published text.
+  const status = row.visibility === 'hidden' || row.visibility === 'deleted' ? row.visibility
+    : !row.published_version ? 'draft'
+    : JSON.stringify(row.published) === JSON.stringify(row.draft) ? 'published' : 'changes';
   return {id:row.id,command:row.command,...row.draft,version:row.version,
-    status:!row.published_version ? 'draft' : row.published_version===row.version ? 'published' : 'changes'};
+    hasPublished:!!row.published_version,status};
 }
 
 async function archiveList(repo, admin) {
-  const filter = admin ? {select:archiveFields} : {select:'id,command,published,published_version',published_version:'not.is.null'};
+  const filter = admin ? {select:archiveFields} : {select:'id,command,published,published_version,visibility',published_version:'not.is.null'};
   const rows = await repo.select('archive',{...filter,order:'created_at.asc,id.asc'},true);
-  const records = admin ? rows.map(adminRecord) : rows.map(row=>({
-    id:row.id,command:row.command,...row.published,version:row.published_version
-  }));
-  return result({records});
+  if (admin) return result({records:rows.map(adminRecord)});
+  const records = [], hiddenIds = [];
+  for (const row of rows) {
+    if (row.visibility !== 'visible') hiddenIds.push(row.id);
+    else records.push({id:row.id,command:row.command,...row.published,version:row.published_version});
+  }
+  return result({records,hiddenIds});
+}
+
+async function setArticleVisibility(repo, id, version, action) {
+  if (!version) fail(400,'Сначала сохраните запись.');
+  const filter = {id:'eq.'+id,version:'eq.'+version,select:archiveFields};
+  if (action === 'hide') Object.assign(filter,{visibility:'eq.visible',published_version:'not.is.null'});
+  if (action === 'delete') filter.visibility = 'neq.deleted';
+  if (action === 'restore') filter.visibility = 'in.(hidden,deleted)';
+  const visibility = {hide:'hidden',delete:'deleted',restore:'visible'}[action];
+  const [row] = await repo.write('archive','PATCH',filter,{visibility,version:version+1});
+  if (!row) fail(409,'Запись изменилась или действие недоступно. Обновите список записей.');
+  return result({record:adminRecord(row)});
 }
 
 async function saveArticle(repo, data) {
@@ -306,7 +329,10 @@ async function saveArticle(repo, data) {
   const version = data.version;
   const builtIn = Object.hasOwn(defaultCommands,id);
   if (typeof id !== 'string' || (!uuid.test(id) && !builtIn) || !Number.isSafeInteger(version) || version < 0 ||
-      !['draft','publish'].includes(data.action)) fail(400,'Проверьте параметры записи.');
+      version >= 2147483647 || !['draft','publish','hide','restore','delete'].includes(data.action)) {
+    fail(400,'Проверьте параметры записи.');
+  }
+  if (['hide','restore','delete'].includes(data.action)) return setArticleVisibility(repo,id,version,data.action);
   const command = archiveText(data.command,40,true).normalize('NFC').toLocaleLowerCase('ru-RU');
   if (!/^[\p{L}\p{N}]+(?:[ -][\p{L}\p{N}]+)*$/u.test(command) || reservedCommands.has(command) ||
       (Object.values(defaultCommands).includes(command) && defaultCommands[id] !== command) ||
@@ -317,13 +343,13 @@ async function saveArticle(repo, data) {
   const draft = {command,title:archiveText(data.title,150,true),description:archiveText(data.description ?? '',300),
     blocks:data.blocks.map(block=>archiveBlock(block,repo.origin))};
   const next = {draft,version:version+1};
-  if (data.action==='publish') Object.assign(next,{command,published:draft,published_version:next.version});
+  if (data.action==='publish') Object.assign(next,{command,published:draft,published_version:next.version,visibility:'visible'});
   try {
     let rows;
     if (version===0) {
       rows = await repo.write('archive','POST',{select:archiveFields},{...next,id,command});
     } else {
-      const filter={id:'eq.'+id,version:'eq.'+version};
+      const filter={id:'eq.'+id,version:'eq.'+version,visibility:'neq.deleted'};
       if (data.action==='draft') {
         const [current]=await repo.select('archive',{...filter,select:'published_version'});
         if (!current) fail(409,'Запись изменилась в другой вкладке. Загрузите её снова.');
@@ -355,6 +381,138 @@ async function uploadArchiveImage(repo, request) {
   return result({src:repo.origin+publicImagePath+filename},201);
 }
 
+const sheetFields = 'uid,version,accepted,profile,injuries,inventory';
+const documentFields = 'id,season,title,body,hidden,version';
+const staleMessage = 'Данные изменились в другой вкладке. Загрузите их снова.';
+
+function evoVersion(value, creating = false) {
+  if (!Number.isInteger(value) || value < (creating ? 0 : 1) || value >= 2147483647) {
+    fail(400,'Проверьте версию записи.');
+  }
+  return value;
+}
+function measurement(value, whole = false) {
+  if (value == null || value === '') return null;
+  if (typeof value === 'string' && /^\d+(?:[.,]\d+)?$/.test(value)) value = Number(value.replace(',','.'));
+  if (!Number.isFinite(value) || value < 0 || value > 2000 || (whole && !Number.isInteger(value))) {
+    fail(400,'Проверьте возраст, рост и вес.');
+  }
+  return value;
+}
+function normalizeProfile(value, accepted) {
+  if (!value || !['Человек','Айсум','Искусственный'].includes(value.race)) fail(400,'Укажите расу персонажа.');
+  const name = archiveText(value.name ?? '',128);
+  const callSign = archiveText(value.callSign ?? '',96);
+  if (accepted && !name && !callSign) fail(400,'Укажите имя или позывной конвоира.');
+  return {name,callSign,race:value.race,age:measurement(value.age,true),
+    weight:measurement(value.weight),height:measurement(value.height),
+    role:archiveText(value.role ?? '',100),bio:archiveText(value.bio ?? '',6000)};
+}
+function normalizeInjuries(injuries) {
+  if (!Array.isArray(injuries) || injuries.length > 128) fail(400,'Можно указать до 128 повреждений.');
+  const validKey = key => typeof key === 'string' && /^[a-z][A-Za-z0-9]{0,39}$/.test(key) &&
+    !Object.hasOwn(Object.prototype,key);
+  return injuries.map(entry=>{
+    if (!validKey(entry?.part) || !validKey(entry?.kind) || !Number.isInteger(entry.severity) ||
+        entry.severity < 1 || entry.severity > 4) fail(400,'Проверьте параметры повреждения.');
+    return {part:entry.part,kind:entry.kind,severity:entry.severity,note:archiveText(entry.note ?? '',240)};
+  });
+}
+function sheet(row, user) {
+  const account = user ? {login:user.login,active:user.active} : {};
+  if (!row) {
+    if (!user) return null;
+    return {...account,accountId:user.id,version:0,accepted:false,
+      profile:normalizeProfile({race:'Человек',name:user.display_name ?? ''},false),
+      injuries:[],inventory:globalThis.PPKInventoryModel.empty()};
+  }
+  return {...account,accountId:row.uid,version:row.version,accepted:row.accepted,
+    profile:row.profile,injuries:row.injuries,inventory:row.inventory};
+}
+function evoDocument(row, admin) {
+  const {id,season,title,body:text,hidden,version} = row;
+  return admin ? {id,season,title,text,hidden,version} : {id,season,title,text};
+}
+async function evoList(repo, uid) {
+  const [roster,docs,[own]] = await Promise.all([
+    repo.select('evo_roster',{select:'id,name,callsign,race,role',order:'name.asc,id.asc'},true),
+    repo.select('evo_documents',{select:'id,season,title,body',hidden:'eq.false',order:'created_at.desc,id.desc'},true),
+    uid ? repo.select('evo_characters',{uid:'eq.'+uid,accepted:'eq.true',select:sheetFields}) : [],
+  ]);
+  return result({
+    roster:roster.map(({id,name,callsign:callSign,race,role})=>({id,name,callSign,race,role})),
+    documents:docs.map(row=>evoDocument(row,false)),character:sheet(own),
+  });
+}
+async function adminEvo(repo) {
+  const [users,sheets,docs,[demo]] = await Promise.all([
+    repo.select('accounts',{select:'id,login,active,display_name',order:'login.asc,id.asc'},true),
+    repo.select('evo_characters',{select:sheetFields,order:'uid.asc'},true),
+    repo.select('evo_documents',{select:documentFields,order:'created_at.desc,id.desc'},true),
+    repo.rpc('evo_credentials',{}),
+  ]);
+  const byUser = new Map(sheets.map(row=>[row.uid,row]));
+  return result({
+    characters:users.map(user=>sheet(byUser.get(user.id),user)),
+    documents:docs.map(row=>evoDocument(row,true)),
+    demo:demo ? {accountId:demo.uid,login:demo.login,password:demo.password} : null,
+  });
+}
+// Compare-and-swap on every update. A simultaneous initial insert also counts as a conflict.
+async function saveEvoRow(repo, table, select, filter, version, next) {
+  try {
+    const [row] = await repo.write(table,version ? 'PATCH' : 'POST',
+      version ? {...filter,version:'eq.'+version,select} : {select},
+      {...next,version:version+1});
+    if (!row) fail(409,staleMessage);
+    return row;
+  } catch (error) {
+    if (error.databaseCode === '23505') fail(409,staleMessage);
+    throw error;
+  }
+}
+async function saveCharacter(repo, data) {
+  const version = evoVersion(data.version,true);
+  const {accepted,inventory} = data;
+  const uid = positiveId(data.accountId);
+  if (!uid || typeof accepted !== 'boolean') fail(400,'Укажите игрока и статус анкеты.');
+  const profile = normalizeProfile(data.profile,accepted);
+  const injuries = normalizeInjuries(data.injuries);
+  const error = globalThis.PPKInventoryModel.validate(inventory);
+  if (error) fail(400,error);
+  const [user] = await repo.select('accounts',{id:'eq.'+uid,select:'id,login,active'});
+  if (!user) fail(404,'Игрок не найден.');
+  const row = await saveEvoRow(repo,'evo_characters',sheetFields,{uid:'eq.'+uid},version,
+    {uid,accepted,profile,injuries,inventory});
+  return result({character:sheet(row,user)},version ? 200 : 201);
+}
+async function moveItems(repo, uid, data) {
+  if (Object.keys(data).some(key=>key!=='version' && key!=='inventory')) fail(400,'Передайте только версию и инвентарь.');
+  const version = evoVersion(data.version);
+  const filter = {uid:'eq.'+uid,accepted:'eq.true'};
+  const [current] = await repo.select('evo_characters',{...filter,select:'version,inventory'});
+  if (!current) fail(403,'Для этого действия нужен принятый персонаж.');
+  if (current.version !== version) fail(409,staleMessage);
+  const error = globalThis.PPKInventoryModel.validateMove(current.inventory,data.inventory);
+  if (error) fail(400,error);
+  const row = await saveEvoRow(repo,'evo_characters',sheetFields,filter,version,{inventory:data.inventory});
+  return result({character:sheet(row)});
+}
+async function saveEvoDocument(repo, data) {
+  const version = evoVersion(data.version,true);
+  if (version && (typeof data.id !== 'string' || !uuid.test(data.id))) fail(400,'Выберите документ.');
+  if (data.hidden !== undefined && typeof data.hidden !== 'boolean') fail(400,'Проверьте видимость документа.');
+  const next = {};
+  if (data.hidden !== undefined) next.hidden = data.hidden;
+  if (!version || data.title !== undefined || data.text !== undefined || data.season !== undefined) {
+    next.title = archiveText(data.title,160,true);
+    next.season = archiveText(data.season,80,true);
+    next.body = archiveText(data.text,40000,true);
+  } else if (data.hidden === undefined) fail(400,'Укажите изменения.');
+  const row = await saveEvoRow(repo,'evo_documents',documentFields,{id:'eq.'+data.id},version,next);
+  return result({document:evoDocument(row,true)},version ? 200 : 201);
+}
+
 async function route(repo, request) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/(?:functions\/v1\/)?ppk(?=\/|$)/,'');
@@ -363,6 +521,7 @@ async function route(repo, request) {
   if (path === '/login' && write) return login(repo,request,await jsonBody(request));
   if (path === '/archive' && !write) return archiveList(repo,false);
   const session = await resolveSession(repo,request);
+  if (path === '/evo' && !write) return evoList(repo,session?.uid);
   if (path === '/session' && !write) return result(sessionInfo(session));
   if (!session) fail(401,denied);
   if (path === '/logout' && write) {
@@ -371,6 +530,9 @@ async function route(repo, request) {
   }
   if (path === '/admin' || path.startsWith('/admin/')) {
     if (session.uid !== 0) fail(403,'Требуется учётная запись администратора.');
+    if (path === '/admin/evo' && !write) return adminEvo(repo);
+    if (path === '/admin/evo/character' && write) return saveCharacter(repo,await jsonBody(request,384*1024));
+    if (path === '/admin/evo/document' && write) return saveEvoDocument(repo,await jsonBody(request,192*1024));
     if (path === '/admin/archive') {
       return write ? saveArticle(repo,await jsonBody(request,384*1024)) : archiveList(repo,true);
     }
@@ -381,6 +543,7 @@ async function route(repo, request) {
     fail(404,'Страница не найдена.');
   }
   if (!session.uid) fail(403,'Требуется учётная запись игрока.');
+  if (path === '/evo/inventory' && write) return moveItems(repo,session.uid,await jsonBody(request,128*1024));
   if (path === '/collection' && !write) {
     const items = await repo.rpc('owned',{p_uid:session.uid,p_item:null});
     return result({items:items.map(row=>viewItem(row,true))});

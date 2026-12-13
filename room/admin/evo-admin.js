@@ -1,0 +1,424 @@
+(() => {
+  'use strict';
+  function el(tag,css='',text) {
+    const node=document.createElement(tag);
+    if (css) node.className=css;
+    if (text!==undefined) node.textContent=text;
+    return node;
+  }
+  function button(text,callback,css='small') {
+    const b=el('button',css,text);
+    b.type='button';
+    b.addEventListener('click',callback);
+    return b;
+  }
+  function label(text,control,css='ev-field') {
+    const l=el('label',css,text);
+    l.append(control);
+    return l;
+  }
+  function tabs(names,initial,onChange) {
+    const nav=el('div','ev-tabs');
+    for (const [key,name] of Object.entries(names)) {
+      const b=button(name,()=>activate(key));
+      b.dataset.page=key;
+      nav.append(b);
+    }
+    function activate(key) {
+      for (const b of nav.children) b.setAttribute('aria-pressed',String(b.dataset.page===key));
+      onChange(key);
+    }
+    activate(initial);
+    return {nav,activate};
+  }
+  function status() {
+    const line=el('div','ev-status');
+    line.setAttribute('role','status');
+    line.hidden=true;
+    let timer;
+    function set(text='',error=false,duration=0) {
+      clearTimeout(timer);
+      line.hidden=!text;
+      line.classList.toggle('ev-error',error);
+      line.textContent=text;
+      if (duration) timer=setTimeout(()=>set(),duration);
+    }
+    return {line,set};
+  }
+  const base='/api/admin/evo';
+  const displayName=row=>row.profile.name || row.profile.callSign || row.login;
+  const draftWarning='Несохранённые изменения будут потеряны. Продолжить?';
+  window.PPKEvoEditor=function(request) {
+    const root=document.getElementById('evo-tab');
+    let session=null,revision=0,loading=false;
+    const dirty=()=>!!session && (session.characters.dirty() || session.documents.dirty());
+    function conceal() { session?.access.hide(); }
+    function reset() {
+      revision++;
+      conceal();
+      session=null;
+      loading=false;
+      root.replaceChildren();
+      root.inert=false;
+    }
+    function protect(event) {
+      conceal();
+      if (dirty() && !confirm(draftWarning)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }
+    document.getElementById('signout')?.addEventListener('click',protect,true);
+    window.addEventListener('beforeunload',event=>{
+      if (dirty()) { event.preventDefault(); event.returnValue=''; }
+    });
+    document.addEventListener('visibilitychange',()=>{ if (document.hidden) conceal(); });
+    window.addEventListener('pagehide',conceal);
+
+    async function open(force=false) {
+      if (loading || session?.saving || (!force && dirty())) return;
+      if (dirty() && !confirm(draftWarning)) return;
+      conceal();
+      const seq=++revision;
+      const previous=session;
+      loading=true;
+      root.inert=true;
+      const notice=previous?.notice || status();
+      if (!previous) root.replaceChildren(notice.line);
+      notice.set('Загрузка архива EVO-5…');
+      try {
+        const data=await request(base);
+        if (seq!==revision) return;
+        const s={data,notice:status(),section:previous?.section || 'characters',saving:false};
+        s.characters=editor(s,false,previous?.characters.selection());
+        s.documents=editor(s,true,previous?.documents.selection());
+        s.access=access(s);
+        const groups=['characters','documents','access'];
+        s.menu=tabs({characters:'Персонажи',documents:'Прошлые сезоны',access:'Тестовый вход'},s.section,key=>{
+          s.access.hide();
+          s.section=key;
+          for (const name of groups) s[name].node.hidden=name!==key;
+        });
+        const top=el('div','ev-top');
+        top.append(s.menu.nav,button('Обновить',()=>open(true),'small ev-refresh'));
+        session=s;
+        root.replaceChildren(top,s.notice.line,...groups.map(key=>s[key].node));
+      } catch(error) {
+        if (seq!==revision) return;
+        notice.set(error.message || 'Не удалось загрузить архив.',true);
+        if (!previous) root.append(button('Повторить',()=>open()));
+      } finally {
+        if (seq===revision) { loading=false; root.inert=false; }
+      }
+    }
+
+    // Keep both editors mounted while navigating, including partially filled inventory forms.
+    function editor(s,docs,initial) {
+      const records=docs?s.data.documents:s.data.characters;
+      const key=docs?'id':'accountId';
+      const node=el('div','split archive-split ev-split');
+      const aside=el('aside','directory card');
+      const head=el('div','pad');
+      const search=el('input');
+      search.type='search';
+      search.autocomplete='off';
+      search.placeholder=docs?'Название или сезон':'Логин, имя или позывной';
+      head.append(el('h2','',docs?'Документы':'Персонажи'),label('Поиск',search,'search-label'));
+      const filter=el('select');
+      if (docs) head.append(label('Сезон',filter,'search-label'));
+      const list=el('div','users record-list');
+      aside.append(head,list);
+      if (docs) {
+        const issue=el('div','pad issue');
+        issue.append(button('+ Новый документ',()=>choose(null),'primary'));
+        aside.append(issue);
+      }
+      const card=el('section','card ev-sheet');
+      node.append(aside,card);
+      let current=null,changed=false,inventory;
+      function dirty() { return changed || Boolean(inventory?.querySelector('.load-fields')); }
+      function updateSeasons() {
+        if (!docs) return;
+        const value=filter.value;
+        const seasons=[...new Set(records.map(row=>row.season))];
+        filter.replaceChildren(new Option('Все сезоны',''),...seasons.map(season=>new Option(season,season)));
+        if (seasons.includes(value)) filter.value=value;
+      }
+      function directory() {
+        const query=search.value.trim().toLocaleLowerCase('ru');
+        list.replaceChildren();
+        for (const row of records) {
+          if (docs && filter.value && filter.value!==row.season) continue;
+          const fields=docs?[row.title,row.season]:[row.login,row.profile.name,row.profile.callSign];
+          if (!fields.join(' ').toLocaleLowerCase('ru').includes(query)) continue;
+          const b=button('',()=>choose(row),'');
+          const caption=el('span','record-label');
+          caption.append(el('strong','',docs?row.title:displayName(row)),
+            el('small','',docs?row.season:row.login===displayName(row)?'Аккаунт № '+row.accountId:row.login));
+          const active=docs?!row.hidden:row.accepted && row.active;
+          const state=docs?(active?'Открыт':'Скрыт'):!row.active?'Отключён':row.accepted?'Принят':row.version?'Черновик':'Нет листа';
+          b.append(caption,el('span',active?'badge':'badge off',state));
+          b.setAttribute('aria-current',String(row[key]===current?.[key]));
+          list.append(b);
+        }
+        if (!list.childElementCount) list.append(el('p','empty',records.length?'Ничего не найдено.':docs?'Документов пока нет.':'Создайте аккаунт в разделе «Игроки».'));
+      }
+      function choose(row) {
+        if (s.saving || loading) return false;
+        if (!row || row[key]!==current?.[key]) {
+          if (dirty() && !confirm(draftWarning)) return false;
+          draw(row);
+        }
+        if (matchMedia('(max-width:780px)').matches) card.scrollIntoView({block:'start'});
+        return true;
+      }
+      function draw(row,message='') {
+        changed=false;
+        inventory=null;
+        current=row?structuredClone(row):null;
+        directory();
+        card.replaceChildren();
+        if (!current && !docs) {
+          card.append(el('p','empty','Выберите аккаунт конвоира.'));
+          return;
+        }
+        if (!current) current={version:0,season:filter.value,title:'',text:'',hidden:true};
+        const header=el('div','player-head');
+        const meta=el('div','ev-title');
+        const caption=el('h2','',docs?current.title || 'Новый документ':displayName(current));
+        const subtitle=el('div','kicker',docs?'Архив конвоиров':'Аккаунт · '+current.login);
+        meta.append(subtitle,caption);
+        header.append(meta);
+        const visible=el('input');
+        visible.type='checkbox';
+        visible.checked=docs?!current.hidden:current.accepted;
+        const toggle=el('label','ev-toggle');
+        toggle.append(visible,el('span','',docs?'Опубликован':'Персонаж принят'));
+        header.append(toggle);
+        const content=el('div','ev-content');
+        const notice=status();
+        const reload=button('Загрузить сохранённую версию',reloadOne,'small ev-reload');
+        reload.hidden=true;
+        const saveButton=button('',save,'primary');
+        const info=el('span','ev-state');
+        const footer=el('div','ev-footer');
+        footer.append(info,saveButton);
+        const saveBar=el('div','ev-save');
+        saveBar.append(notice.line,reload,footer);
+        card.append(header,content,saveBar);
+        if (message) notice.set(message,false,4000);
+        function updateState() {
+          info.textContent=changed?'Есть изменения':current.version?'Версия '+current.version:'Черновик';
+          info.classList.toggle('ev-modified',changed);
+          saveButton.textContent=docs?(visible.checked?'Опубликовать':'Сохранить скрытым'):'Сохранить лист';
+        }
+        function mark() {
+          changed=true;
+          if (reload.hidden) notice.set();
+          updateState();
+        }
+        visible.addEventListener('change',()=>{
+          if (docs) current.hidden=!visible.checked;
+          else current.accepted=visible.checked;
+          mark();
+        });
+        const inputFields=[];
+        let choosePane;
+        function bind(key,title,max,mode='text',rows=0) {
+          const value=docs?current:current.profile;
+          const field=el(rows?'textarea':mode==='race'?'select':'input');
+          field.name=key;
+          field.autocomplete='off';
+          if (mode==='race') {
+            for (const race of ['Человек','Айсум','Искусственный']) field.add(new Option(race,race));
+          } else if (mode==='number') {
+            Object.assign(field,{type:'number',min:0,max,step:key==='age'?1:'any',inputMode:key==='age'?'numeric':'decimal'});
+          } else {
+            field.maxLength=max;
+            if (rows) field.rows=rows;
+          }
+          field.value=value[key] ?? '';
+          field.required=docs;
+          field.addEventListener('input',()=>{value[key]=field.value;mark();});
+          inputFields.push(field);
+          return label(title,field);
+        }
+        if (docs) {
+          const fields=el('div','ev-content');
+          const names=el('div','ev-grid ev-docnames');
+          const season=bind('season','Сезон',80);
+          const seasons=el('datalist');
+          seasons.id='ev-seasons';
+          for (const option of [...filter.options].slice(1)) seasons.append(new Option(option.value,option.value));
+          season.querySelector('input').setAttribute('list',seasons.id);
+          names.append(season,bind('title','Название',160));
+          fields.append(names,seasons,bind('text','Текст документа',40000,'text',14));
+          const preview=el('article','ev-preview');
+          const menu=tabs({edit:'Редактор',preview:'Предпросмотр'},'edit',key=>{
+            fields.hidden=key!=='edit';
+            preview.hidden=!fields.hidden;
+            if (fields.hidden) preview.replaceChildren(el('small','',current.season),el('h2','',current.title || 'Без названия'),el('p','',current.text || 'Нет текста.'));
+          });
+          choosePane=menu.activate;
+          content.append(menu.nav,fields,preview);
+        } else {
+          const data=el('div','ev-content');
+          const fields=el('div','ev-grid');
+          fields.append(bind('name','ФИО',128),bind('callSign','Позывной',96),bind('race','Раса',0,'race'),bind('role','Занятие',100));
+          const sizes=el('div','ev-grid ev-sizes');
+          sizes.append(bind('age','Возраст, лет',2000,'number'),bind('height','Рост, см',2000,'number'),bind('weight','Вес, кг',2000,'number'));
+          data.append(fields,sizes,bind('bio','Биография',6000,'text',5));
+          const body=el('div','ev-body');
+          inventory=el('div','ev-load');
+          const panes={profile:data,body,inventory};
+          const menu=tabs({profile:'Анкета',body:'Травмы',inventory:'Инвентарь'},'profile',key=>{
+            for (const [id,pane] of Object.entries(panes)) pane.hidden=key!==id;
+          });
+          choosePane=menu.activate;
+          content.append(menu.nav,data,body,inventory);
+          window.PPKBody.mount(body,current.injuries,{editable:true,onChange:next=>{current.injuries=next;mark();}});
+          current.inventory??=window.PPKInventory.empty();
+          window.PPKInventory.mount(inventory,current.inventory,{editable:true,canMove:true,onChange:next=>{current.inventory=next;mark();}});
+          if (!current.active) content.prepend(el('p','ev-warning','Вход для этого аккаунта отключён в разделе «Игроки».'));
+        }
+        updateState();
+
+        async function reloadOne() {
+          if (loading || s.saving || !confirm('Заменить текущий черновик сохранённой версией?')) return;
+          await run(async()=>{
+            const data=await request(base);
+            if (s!==session) return;
+            const updated=(docs?data.documents:data.characters).find(item=>item[key]===current[key]);
+            if (!updated) throw new Error('Запись недоступна. Обновите список.');
+            replaceRow(updated);
+            draw(updated,'Загружена сохранённая версия.');
+          });
+        }
+        function replaceRow(updated) {
+          const pos=records.findIndex(item=>item[key]===updated[key]);
+          if (pos>=0) records[pos]=updated;
+          else records.unshift(updated);
+          updateSeasons();
+          if (docs && filter.value && filter.value!==updated.season) filter.value='';
+        }
+        async function run(task) {
+          if (loading || s.saving || session!==s) return;
+          s.saving=true;
+          root.inert=true;
+          try { await task(); }
+          catch(error) {
+            if (session!==s) return;
+            if (error.status===409) {
+              notice.set('Запись уже изменена. Ваши правки остались в редакторе. Скопируйте нужное перед загрузкой новой версии.',true);
+              reload.hidden=false;
+            } else notice.set(error.message || 'Не удалось связаться с сервером.',true);
+          } finally {
+            if (session===s) { s.saving=false; root.inert=false; }
+          }
+        }
+        function save() {
+          const invalid=inputFields.find(field=>!field.validity.valid || (field.required && !field.value.trim()));
+          if (invalid) {
+            choosePane(docs?'edit':'profile');
+            invalid.focus();
+            invalid.reportValidity();
+            return notice.set('Проверьте поле «'+invalid.parentNode.firstChild.textContent+'».',true);
+          }
+          if (!docs) {
+            if (current.accepted && !current.profile.name?.trim() && !current.profile.callSign?.trim()) {
+              choosePane('profile');
+              inputFields[0].focus();
+              return notice.set('Укажите имя или позывной конвоира.',true);
+            }
+            if (inventory.querySelector('.load-fields')) {
+              choosePane('inventory');
+              return notice.set('Сначала примените или отмените правки в инвентаре.',true);
+            }
+            const error=window.PPKInventory.validate(current.inventory);
+            if (error) {choosePane('inventory');return notice.set(error,true);}
+          }
+          const {accountId,version,accepted,profile,injuries,inventory:gear}=current;
+          const payload=docs?{...current}:{accountId,version,accepted,profile,injuries,inventory:gear};
+          run(async()=>{
+            notice.set('Сохранение…');
+            const result=await request(base+(docs?'/document':'/character'),payload);
+            if (session!==s) return;
+            const saved=docs?result.document:result.character;
+            replaceRow(saved);
+            current.version=saved.version;
+            if (docs) current.id=saved.id;
+            changed=false;
+            caption.textContent=docs?saved.title:displayName(saved);
+            directory();
+            updateState();
+            reload.hidden=true;
+            notice.set(docs?(saved.hidden?'Документ скрыт.':'Документ опубликован.'):'Лист персонажа сохранён.',false,4000);
+          });
+        }
+      }
+      search.addEventListener('input',directory);
+      filter.addEventListener('change',directory);
+      updateSeasons();
+      draw(records.find(row=>row[key]===initial) || records.find(row=>!docs && row.accountId===s.data.demo?.accountId) || records[0]);
+      return {node,dirty,choose,selection:()=>current?.[key]};
+    }
+    function access(s) {
+      const node=el('article','card ev-access');
+      const account=s.data.demo;
+      node.append(el('div','kicker','EVO-5'),el('h2','','Тестовый вход'));
+      if (!account) {
+        node.append(el('p','muted','Тестовый аккаунт не настроен.'));
+        return {node,hide(){}};
+      }
+      let timer;
+      const notice=status();
+      const secret=el('code','ev-value');
+      function hide() {
+        clearTimeout(timer);
+        secret.textContent='••••••••••••';
+        reveal.textContent='Показать';
+        reveal.setAttribute('aria-pressed','false');
+        notice.set();
+      }
+      const reveal=button('Показать',()=>{
+        if (reveal.getAttribute('aria-pressed')==='true') return hide();
+        secret.textContent=account.password;
+        reveal.textContent='Скрыть';
+        reveal.setAttribute('aria-pressed','true');
+        timer=setTimeout(hide,20000);
+      });
+      hide();
+      node.append(el('p','muted','Используйте эти данные для входа в EVO-5 от лица конвоира. Пароль скроется через 20 секунд.'));
+      for (const key of ['login','password']) {
+        const password=key==='password';
+        const text=password?'Пароль':'Логин';
+        const row=el('div','ev-credential');
+        const copy=button('Копировать',async()=>{
+          try {
+            await navigator.clipboard.writeText(account[key]);
+            if (s===session) notice.set(text+' скопирован.');
+          } catch {
+            if (s===session) notice.set('Копирование недоступно. Выделите текст вручную.',true);
+          }
+        });
+        copy.setAttribute('aria-label','Копировать '+text.toLowerCase());
+        row.append(el('b','',text),password?secret:el('code','ev-value',account.login));
+        if (password) row.append(reveal);
+        row.append(copy);
+        node.append(row);
+      }
+      const links=el('div','ev-links');
+      const url=el('a','primary','Открыть EVO-5 ↗');
+      Object.assign(url,{href:'../evo-net/',target:'_blank',rel:'noopener noreferrer'});
+      url.addEventListener('click',hide);
+      links.append(url);
+      const demo=()=>s.data.characters.find(row=>row.accountId===account.accountId);
+      if (demo()) links.append(button('Лист персонажа',()=>{
+        if (s.characters.choose(demo())) s.menu.activate('characters');
+      }));
+      node.append(notice.line,links);
+      return {node,hide};
+    }
+    return {open,reset,conceal};
+  };
+})();

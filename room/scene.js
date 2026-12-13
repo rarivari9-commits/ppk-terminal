@@ -1,3 +1,36 @@
+// Preserve shared vertices when combining static meshes. Edges with distinct
+// normals or UVs remain split. No decimation or coordinate quantization.
+function mergeRoomSurfaces(T,parts,inverse){
+  const vertices=parts.reduce((n,p)=>n+p.geometry.attributes.position.count,0);
+  const elements=parts.reduce((n,p)=>n+(p.geometry.index||p.geometry.attributes.position).count,0);
+  const result=new T.BufferGeometry();
+  const attrs=[['position',3],['normal',3],['uv',2]];
+  for(const [name,size] of attrs)result.setAttribute(name,new T.BufferAttribute(new Float32Array(vertices*size),size));
+  const indices=vertices<65536?new Uint16Array(elements):new Uint32Array(elements);
+  const matrix=new T.Matrix4();
+  let first=0, next=0;
+  for(const part of parts){
+    const g=part.geometry.clone();
+    g.applyMatrix4(matrix.multiplyMatrices(inverse,part.matrixWorld));
+    for(const [name,size] of attrs){
+      const src=g.attributes[name];
+      if(src)result.attributes[name].array.set(src.array,first*size);
+    }
+    const count=g.attributes.position.count;
+    if(g.index){
+      const data=g.index.array;
+      for(let i=0;i<data.length;i++)indices[next++]=first+data[i];
+    }else{
+      for(let i=0;i<count;i++)indices[next++]=first+i;
+    }
+    first+=count;
+    g.dispose();
+  }
+  result.setIndex(new T.BufferAttribute(indices,1));
+  result.computeBoundingBox();
+  return result;
+}
+
 // All dimensions are in metres. The bench surface is the common datum for the props.
 function makeEnvironment(T, scene) {
   let seed = 23087;
@@ -15,7 +48,10 @@ function makeEnvironment(T, scene) {
   }
   function canvas(w,h,paint) {
     const c = document.createElement('canvas'); c.width=w; c.height=h;
-    paint(c.getContext('2d'),w,h);
+    // Static maps are painted once. The floor alone contains 6,000 curves
+    // followed by a readback. Rasterize offscreen on the CPU to avoid waiting
+    // for the active WebGL queue, especially on shared-memory mobile GPUs.
+    paint(c.getContext('2d',{willReadFrequently:true}),w,h);
     const t = new T.CanvasTexture(c);
     if (T.SRGBColorSpace) t.colorSpace=T.SRGBColorSpace;
     t.anisotropy=4;
@@ -634,19 +670,9 @@ function makeEnvironment(T, scene) {
       buckets.get(key).items.push(obj);
     });
     for(const b of buckets.values()){
-      const geos=b.items.map(obj=>{
-        const geo=obj.geometry.index?obj.geometry.toNonIndexed():obj.geometry.clone();
-        geo.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse,obj.matrixWorld));return geo;
-      });
-      const count=geos.reduce((a,g)=>a+g.attributes.position.count,0);
-      const out=new T.BufferGeometry();
-      for(const [name,size] of [['position',3],['normal',3],['uv',2]]){
-        const data=new Float32Array(count*size);let offset=0;
-        for(const g of geos){const arr=g.attributes[name]?.array;if(arr)data.set(arr,offset);offset+=g.attributes.position.count*size;}
-        out.setAttribute(name,new T.BufferAttribute(data,size));
-      }
+      const out=mergeRoomSurfaces(T,b.items,inverse);
       const m=new T.Mesh(out,b.mat);m.castShadow=b.cast;m.receiveShadow=b.receive;
-      outParent.add(m);for(const g of geos)g.dispose();
+      outParent.add(m);
       for(const object of b.items){originals.add(object.geometry);object.removeFromParent();}
     }
     if(!keepPivot)group.removeFromParent();
@@ -1224,18 +1250,8 @@ function makeProps(T, scene) {
     });
     for(const list of byFinish.values()){
       if(list.length<2) continue;
-      const vertices=[], normals=[], uvs=[];
-      for(const part of list){
-        const transform=inverse.clone().multiply(part.matrixWorld); 
-        const g=part.geometry.index?part.geometry.toNonIndexed():part.geometry.clone();g.applyMatrix4(transform);
-        const pos=g.getAttribute('position'),nor=g.getAttribute('normal'),uv=g.getAttribute('uv');
-        for(let i=0;i<pos.count;i++){
-          vertices.push(pos.getX(i),pos.getY(i),pos.getZ(i));
-          normals.push(nor.getX(i),nor.getY(i),nor.getZ(i));uvs.push(uv.getX(i),uv.getY(i));
-        }
-        g.dispose(); part.removeFromParent();
-      }
-      const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.setAttribute('normal',new T.Float32BufferAttribute(normals,3));g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
+      const g=mergeRoomSurfaces(T,list,inverse);
+      for(const part of list)part.removeFromParent();
       const combined=mesh(group,g,list[0].material,0,0,0);combined.castShadow=list[0].castShadow;combined.receiveShadow=list[0].receiveShadow;
     }
   }
@@ -1371,8 +1387,15 @@ function startInteractiveRoom() {
     cabinetFraming=window.PPK_CABINET_VIEW(ratio);
     camera.fov=T.MathUtils.lerp(framing.fov,bayFraming.fov,bayProgress);
     homeAim.set(framing.x,framing.y,framing.z);
-    renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.65,Math.sqrt(2764800/(w*h)))*quality);
-    renderer.setSize(w,h,false);changed=true;
+    // Resize once, even if both the DPR and viewport changed. Keep MSAA and
+    // CSS-pixel resolution on normal displays. Scale high-DPI headroom first.
+    const limit=Math.sqrt(2764800/(w*h));
+    const native=Math.min(devicePixelRatio||1,1.65,limit);
+    const pixelRatio=Math.max(Math.min(native,1),native*quality);
+    if(renderer.getPixelRatio()!==pixelRatio||canvas.width!==Math.floor(w*pixelRatio)||canvas.height!==Math.floor(h*pixelRatio)){
+      renderer.setDrawingBufferSize(w,h,pixelRatio);
+    }
+    changed=true;
     camera.updateProjectionMatrix();
     if(!started) {camera.position.set(framing.eyeX,framing.eyeY,framing.eyeZ);target.copy(homeAim);camera.lookAt(target);}
   }
@@ -1393,7 +1416,10 @@ function startInteractiveRoom() {
   function getHit(x,y,pointerType) {
     if(game.blocked() || bayMove || cabinetMove) return null;
     const knob=!bayOpen&&!cabinetOpen&&bounds('volume');
-    if(knob&&x>=knob[0]-3&&x<=knob[2]+3&&y>=knob[1]-3&&y<=knob[3]+3)return 'volume';
+    if(knob){
+      const pad=pointerType==='touch'?Math.max(3,(42-Math.min(knob[2]-knob[0],knob[3]-knob[1]))/2):3;
+      if(x>=knob[0]-pad&&x<=knob[2]+pad&&y>=knob[1]-pad&&y<=knob[3]+pad)return 'volume';
+    }
     const rect=canvas.getBoundingClientRect();
     normalized.set(2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height);
     ray.setFromCamera(normalized,camera);
@@ -1424,16 +1450,22 @@ function startInteractiveRoom() {
     }
     return null;
   }
+  // Multiple mouse samples may arrive before the next paint. Keep picking
+  // synchronous on press and release but perform just one hover ray per frame.
+  let hoverFrame=0;
+  function dropHover(){
+    cancelAnimationFrame(hoverFrame);hoverFrame=0;
+  }
   function hoverAt(x,y,pointerType) {
     const id=getHit(x,y,pointerType);
     canvas.style.cursor = isAntenna(id)?'ew-resize':id?'pointer':(down?'grabbing':'grab');
-    game.hover(id,x,y);
+    game.hover(id,x,y,pointerType);
     return id;
   }
   canvas.addEventListener('pointermove',e=>{
     if(down && down.pointer!==e.pointerId) return;
     changed=true;
-    if(down && (down.drag || Math.hypot(e.clientX-down.x,e.clientY-down.y)>9)) {
+    if(down && (down.drag || Math.hypot(e.clientX-down.x,e.clientY-down.y)>down.slop)) {
       if(!down.drag) {game.cancel();game.hover(null,e.clientX,e.clientY);}
       down.drag=true;
       if(isAntenna(down.id)){
@@ -1447,13 +1479,19 @@ function startInteractiveRoom() {
       canvas.style.cursor='grabbing';
       return;
     }
-    hoverAt(e.clientX,e.clientY,e.pointerType);
+    if(e.pointerType==='touch')return;
     if(!down&&e.pointerType==='mouse') pan.set((e.clientX/innerWidth-.5)*2,(e.clientY/innerHeight-.5)*2);
+    dropHover();
+    hoverFrame=requestAnimationFrame(()=>{
+      hoverFrame=0;
+      if(!suspended && !autoFallback)hoverAt(e.clientX,e.clientY,e.pointerType);
+    });
   });
   canvas.addEventListener('pointerdown',e=>{
-    if(e.button!==0||down||game.blocked()||bayMove||cabinetMove) return;
+    if(e.button!==0||!e.isPrimary||down||game.blocked()||bayMove||cabinetMove) return;
+    dropHover();
     const id=hoverAt(e.clientX,e.clientY,e.pointerType);
-    down={x:e.clientX,y:e.clientY,id, pointer:e.pointerId,yaw,drag:false};
+    down={x:e.clientX,y:e.clientY,id,pointer:e.pointerId,yaw,drag:false,slop:e.pointerType==='touch'?12:9};
     if(isAntenna(id)){
       down.tilt=game.getAntenna(id);
       const [,top,,bottom]=bounds(id);
@@ -1464,12 +1502,17 @@ function startInteractiveRoom() {
   });
   canvas.addEventListener('pointerup',e=>{
     if(!down||down.pointer!==e.pointerId) return;
+    dropHover();
     const released=down;down=null;
     if(isAntenna(released.id)&&released.drag){renderer.shadowMap.needsUpdate=true;changed=true;}
-    // A depressed key has moved away from its original hit point.
-    const id=isEvoKey(released.id)&&!released.drag ? released.id : getHit(e.clientX,e.clientY,e.pointerType);
-    if(!released.drag && released.id && id===released.id)game.release(id);
+    // A resting finger can drift a few pixels. Keep the original target,
+    // but never activate a press that ended in a drag, even if move was lost.
+    const touch=e.pointerType==='touch';
+    const moved=touch && Math.hypot(e.clientX-released.x,e.clientY-released.y)>released.slop;
+    if(!released.drag&&!moved&&released.id&&!game.blocked()&&!bayMove&&!cabinetMove&&
+       (touch||isEvoKey(released.id)||getHit(e.clientX,e.clientY,e.pointerType)===released.id))game.release(released.id);
     else game.cancel();
+    if(touch)game.hover(null);
     if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
     
   });
@@ -1522,12 +1565,13 @@ function startInteractiveRoom() {
     return [rect.left+(anchorPoint.x+1)*rect.width/2,rect.top+(1-anchorPoint.y)*rect.height/2];
   }
   function cancelPointer(){
+    dropHover();
     if(isAntenna(down?.id)&&down.drag){renderer.shadowMap.needsUpdate=true;changed=true;}
     down=null;game.cancel();game.hover(null,0,0);
   }
-  canvas.addEventListener('pointercancel',cancelPointer);
+  canvas.addEventListener('pointercancel',e=>{if(down?.pointer===e.pointerId)cancelPointer();});
   canvas.addEventListener('lostpointercapture',e=>{if(down?.pointer===e.pointerId)cancelPointer();});
-  canvas.addEventListener('pointerleave',()=>{if(!down) {game.hover(null,0,0);pan.set(0,0);}});
+  canvas.addEventListener('pointerleave',()=>{dropHover();if(!down) {game.hover(null,0,0);pan.set(0,0);}});
   window.addEventListener('blur',cancelPointer);
   const tubeCrop={value:new T.Vector4(0,0,1,1)};
   const titleMap={value:null}, titleOpacity={value:0};
@@ -1766,7 +1810,12 @@ function startInteractiveRoom() {
   }
   const disposeNavigation=window.PPK_BAY_CONTROLS(canvas,{
     inBay:()=>bayOpen, move:setBay, blocked:()=>autoFallback||game.blocked()||!!shot||!!bayMove||!!cabinetMove,
-    canSwipe:opening=>!isAntenna(down?.id)&&!(opening&&camera.aspect<.92&&yaw>-.95)
+    canSwipe:(opening,e)=>{
+      if(isAntenna(down?.id))return false;
+      if(bayOpen||camera.aspect>=.92)return true;
+      if(opening)return yaw<=-.95;
+      return e.pointerType!=='touch'||yaw>=1.55;
+    }
   });
   function updateView(now,smooth){
     const inTransit=!!bayMove||!!cabinetMove;
@@ -1832,7 +1881,7 @@ function startInteractiveRoom() {
   function useBakedRoom() {
     if(autoFallback)return;
     autoFallback=true;suspended=true;cancelAnimationFrame(frameId);frameId=0;
-    observer.disconnect();disposeNavigation();
+    dropHover();observer.disconnect();disposeNavigation();
     const replacement=canvas.cloneNode(false);
     replacement.inert=true;
     // Keep the last hardware frame on top until its photographed counterpart
