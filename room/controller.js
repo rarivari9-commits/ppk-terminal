@@ -611,6 +611,7 @@
     const type=event.data?.type;
     if (type==='ppk:evo:display' && terminalFrame.dataset.evo) {
       window.PPKEvoDisplay?.show(event.data.page,event.data.points);
+      if(!terminalFrame.dataset.ready)terminalFrame.dispatchEvent(new Event('evo-ready'));
     } else if (type==='ppk:terminal:hello') {
       const frame=terminalFrame;
       await terminalWait;
@@ -634,7 +635,7 @@
       await wait(state.effects?1450:540);
     }
     if(serial!==journeySerial || !await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
-    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=24') :
+    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=24.1') :
       (window.PPK_TERMINAL_URL||'terminal/index.html?v=24'),location.href);
     if(archiveId(id))target.hash=id;
     checkpoint(true);
@@ -659,6 +660,8 @@
       catch {} // File previews may block history updates; the in-screen exit still works.
     }
     function ready() {
+      frame.removeEventListener('evo-ready',ready);
+      frame.removeEventListener('load',ready);
       if(frame!==terminalFrame || serial!==journeySerial)return;
       clearTimeout(terminalLoadTimer);
       fadeTo(0,state.effects?290:0);
@@ -667,12 +670,14 @@
       if(evo)frame.contentWindow.focus();
     }
     if(resume){sendTerminalProfile();ready();return;}
+    // A cold font download may complete after the interactive graph is ready.
+    if(evo)frame.addEventListener('evo-ready',ready,{once:true});
     frame.addEventListener('load',ready,{once:true});
     terminalLoadTimer=setTimeout(()=>{
       if(frame!==terminalFrame || serial!==journeySerial)return;
       leaveTerminal();
       notice('Не удалось открыть терминал.',true);
-    },15000);
+    },evo?28000:15000);
     document.body.append(frame);
   }
   async function openEvoScreen(){

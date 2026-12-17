@@ -14,7 +14,7 @@
   } catch {} // No access to a cross-origin host.
   const offline=room?!room.canUseSession:!api;
   let section='home', previous='home', data={roster:[],documents:[],character:null};
-  let operator='', connected=false, dirty=false, saving=false, inv=null, rev=0, controller, alertTimer, activePanel=0,flip=null;
+  let operator='', connected=null, dirty=false, saving=false, inv=null, rev=0, controller, alertTimer, activePanel=0,flip=null;
   let query='', season='', formPending=false, sample=false;
   // A standalone sheet may be opened from the admin panel in its own tab.
   const logout=button('Сменить аккаунт',async()=>{
@@ -50,7 +50,7 @@
     return row;
   }
   function inform(text,retry) {
-    clearTimeout(alertTimer);
+    clearTimeout(alertTimer);delete $('alert').dataset.network;
     const box=$('alert');
     box.textContent=text;
     box.hidden=!text;
@@ -60,7 +60,7 @@
   function setStatus() {
     $('operator').textContent=sample?'Образец':(data.character?.profile.callSign || data.character?.profile.name || operator || 'Гость');
     logout.hidden=!!room||offline||(!operator&&!data.character);
-    $('status').textContent=offline?'Автономно':connected?'В сети':'Нет связи';
+    $('status').textContent=offline?'Автономно':connected?'В сети':connected===null?'Приём…':'Нет связи';
     $('status').classList.toggle('online',connected);
   }
   function identity(p) {
@@ -78,18 +78,20 @@
     if(paused||saving||formPending||(!force && (controller||dirty||document.hidden)))return;
     controller?.abort();
     const req=controller=new AbortController();
+    if(connected===false){connected=null;setStatus();}
     const seq=++rev;
-    const timeout=setTimeout(()=>req.abort(),10500);
+    const timeout=setTimeout(()=>req.abort(),18000);
     try {
       const next=await send(undefined,req.signal);
       if(seq!==rev||saving||dirty)return;
       if(!Array.isArray(next.roster)||!Array.isArray(next.documents))throw new Error('Неверный ответ станции.');
-      const changed=(!connected && (section==='team'||section==='files')) ? true : section==='self'?
+      const changed=(!connected && (section==='team'||section==='files'||(section==='self'&&page.querySelector('.pending-link')))) ? true : section==='self'?
         (next.character?.version!==data.character?.version||next.character?.accountId!==data.character?.accountId):
         section==='team'?JSON.stringify(next.roster)!==JSON.stringify(data.roster):
         section==='files'&&JSON.stringify(next.documents)!==JSON.stringify(data.documents);
       const lost=!!data.character&&!next.character;
       data=next; connected=true; setStatus();
+      if($('alert').dataset.network){delete $('alert').dataset.network;inform('');}
       if(changed){
         // Keep the search caret and expanded dossiers through a roster refresh.
         const open=[...page.querySelectorAll('details[open] summary')].map(n=>n.textContent);
@@ -106,7 +108,11 @@
       connected=false;
       if(e.status===401){data.character=null;operator='';if(section==='self')draw();}
       setStatus();
-      if(force)inform(e.name==='AbortError'?'Станция не отвечает.':e.message,()=>refresh(true));
+      if(page.querySelector('.pending-link')||section==='team'||section==='files')draw();
+      if(force){
+        inform(e.name==='AbortError'?'Станция не отвечает.':e.message,()=>refresh(true));
+        $('alert').dataset.network='1';
+      }
     } finally {
       clearTimeout(timeout);
       if(req===controller)controller=null;
@@ -126,7 +132,7 @@
     inform('');
     draw();
     page.scrollTop=0;
-    if(where!=='home')refresh(true);
+    if(where!=='home'&&!controller)refresh(true);
   }
   function back() {
     if(section!=='home')go(previous);
@@ -148,6 +154,7 @@
     page.replaceChildren();updateDisplay();
     if(home)return;
     if(section==='self'&&data.character)sheet(data.character);
+    else if(section==='self'&&!offline&&connected===null)page.append(el('div','paper pending-link','Запрос личного дела…'));
     else if(section==='self')application();
     else directory(section==='files');
   }
@@ -242,12 +249,12 @@
         }
       }
       if(!list.childElementCount)list.append(el('p','muted-text',offline?'Для просмотра записей откройте сетевую версию комнаты.':
-        !connected?'Нет связи с реестром.':lowered?'Совпадений нет.':files?'Документов за прошлые сезоны пока нет.':'В реестре пока нет принятых конвоиров.'));
+        connected===null?'Запрос реестра…':!connected?'Нет связи с реестром.':lowered?'Совпадений нет.':files?'Документов за прошлые сезоны пока нет.':'В реестре пока нет принятых конвоиров.'));
     }
     search.addEventListener('input',()=>{query=search.value;show();});
     filter.addEventListener('change',()=>{season=filter.value;show();});
     page.append(paper);show();
-    if(!connected&&!offline)paper.append(button('Обновить',()=>refresh(true)));
+    if(connected===false&&!offline)paper.append(button('Обновить',()=>refresh(true)));
   }
 
   function sheet(character) {
@@ -404,6 +411,6 @@
   window.addEventListener('online',()=>refresh(true));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
   window.addEventListener('pageshow',event=>{if(event.persisted)refresh(true);});
-  setInterval(()=>{if(section!=='home')refresh();},20000);
+  setInterval(()=>{if(section!=='home'||!connected)refresh();},20000);
   draw();refresh(true);
 })();
