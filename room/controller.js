@@ -75,6 +75,12 @@
   let welcomeTimer = 0, welcomeDue = false, noticeTimer = 0;
   let touchInput = false, inspecting = false;
   let journey=null, journeySerial=0, shadeAnimation=null;
+  // A step away parks the powered device, keeping the iframe and its DOM alive.
+  let dockedEvo=null;
+  const ownerKey=u=>u?.role==='player'?String(u.id):'guest';
+  function releaseEvo() {
+    dockedEvo?.remove(); dockedEvo=null;window.PPKEvoDisplay?.show();
+  }
   let terminalFrame=null, terminalOrigin='', terminalUser=null, terminalWait=Promise.resolve(), terminalLoadTimer=0;
   let enteredFullscreen=false, requestedFullscreen=false;
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -128,6 +134,7 @@
     else reveal();
   }
   const labels = {
+    radio:['Магнитофон «Волна»','Нажмите',()=>window.PPKRadio.playing()?'Открыть управление магнитофоном':'Прослушать радиозапись 01'],
     tv:['Телевизор','Нажмите','Открыть экран кинескопа'],
     vcr:['Видеомагнитофон','Нажмите · удерживайте','Пауза или воспроизведение · удерживайте, чтобы извлечь кассету'],
     rewind:['Перемотка назад','Нажмите или удерживайте','Нажатие — 10 секунд назад. Удержание — непрерывная перемотка.'],
@@ -329,9 +336,10 @@
     if (!use || frontKeys.includes(id)) return;
     activate(id);
   }
-  const dialogs = ['welcome','tablet-panel','video-panel'];
+  const dialogs = ['welcome','tablet-panel','video-panel','radio-panel'];
   let panelSerial=0;
   function hideDialog(id) {
+    if (id==='radio-panel') return window.PPKRadio.hide();
     if (id==='video-panel') { showFilmTitle(false); $(id).hidden=true; return Promise.resolve(); }
     return projection.hide($(id));
   }
@@ -363,6 +371,10 @@
     document.body.classList.toggle('watching',id==='video-panel');
     function open() {
       if (serial!==panelSerial || panel!==id) return;
+      if (id==='radio-panel') {
+        window.PPKRadio.open(closePanel,()=>video.pause());
+        return;
+      }
       const box=$(id);
       if (id==='video-panel') { box.hidden=false;showFilmTitle(true); }
       else projection.show(box);
@@ -445,6 +457,7 @@
       quick.title=state.sound?'Отключить звук':'Включить звук';
       quick.setAttribute('aria-label',quick.title);
     }
+    window.PPKRadio.prefs(state);
     window.roomSound?.setEnabled?.(state.sound);
     video.muted=!state.sound;
     scene('setEffects',state.effects);
@@ -506,6 +519,7 @@
     if (!list.childElementCount) {const empty=document.createElement('p');empty.textContent='История просмотра пуста.';list.append(empty);}
   }
   function beginJourney(name) {
+    window.PPKRadio.pause();
     if (!panel) previousFocus=document.activeElement;
     hover(null);cancel();
     concealPanel();
@@ -552,7 +566,14 @@
     if(serial!==journeySerial)return;
     if (terminalFrame) {
       clearTimeout(terminalLoadTimer);
-      terminalFrame.remove(); terminalFrame=null; terminalUser=null;
+      if(terminalFrame.dataset.evo && terminalFrame.dataset.ready) {
+        dockedEvo=terminalFrame;
+        dockedEvo.dataset.owner=ownerKey(terminalUser);
+        dockedEvo.contentWindow.postMessage({type:'ppk:evo:sleep'},terminalOrigin==='null'?'*':terminalOrigin);
+        dockedEvo.id='room-evo-idle';
+        dockedEvo.inert=true; dockedEvo.hidden=true;
+      } else terminalFrame.remove();
+      terminalFrame=null; terminalUser=null;
     }
     if(requestedFullscreen && document.fullscreenElement){
       try {await document.exitFullscreen();} catch {}
@@ -577,7 +598,7 @@
     const name = u?.displayName || u?.login || 'гость';
     terminalFrame.contentWindow.postMessage({
       type:'ppk:terminal:profile',
-      profile:{name, guest:!u, sound:state.sound, effects:state.effects, volume:state.volume}
+      profile:{name, guest:!u, training:state.training, sound:state.sound, effects:state.effects, volume:state.volume}
     }, terminalOrigin === 'null' ? '*' : terminalOrigin);
   }
   function leaveTerminal() {
@@ -588,7 +609,9 @@
   async function terminalMessage(event) {
     if (!terminalFrame || event.source!==terminalFrame.contentWindow || event.origin!==terminalOrigin) return;
     const type=event.data?.type;
-    if (type==='ppk:terminal:hello') {
+    if (type==='ppk:evo:display' && terminalFrame.dataset.evo) {
+      window.PPKEvoDisplay?.show(event.data.page,event.data.points);
+    } else if (type==='ppk:terminal:hello') {
       const frame=terminalFrame;
       await terminalWait;
       if (frame===terminalFrame) sendTerminalProfile();
@@ -611,27 +634,40 @@
       await wait(state.effects?1450:540);
     }
     if(serial!==journeySerial || !await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
-    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=23') :
-      (window.PPK_TERMINAL_URL||'terminal/index.html?v=23'),location.href);
+    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=24') :
+      (window.PPK_TERMINAL_URL||'terminal/index.html?v=24'),location.href);
     if(archiveId(id))target.hash=id;
     checkpoint(true);
     scene('setSuspended',true);
     window.roomSound?.setAmbient?.(false);
-    const frame=document.createElement('iframe');
+    if (evo && dockedEvo) {
+      await terminalWait;
+      if(serial!==journeySerial)return;
+      if(dockedEvo && dockedEvo.dataset.owner!==ownerKey(terminalUser)) releaseEvo();
+    }
+    const resume=evo && !!dockedEvo;
+    const frame=resume?dockedEvo:document.createElement('iframe');
+    if(resume)dockedEvo=null;
+    if(evo)frame.dataset.evo='1';
+    frame.hidden=false; frame.inert=false;
     frame.id='room-terminal-screen';
     frame.title=evo?'EVO-5 · Сеть конвоиров':'Терминал Виадейла';
-    frame.allow='autoplay'; frame.src=target.href;
+    if(!resume){frame.allow='autoplay'; frame.src=target.href;}
     terminalFrame=frame; terminalOrigin=target.origin; journey='terminal';
     if(!restoring) {
       try {window.history.pushState({...window.history.state,roomTerminal:{evo,id:archiveId(id) ? id : ''}},'');}
       catch {} // File previews may block history updates; the in-screen exit still works.
     }
-    frame.addEventListener('load',()=>{
+    function ready() {
       if(frame!==terminalFrame || serial!==journeySerial)return;
       clearTimeout(terminalLoadTimer);
       fadeTo(0,state.effects?290:0);
+      frame.dataset.ready='1';
       frame.focus({preventScroll:true});
-    },{once:true});
+      if(evo)frame.contentWindow.focus();
+    }
+    if(resume){sendTerminalProfile();ready();return;}
+    frame.addEventListener('load',ready,{once:true});
     terminalLoadTimer=setTimeout(()=>{
       if(frame!==terminalFrame || serial!==journeySerial)return;
       leaveTerminal();
@@ -693,6 +729,7 @@
   video.addEventListener('playing',hideResumeFilm);
   async function playMovie() {
     if (!activeVideo || loading) return;
+    window.PPKRadio.pause();
     scene('setVideo',video);
     const token=movieJob;
     video.muted=!state.sound;
@@ -908,6 +945,7 @@
       persist();
     } else if (Object.hasOwn(windDirections,id)) startWind(id,false);
     else if (id==='volume') {changeVolume(volume>=1?-1:.2);}
+    else if (id==='radio') {showPanel('radio-panel');}
     else if (id==='tv') {sound('tv');openMovie();}
     else if (id==='vcr') {
       if (!activeVideo) {sound('vcr');notice('Приёмник пуст');}
@@ -1015,6 +1053,7 @@
     }
     window.addEventListener('message',terminalMessage);
     window.addEventListener('ppk:collection-changed',event=>{
+      if(dockedEvo && dockedEvo.dataset.owner!==ownerKey(event.detail.user))releaseEvo();
       if(!terminalFrame)return;
       terminalUser=event.detail.user;
       sendTerminalProfile();
@@ -1119,6 +1158,9 @@
       if(!sceneReady)return;
       if (journey && journey!=='terminal' && (event.key==='Escape' || event.key==='ArrowDown')){
         event.preventDefault();returnToRoom();return;
+      }
+      if(journey==='terminal' && terminalFrame?.dataset.evo && event.key==='ArrowDown'){
+        event.preventDefault();leaveTerminal();return;
       }
       if(journey && journey!=='watching')return;
       if (!panel) {

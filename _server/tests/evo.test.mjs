@@ -77,11 +77,12 @@ async function fixture() {
       headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
     });
     const response = await handle(request);
+    if (status === null) return response.status;
     assert.equal(response.status,status,path);
     assert.equal(response.headers.get('Cache-Control'),'private, no-store');
     return response.json();
   }
-  return {data,send};
+  return {data,send,repo};
 }
 
 test('archive hides and restores the public edition without publishing its separate draft', async ()=>{
@@ -157,7 +158,7 @@ test('only legal moves are accepted and stale writes cannot replace a newer char
   await send('admin/evo/character','admin',base,201);
   const path='evo/inventory';
   const moved = model.demo();
-  Object.assign(moved.items.find(item=>item.id==='match'),{slot:'right'});
+  Object.assign(moved.items.find(item=>item.id==='match'),{slot:'main',x:0,y:5});
   const body={version:1,inventory:moved};
   await send(path,'other',body,403);
   await send(path,'admin',body,403);
@@ -195,4 +196,202 @@ test('invalid sheets fail before insertion, documents support versioned edit and
   assert.deepEqual((await send('evo')).documents,[]);
   await send(path,'admin',{id,version:3,hidden:false});
   assert.equal((await send('evo')).documents[0].text,'Новое описание');
+});
+
+const saveSheet = 'admin/evo/character';
+const offerPath = 'evo/take';
+const market = globalThis.PPKMarketModel;
+const characterData = inventory => ({accountId:3,accepted:true,version:0,profile,injuries,inventory});
+const stock = (inventory,id) => inventory.offers.find(o=>o.id===id)?.stock ?? 0;
+const balance = (inventory,id) => inventory.wallet.find(c=>c.id===id).amount;
+const testMarket = () => ({...model.empty(),...market.demo()});
+
+test('custom body marks and implants keep their labels, colours and long notes on a private sheet', async ()=>{
+  const {send} = await fixture();
+  const mark = {part:'rightForearm',kind:'custom',severity:0,label:'Нейропорт',color:'#AaE03F',
+    note:'Порт под манжетой.\n'+'Я'.repeat(980)};
+  const payload = {...characterData(model.empty()),injuries:[...injuries,mark]};
+  for (const delta of [{part:'constructor'},{kind:'toString'},{label:'Я'.repeat(81)},
+    {label:'травма\nруки'},{severity:-1},{note:'Я'.repeat(1001)},{color:'url(a)'},{color:['#fa0ace']}]) {
+    await send(saveSheet,'admin',{...payload,injuries:[{...mark,...delta}]},400);
+  }
+  await send(saveSheet,'admin',payload,201);
+  assert.deepEqual((await send('evo','player')).character.injuries,payload.injuries);
+  assert.doesNotMatch(JSON.stringify(await send('evo','other')),/Нейропорт/);
+  await send('evo/inventory','player',{version:1,inventory:payload.inventory,injuries:[]},400);
+  await send(saveSheet,'admin',{...payload,version:1,injuries:[]});
+  assert.deepEqual((await send('evo','player')).character.injuries,[]);
+});
+
+test('a v23 inventory upgrade is deterministic, private and grants starting money only to the pinned demo', async ()=>{
+  const {data,send} = await fixture();
+  const old = {limit:22000,gear:{pack:'trail',bag:'sling',pouch1:'belt',pouch2:'utility'},items:[
+    {id:'match',name:'Спичка',grams:.1,ml:.35,w:1,h:1,qty:3,slot:'left',x:0,y:0,rot:false},
+    {id:'rug',name:'Коврик',grams:640,ml:5100,w:6,h:2,qty:1,slot:'outer',x:0,y:0,rot:false},
+  ]};
+  for (const uid of [3,4]) data.evo_characters.push({
+    uid,id:crypto.randomUUID(),accepted:true,version:7,profile,injuries,inventory:structuredClone(old),
+  });
+  const a = (await send('evo','player')).character.inventory;
+  const b = (await send('evo','other')).character.inventory;
+  const {characters} = await send('admin/evo','admin');
+  assert.equal(model.validate(a),'');
+  assert.equal(model.validate(b),'');
+  assert.deepEqual(characters[0].inventory,a);
+  assert.deepEqual(characters[1].inventory,b);
+  assert.deepEqual(a.wallet,market.demo().wallet);
+  assert.deepEqual(b.wallet,market.empty().wallet);
+  assert.deepEqual(b.offers,[]);
+  for (const inv of [a,b]) {
+    assert.equal(inv.items.find(i=>i.id==='match').qty,3);
+    assert.equal(inv.items.find(i=>i.id==='rug').slot,'outer');
+    assert.ok(inv.items.some(i=>i.equip==='pack.trail'));
+  }
+  assert.deepEqual(data.evo_characters[0].inventory,old);
+  const {character} = await send(offerPath,'player',{version:7,offerId:'find-matches'});
+  assert.equal(stock(character.inventory,'find-matches'),0);
+  assert.deepEqual((await send('evo','player')).character,character);
+  await send('evo/inventory','player',{version:8,inventory:old},400);
+  await send(saveSheet,'admin',{...characterData(old),version:8},400);
+  assert.deepEqual((await send('evo','player')).character,character);
+  await send('evo/inventory','other',{version:7,inventory:b});
+  assert.deepEqual(data.evo_characters[1].inventory,b);
+});
+
+test('a buyer cannot forge account, price, balance, currency, item, note or stock in either endpoint', async ()=>{
+  const {send,data} = await fixture();
+  const original = testMarket();
+  const req = {version:1,offerId:'find-matches'};
+  await send(saveSheet,'admin',characterData(original),201);
+  await send(offerPath,null,req,401);
+  await send(offerPath,'admin',req,403);
+  await send(offerPath,'other',req,403);
+  for (const delta of [{accountId:4},{version:0},{offerId:null},{offerId:'nonexistent'},
+    {offerId:'constructor'},{offerId:['find-matches']},{price:0},{qty:90},{currency:'credits'},{inventory:original}]) {
+    await send(offerPath,'player',{...req,...delta},400);
+  }
+  const {character} = await send(offerPath,'player',req);
+  assert.deepEqual(character.inventory.wallet,original.wallet);
+  assert.equal(character.inventory.items.length,1);
+  assert.equal(character.inventory.items[0].note,original.offers[0].note);
+  assert.match(character.inventory.items[0].id,/^[a-f0-9-]{36}$/);
+  await send(offerPath,'player',{...req,version:2},400);
+  for (const forge of [
+    i=>i.wallet[0].amount++,i=>i.wallet[0].name='Подмена',i=>i.wallet.pop(),
+    i=>i.offers[0].stock++,i=>i.offers[0].price=0,i=>i.offers[0].currency='credits',
+    i=>i.items[0].note='Фальшивка',i=>i.items[0].grams=100,i=>i.items[0].equip='pack.trail',
+    i=>i.items[0].id='other',i=>i.items.push(i.items[0]),i=>delete i.wallet,i=>delete i.offers,
+  ]) {
+    const inventory = structuredClone(character.inventory);
+    forge(inventory);
+    await send('evo/inventory','player',{version:2,inventory},400);
+  }
+  assert.deepEqual((await send('evo','player')).character,character);
+  data.evo_characters[0].accepted=false;
+  await send(offerPath,'player',{version:2,offerId:'store-light'},403);
+  data.accounts[0].active=false;
+  await send(offerPath,'player',{version:2,offerId:'store-light'},401);
+});
+
+test('loot and sales commit once, even when two requests read the same version before writing', async ()=>{
+  const {send,repo} = await fixture();
+  const inventory = {...model.demo(),...market.demo()};
+  await send(saveSheet,'admin',characterData(inventory),201);
+  const original = repo.write;
+  let writes = 0;
+  let release;
+  const ready = new Promise(resolve=>{ release=resolve; });
+  repo.write = async (...args)=>{
+    if (args[0]==='evo_characters' && args[1]==='PATCH') {
+      if (++writes===2) release();
+      await ready;
+    }
+    return original(...args);
+  };
+  const buy = {version:1,offerId:'store-ration'};
+  const statuses = await Promise.all([send(offerPath,'player',buy,null),send(offerPath,'player',buy,null)]);
+  assert.deepEqual(statuses.sort(),[200,409]);
+  const {character} = await send('evo','player');
+  assert.equal(character.version,2);
+  assert.equal(character.inventory.items.length,inventory.items.length+1);
+  assert.equal(balance(character.inventory,'talon'),205);
+  assert.equal(balance(character.inventory,'credits'),65);
+  assert.equal(stock(character.inventory,'store-ration'),2);
+  await send(offerPath,'player',buy,409);
+  await send(saveSheet,'admin',{...characterData(inventory),version:1},409);
+  const paid = (await send(offerPath,'player',{version:2,offerId:'store-light'})).character;
+  assert.equal(balance(paid.inventory,'credits'),45);
+  assert.equal(balance(paid.inventory,'talon'),205);
+  assert.equal(stock(paid.inventory,'store-light'),0);
+  assert.equal(paid.inventory.items.length,inventory.items.length+2);
+  assert.equal(model.validate(paid.inventory),'');
+  assert.deepEqual(paid.injuries,injuries);
+  assert.deepEqual(paid.profile,profile);
+  assert.deepEqual((await send('admin/evo','admin')).characters[0].inventory,paid.inventory);
+});
+
+test('invalid offers are rejected and failed packing or payment never changes the sheet', async ()=>{
+  const {send} = await fixture();
+  for (const change of [
+    i=>i.wallet.push(i.wallet[0]),i=>i.wallet[0].amount=-1,i=>i.wallet[0].amount=2.3,i=>i.wallet[0].color='red',
+    i=>i.offers[0].currency='none',i=>i.offers[0].stock=0,i=>i.offers[0].price=-5,i=>i.offers[0].qty=0,
+    i=>i.offers.push(i.offers[0]),i=>i.offers[0].id='__proto__',i=>i.offers[0].equip='does_not_exist',
+  ]) {
+    const inventory = testMarket();
+    change(inventory);
+    await send(saveSheet,'admin',characterData(inventory),400);
+  }
+  const inventory = testMarket();
+  inventory.limit=100;
+  inventory.wallet[0].amount=34;
+  await send(saveSheet,'admin',characterData(inventory),201);
+  const {character} = await send('evo','player');
+  const unpaid = await send(offerPath,'player',{version:1,offerId:'store-ration'},400);
+  assert.match(unpaid.error,/средств/i);
+  await send(offerPath,'player',{version:1,offerId:'store-light'},400);
+  assert.deepEqual((await send('evo','player')).character,character);
+});
+
+test('purchased equipment expands the common grid only when worn and both socks have independent slots', async ()=>{
+  const {send} = await fixture();
+  const owned = testMarket();
+  const template = equip => model.templates.find(i=>i.equip===equip);
+  const sock = template('sock');
+  for (const [id,name] of [['one','Льняной носок'],['two','Шерстяной носок']]) {
+    owned.items.push({...sock,id,name,note:'',qty:1,slot:'main',x:0,y:0,rot:false});
+  }
+  owned.wallet.push({id:'road',name:'Дорожные',color:'#abcdef',amount:47});
+  owned.offers.push({id:'pack-sale',...template('pack.day'),note:'Рюкзак с двумя стропами',qty:1,
+    price:40,stock:1,currency:'road'});
+  owned.offers.push({id:'axe',name:'Ледоруб',equip:'hand',grams:1350,w:6,h:1,ml:1200,
+    note:'',qty:1,stock:1,currency:'talon',price:0});
+  await send(saveSheet,'admin',characterData(owned),201);
+  const {character} = await send(offerPath,'player',{version:1,offerId:'pack-sale'});
+  let inv=character.inventory;
+  assert.equal(balance(inv,'road'),7);
+  assert.equal(balance(inv,'talon'),240);
+  assert.equal(model.measure(inv).count,8);
+  const backpack=inv.items.find(i=>i.equip==='pack.day');
+  for (const [id,slot] of [[backpack.id,'pack'],['one','sockL'],['two','sockR']]) {
+    inv=model.place(inv,inv.items.find(i=>i.id===id),slot).inventory;
+  }
+  const dressed=(await send('evo/inventory','player',{version:2,inventory:inv})).character;
+  assert.deepEqual(dressed.inventory,inv);
+  const worn=model.measure(dressed.inventory);
+  assert.equal(worn.count,38);
+  assert.equal(worn.hooks,2);
+  assert.equal(worn.equipped.sockL.name,'Льняной носок');
+  assert.equal(worn.equipped.sockR.name,'Шерстяной носок');
+  const loot=(await send(offerPath,'player',{version:3,offerId:'axe'})).character.inventory;
+  const item=loot.items.find(i=>i.name==='Ледоруб');
+  const attached=model.place(loot,item,'outer',{x:1,y:0}).inventory;
+  await send('evo/inventory','player',{version:4,inventory:attached});
+  const withoutPack=structuredClone(attached);
+  withoutPack.items.find(i=>i.id===backpack.id).slot='main';
+  await send('evo/inventory','player',{version:5,inventory:withoutPack},400);
+  const extraSpace=structuredClone(attached);
+  extraSpace.items.find(i=>i.id===item.id).slot='reserve';
+  extraSpace.items.find(i=>i.id===item.id).x=0;
+  await send('evo/inventory','player',{version:5,inventory:extraSpace},400);
+  assert.deepEqual((await send('evo','player')).character.inventory,attached);
 });

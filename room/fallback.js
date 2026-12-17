@@ -120,7 +120,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   const {width, height} = layout;
   // The photographed pick map contains detached fragments on the TV base.
   // Expanding that entire box for touch made most of the screen a dial.
-  const objects={...layout.objects,volume:[801,405,28,25]};
+  const objects={...layout.objects,volume:[801,405,28,25],radio:[157,509,178,106]};
+  const radio=window.PPKRadio.face();
   const layer = document.createElement('canvas');
   layer.setAttribute('aria-hidden', 'true');
   Object.assign(layer.style, {
@@ -691,6 +692,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     ctx.restore();
   }
+  let rasterLCD=null,previousLCD=-1;
   function drawEvoScreen(sheet,t){
     const [x,y,w,h]=bayLayout.objects.evoScreen;
     const pad=16,sw=sheet.naturalWidth/3,sh=sheet.naturalHeight;
@@ -701,10 +703,33 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     function tile(index){
       ctx.drawImage(sheet,index*sw,0,sw,sh,x-pad,y-pad,w+2*pad,h+2*pad);
     }
-    tile(Number(powered));
-    if(screenGleam>.003){
-      ctx.save();ctx.globalAlpha=screenGleam;tile(2);ctx.restore();
+    tile(0);
+    if(!powered)return;
+    // The photographed glass is a trapezoid. Fit horizontal strips to its
+    // two sloping edges rather than painting a rectangle over the bezel.
+    const picture=PPKEvoDisplay.canvas;
+    ctx.save();ctx.translate(x-pad,y-pad);ctx.scale((w+2*pad)/276,(h+2*pad)/192);
+    ctx.globalAlpha=.78+screenGleam*.22;
+    if(previousLCD!==PPKEvoDisplay.revision){
+      previousLCD=PPKEvoDisplay.revision;
+      rasterLCD??=Object.assign(document.createElement('canvas'),{width:828,height:576});
+      const screen=rasterLCD.getContext('2d');
+      screen.setTransform(3,0,0,3,0,0);
+      screen.clearRect(0,0,276,192);
+      for(let j=0;j<48;j++){
+        const v=j/48;
+        screen.save();
+        screen.transform((172+7*v)/600,(11+3*v)/600,-47/440,120/440,74-47*v,26+120*v);
+        screen.drawImage(picture,0,440*v,600,440/48,0,0,600,440/48+1.6);
+        screen.restore();
+      }
     }
+    ctx.drawImage(rasterLCD,0,0,276,192);
+    ctx.lineJoin='round';ctx.strokeStyle='#76d4ff';ctx.globalAlpha=.35+screenGleam*.65;
+    ctx.lineWidth=2+screenGleam*1.5;
+    ctx.shadowColor='#29a7fc';ctx.shadowBlur=screenGleam*11;
+    ctx.beginPath();ctx.moveTo(74,26);ctx.lineTo(246,37);ctx.lineTo(206,160);ctx.lineTo(27,146);ctx.closePath();ctx.stroke();
+    ctx.restore();
   }
   function drawBay(t){
     const state=bayState();
@@ -811,12 +836,44 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       }
     }
   }
+  // The desk photograph predates the portable set. Project its shared
+  // faceplate onto the desk plane and shade it with the local lamp state.
+  function drawRadio(){
+    if(!onDesk(...objects.radio))return;
+    radio.update();
+    ctx.save();
+    ctx.translate(157,524);
+    ctx.transform(1,-.035,.092,1,0,0);
+    const side=ctx.createLinearGradient(0,0,170,0);
+    side.addColorStop(0,'#2e3734');side.addColorStop(.83,displayBits&4?'#545346':'#36382e');
+    side.addColorStop(1,displayBits&1?'#c28345':'#5e5440');
+    // Soft contact shadow on the wooden work surface.
+    ctx.save();ctx.translate(81,85);ctx.scale(1,.125);
+    const sh=ctx.createRadialGradient(0,0,0,0,0,112);
+    sh.addColorStop(0,'#020304fa');sh.addColorStop(.71,'#020304d1');sh.addColorStop(1,'#00000000');
+    ctx.fillStyle=sh;ctx.fillRect(-112,-112,224,224);ctx.restore();
+    ctx.fillStyle='#0f1110';ctx.fillRect(13,79,22,10);ctx.fillRect(138,79,22,10);
+    ctx.beginPath();ctx.moveTo(1,2);ctx.lineTo(13,-9);ctx.lineTo(175,-9);ctx.lineTo(165,2);ctx.closePath();
+    ctx.fillStyle=side;ctx.fill();
+    ctx.beginPath();ctx.moveTo(165,0);ctx.lineTo(175,-9);ctx.lineTo(176,72);ctx.lineTo(163,84);ctx.closePath();
+    ctx.fillStyle=displayBits&1?'#6a4225':'#211f19';ctx.fill();
+    ctx.strokeStyle='#242824';ctx.lineWidth=5;ctx.lineJoin='round';
+    ctx.beginPath();ctx.moveTo(24,-3);ctx.lineTo(24,-18);ctx.lineTo(156,-18);ctx.lineTo(156,-3);ctx.stroke();
+    ctx.strokeStyle=displayBits&4?'#938662':'#535346';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(23,-20);ctx.lineTo(157,-20);ctx.stroke();
+    ctx.drawImage(radio.canvas,0,0,165,84);
+    const shade=ctx.createLinearGradient(0,0,165,0);
+    shade.addColorStop(0,displayBits&4?'#0c161776':'#020608aa');
+    shade.addColorStop(1,displayBits&1?'#2a11022e':'#070a09b0');
+    ctx.fillStyle=shade;ctx.fillRect(0,0,165,84);
+    ctx.restore();
+  }
   function drawHome(t) {
     ctx.translate(view.x, view.y);
     ctx.scale(view.scale, view.scale);
     advanceEnvironment(t);
     for(let i=travel.length-1;i>=0;i--)if(t>=travel[i].start+travel[i].duration)travel.splice(i,1);
-    snow(t);drawScreen(t);
+    snow(t);drawScreen(t);drawRadio();
     const selectedBox=homeBox(selected);
     if (selectedBox && selected !== inserted && !focused && !keys.includes(selected)) {
       const [x,y,w,h] = selectedBox;
@@ -888,6 +945,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     const x = (e.clientX-currentBounds.left-view.x)/view.scale;
     const y = (e.clientY-currentBounds.top-view.y)/view.scale;
+    const [rx,ry,rw,rh]=objects.radio;
+    if(x>=rx&&x<rx+rw&&y>=ry-6&&y<ry+rh)return 'radio';
     const ix=Math.floor(x/2),iy=Math.floor(y/2);
     if(ix<0||iy<0||ix>=pickWidth||iy>=pickHeight)return null;
     const available=id=>id&&window.roomGame.canInteract(id)&&id!==inserted&&!travel.some(move=>id===move.id);
@@ -1021,6 +1080,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(hit(e)==='volume'){e.preventDefault();window.roomGame?.changeVolume(e.deltaY<0?.08:-.08);}
   },{passive:false});
   return {
+    refreshRadio(){if(!inBay&&!cabinet.active())refresh();},
     anchor(id) {
       if(cabinet.active()||cabinet.busy()){
         const p=cabinet.anchor(id);

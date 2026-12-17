@@ -1,0 +1,87 @@
+/* A close look at the same set on the bench. All switches share coordinates
+   with the printed face, including when a phone is turned sideways. */
+#radio-panel {
+  position:fixed;inset:0;z-index:11;
+  display:grid;place-items:center;
+  padding:max(24px,env(safe-area-inset-top)) 0 max(42px,env(safe-area-inset-bottom));
+  background:radial-gradient(ellipse at 48% 45%,#120c0733,#090807ab 70%,#050606df);
+  backdrop-filter:blur(4px);
+  -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+}
+.radio-machine {
+  position:relative;width:min(850px,93vw,119dvh);aspect-ratio:1000/560;
+  background:#272926;
+  box-shadow:inset 0 -3px 4px #0e0e0c,0 6px #191a16,0 10px 0 #090a09,0 33px 52px #000b;
+  border-radius:3% / 5%;
+}
+.radio-machine canvas {display:block;width:100%;height:100%;position:relative;pointer-events:none}
+.radio-handle {
+  position:absolute;bottom:94%;left:13%;width:74%;height:18%;border-radius:5% 5% 0 0 / 27% 27% 0 0;
+  border:clamp(8px,2.1vmin,19px) solid #242925;border-bottom:0;
+  box-shadow:0 -1px 2px #b0ab93,0 -3px 0 #262720,inset 0 2px 0 #131511,inset 0 15px 20px -10px #000c;
+}
+.radio-keys {position:absolute;inset:73.7% 26.4% 5% 3.8%;display:flex}
+.radio-keys button {
+  flex:1;border:0;padding:0;touch-action:none;position:relative;color:transparent;
+}
+.radio-machine input {
+  position:absolute;height:15%;width:68%;left:4.7%;top:59.6%;
+  margin:0;cursor:ew-resize;opacity:0;touch-action:none;
+}
+.radio-machine #radio-volume {left:75%;top:53%;width:21%;height:39%}
+.radio-machine input:focus-visible {opacity:1;outline-color:#ecc590;appearance:none;background:transparent}
+.radio-machine input::-webkit-slider-thumb {appearance:none;width:8px;height:20px;background:transparent}
+.radio-machine input::-moz-range-thumb {background:transparent;border:0}
+.radio-keys button:focus-visible {outline:none}
+.radio-keyboard .radio-keys button:focus-visible {outline:2px solid #ffd58a;outline-offset:-1px}
+@media (hover:hover) {
+  .radio-keys button:hover {box-shadow:inset 0 0 18px 5px #ffe4a339;background:#ffe4a318;border-radius:4px}
+}
+.radio-retreat {
+  position:absolute;right:0;bottom:calc(100% + 10px);width:44px;height:44px;
+  color:#e4dcc7;background:#141612ad;border-radius:50%;
+  display:grid;place-items:center;border:1px solid #c9c5b251;
+}
+.radio-retreat:hover {background:#292c23}
+.radio-how,.radio-fault {
+  position:absolute;left:2%;right:2%;top:calc(100% + 26px);
+  text-align:center;color:#e3ddca;text-shadow:1px 1px 3px #000;
+  font:500 clamp(12px,1.5vw,15px)/1.4 var(--mono);
+}
+.radio-fault {top:unset;bottom:calc(100% + 14%);color:#ffdaa4}
+#radio-captions {
+  display:grid;position:fixed;z-index:12;left:3%;right:3%;pointer-events:none;
+  bottom:max(5.5vh,env(safe-area-inset-bottom));justify-items:center;align-items:end;
+  color:#fff9ed;font:500 clamp(16px,1.66vw,28px)/1.36 "Segoe UI",Arial,sans-serif;
+  text-shadow:0 2px 4px #000;letter-spacing:.01em;text-align:center;text-wrap:balance;
+}
+#radio-captions span {
+  grid-area:1/1;max-width:39em;padding:.2em .85em .28em;
+  background:linear-gradient(90deg,transparent,#080907b8 6%,#080907b8 94%,transparent);
+  animation:radio-line-in 165ms ease-out both;
+}
+#radio-captions span.outgoing {animation:radio-line-out 150ms ease-in both}
+body.panel-open:not(.radio-open) #radio-captions,body.camera-travel #radio-captions {display:none}
+body.reduced-effects #radio-captions span {animation:none}
+body.reduced-effects #radio-captions span.outgoing {opacity:0}
+@keyframes radio-line-in {from {opacity:0;transform:translateY(.22em)}to {opacity:1;transform:none}}
+@keyframes radio-line-out {to {opacity:0;transform:translateY(-.15em)}}
+@media (pointer:coarse) and (hover:none) {
+  body:not(.radio-open) #radio-captions {bottom:calc(70px + env(safe-area-inset-bottom))}
+  .radio-how {font-size:0}
+  .radio-how::before {content:'Удерживайте ◀◀ или ▶▶ для перемотки. Коснитесь фона, чтобы отодвинуться.';font-size:13px}
+  .radio-keys button {min-height:40px}
+  .room-touch-nav button {padding-inline:clamp(3px,1.8vw,11px);}
+}
+@media (max-height:600px){
+  .radio-machine {width:min(89vw,110dvh)}
+  .radio-machine .radio-how {display:none}
+  #radio-panel {padding:0 0 7vh}
+  #radio-captions {bottom:max(2vh,env(safe-area-inset-bottom));font-size:clamp(13px,3.8vh,19px)}
+  .radio-retreat {bottom:auto;top:2%;right:-57px}
+  .radio-fault {bottom:calc(100% + 1%);background:#161b16}
+}
+@media(max-height:600px) and (max-aspect-ratio:3/2){
+  .radio-machine {width:min(80vw,97dvh)}
+  .radio-retreat {right:0;top:auto;bottom:calc(100% + 4px)}
+}

@@ -1,3 +1,52 @@
+// Both cameras use the same low-resolution blue phosphor display. Only a
+// section code and the 3 node positions can leave the personal terminal.
+window.PPKEvoDisplay=(()=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=600;canvas.height=440;
+  const c=canvas.getContext('2d');
+  let revision=0;
+  const pages={home:'СЕТЬ',files:'АРХИВ',team:'РЕЕСТР',health:'СОСТОЯНИЕ',pack:'ИНВЕНТАРЬ',login:'АНКЕТА'};
+  function show(page='home',points){
+    if(!Object.hasOwn(pages,page))return;
+    c.setTransform(2,0,0,2,0,0);
+    c.fillStyle='#061522';c.fillRect(0,0,300,220);
+    c.fillStyle='#94e3ff';c.textAlign='left';c.font='bold 23px monospace';c.fillText('EVO-5',16,32);
+    c.textAlign='right';c.font='bold 17px monospace';c.fillText(pages[page],282,32);
+    c.fillStyle='#367199';c.fillRect(16,43,266,2);
+    c.strokeStyle='#5eafe4';c.lineWidth=2;
+    if(page==='home'){
+      const nodes=Array.isArray(points)&&points.length===3&&points.every(a=>Array.isArray(a)&&a.length===2&&a.every(n=>Number.isFinite(n)&&n>=0&&n<=1))?
+          points:[[.435,.235],[.705,.58],[.28,.685]];
+      const pos=nodes.map(([x,y])=>[16+x*268,58+y*145]);
+      c.beginPath();for(const [x,y] of pos)c.lineTo(x,y);c.closePath();c.stroke();
+      c.fillStyle='#beefff';
+      for(const [x,y] of pos){
+        c.beginPath();c.arc(x,y,16,0,Math.PI*2);c.stroke();
+        c.beginPath();c.arc(x,y,10,0,Math.PI*2);c.shadowColor='#63ccff';c.shadowBlur=22;c.fill();c.shadowBlur=0;
+      }
+    }else if(page==='health'||page==='pack'){
+      c.save();c.lineWidth=13;c.lineCap='round';c.strokeStyle='#98dcff';
+      c.beginPath();c.arc(61,74,7,0,Math.PI*2);c.moveTo(61,98);c.lineTo(61,135);
+      for(const side of [-1,1]){
+        c.moveTo(61+side*13,99);c.lineTo(61+side*39,128);
+        c.moveTo(61+side*8,145);c.lineTo(61+side*15,192);
+      }
+      c.stroke();c.restore();
+      c.fillStyle='#5daddd';
+      for(let j=0;j<7;j++){
+        if(page==='pack'){
+          for(let x=0;x<8;x++)c.strokeRect(121+x*20,62+j*20,17,17);
+        }else c.fillRect(128,68+j*19,150-j%3*25,6);
+      }
+    }else{
+      c.fillStyle='#6eb6df';
+      for(let j=0;j<5;j++){c.strokeRect(18,62+j*29,13,13);c.fillRect(46,66+j*29,215-j%3*14,6);}
+    }
+    c.fillStyle='#00081042';for(let j=0;j<220;j+=4)c.fillRect(0,j,300,1);
+    revision++;canvas.dispatchEvent(new Event('paint'));
+  }
+  show();return {show,canvas,get revision(){return revision;}};
+})();
 // EVO-5 on the western end of the workbench. Geometry uses metres, +Z faces the operator.
 window.makeEvoStation = function makeEvoStation(T,scene) {
   const tau=Math.PI*2;
@@ -166,16 +215,9 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   support.rotateY(Math.PI/2);mesh(chassis,support,deepBlue,lcd.position.x-.152,0,lcd.position.z);
   panel(lcd,0,0,0,.345,.058,.30,.034,blue);
   panel(lcd,0,.035,0,.301,.020,.245,.019,rubber);
-  const lcdMap=texture(600,440,c=>{
-    const w=300,h=220;c.scale(2,2);
-    c.fillStyle='#101e20';c.fillRect(0,0,w,h);
-    c.strokeStyle='#42665b';c.lineWidth=4;c.strokeRect(12,13,276,194);
-    c.fillStyle='#a9e7c8';c.font='bold 27px monospace';c.fillText('EVO-5',23,50);
-    c.fillStyle='#639786';c.fillRect(24,63,252,3);
-    for(let i=0;i<25;i++){const n=13+17*Math.abs(Math.sin(i*.49))+(i%5===2?26:0);c.fillRect(24+i*10,126-n,6,n);}
-    for(let i=0;i<7;i++){c.fillStyle=i<5?'#77af94':'#2b443c';c.fillRect(24+36*i,151,26,11);}
-    c.fillStyle='#679180';c.font='16px monospace';c.fillText('◈   LINK',24,190);
-  });
+  const lcdMap=new T.CanvasTexture(PPKEvoDisplay.canvas);
+  lcdMap.colorSpace=T.SRGBColorSpace;lcdMap.anisotropy=4;
+  PPKEvoDisplay.canvas.addEventListener('paint',()=>{lcdMap.needsUpdate=true;});
   const glass=decal(lcd,0,.047,0,.269,.217,lcdMap,true,true);
   controls.evoScreen=glass;glass.userData.tooltipAnchor=vec(0,0,0);
   // Unpowered glass reflects the room. The display traces and edge light
@@ -190,7 +232,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   const coldGlass=new T.MeshStandardMaterial({map:reflection,color:0x858e8e,metalness:.12,roughness:.31});
   glass.userData.highlightMeshes=[];
   const gasket=texture(512,440,c=>{
-    c.strokeStyle='#76efc7';c.shadowColor='#37f3ae';c.lineJoin='round';
+    c.strokeStyle='#82d5ff';c.shadowColor='#259ae6';c.lineJoin='round';
     for(const blur of [24,10,3]){
       c.shadowBlur=blur;c.globalAlpha=blur===3?.9:.76;c.lineWidth=blur===3?2.9:4.6;
       c.beginPath();c.roundRect(68,68,376,304,8);c.stroke();

@@ -1,0 +1,197 @@
+/* Right register of the EVO-5. A single rail for cash, salvage and priced lots. */
+.ev-market {
+  --mk-ink:#c4edff; --mk-dim:#82bdd8; --mk-rule:#66c5f352; --mk-light:#62d5ff;
+  --mk-inset:#061625; --mk-mono:var(--code,Consolas,"Liberation Mono",monospace);
+  container:market / inline-size;
+  color:var(--mk-ink);color-scheme:dark;font:normal 14px/1.35 var(--mk-mono);
+  min-width:0;min-height:0;width:100%;height:100%;
+  display:grid;grid-template-rows:auto auto minmax(0,1fr);
+  text-align:left;overflow-wrap:anywhere;letter-spacing:normal;
+}
+.ev-market *{box-sizing:border-box}
+.ev-market [hidden]{display:none!important}
+.ev-market .mk-btn {
+  display:flex;align-items:center;justify-content:center;gap:7px;min-height:34px;
+  min-width:0;cursor:pointer;background:transparent;color:inherit;padding:5px 10px;
+  font:inherit;line-height:1.35;letter-spacing:normal;text-transform:none;
+  border:1px solid var(--mk-rule);border-radius:0;text-shadow:inherit;
+  touch-action:manipulation;box-shadow:none;
+}
+.ev-market .mk-btn:disabled{opacity:.52;cursor:default}
+.ev-market .mk-btn:focus-visible,.ev-market .mk-form :is(input,textarea,select):focus-visible {
+  outline:1px solid #aff6ff;outline-offset:-1px;background:#48bcff1a;
+}
+@media (hover:hover) {
+  .ev-market .mk-btn.mk-btn:enabled:hover {
+    background-color:#49b4f11e;border-color:#76d3fbbd;color:#dcf6ff;
+  }
+}
+.ev-market .mk-btn:active{background:#70d9ff30}
+.ev-market .mk-icon {width:18px;height:18px;display:block;flex:none;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.ev-market .mk-square{padding:5px;width:34px;min-height:34px;color:var(--mk-dim)}
+.ev-market .mk-account {position:relative;z-index:2;border-top:1px solid var(--mk-rule);border-bottom:1px solid var(--mk-rule)}
+.ev-market .mk-balances {display:flex;align-items:center;gap:4px;padding-block:6px}
+.ev-market .mk-ticket {
+  display:grid;flex:1;align-content:center;gap:4px;min-width:0;
+  justify-content:stretch;justify-items:start;
+  padding:4px 6px;min-height:54px;border:0;text-align:left;
+}
+.ev-market .mk-ticket+.mk-ticket {padding-left:12px;border-left:1px solid var(--mk-rule)}
+.ev-market .mk-ticket[aria-expanded=true]{background:#69b4ff12}
+.ev-market .mk-ticket[aria-pressed=true]{box-shadow:inset 2px 0 var(--mk-tint)}
+.ev-market .mk-currency {
+  display:flex;align-items:center;gap:6px;max-width:100%;line-height:1.25;
+  font-size:clamp(11px,3.8cqi,14px);color:var(--mk-dim);
+}
+.ev-market .mk-currency span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-market .mk-currency .mk-icon:first-child {color:var(--mk-tint)}
+.ev-market .mk-currency .mk-icon:last-child {width:14px;height:14px}
+.ev-market .mk-amount {
+  color:var(--mk-tint);color:color-mix(in srgb,var(--mk-tint),white var(--mk-paper,22%));
+  font-size:clamp(17px,6.6cqi,26px);font-variant-numeric:tabular-nums;
+  letter-spacing:.025em;line-height:1.12;text-shadow:0 0 11px color-mix(in srgb,var(--mk-tint) 38%,transparent);
+}
+.ev-market .mk-breakdown {
+  position:absolute;top:100%;left:0;right:0;
+  background:#061a2afa;border-block:1px solid var(--mk-rule);padding:4px 8px;
+  box-shadow:0 15px 20px #0006;max-height:min(28dvh,230px);overflow:auto;
+  scrollbar-color:var(--mk-rule) transparent;scrollbar-width:thin;
+}
+.ev-market .mk-pinned .mk-breakdown {position:static;border-bottom:0;background:#081e2f80;box-shadow:none;max-height:min(20dvh,155px)}
+.ev-market .mk-cash {display:flex;align-items:center;gap:9px;min-height:28px;flex:auto;min-width:0}
+.ev-market .mk-cash i {width:13px;height:8px;display:block;flex:none;background:var(--mk-tint);outline:1px solid #fff3;transform:skewX(-11deg)}
+.ev-market .mk-cash b {margin-left:auto;white-space:nowrap;font-weight:normal;color:var(--mk-tint);color:color-mix(in srgb,var(--mk-tint),white var(--mk-paper,30%))}
+.ev-market .mk-heading {
+  display:flex;align-items:center;gap:9px;color:var(--mk-light);padding:18px 0 9px;
+  text-transform:uppercase;letter-spacing:.085em;font-size:clamp(13px,4.1cqi,16px);
+  border-bottom:1px solid var(--mk-rule);
+}
+.ev-market .mk-heading strong{font-weight:600}
+.ev-market .mk-count{color:var(--mk-dim);margin-left:auto;font-size:.86em}
+.ev-market .mk-count::before{content:"× ";opacity:.75}
+.ev-market .mk-offers {
+  display:flex;flex-direction:column;min-height:0;min-width:0;overflow:auto;
+  scrollbar-color:var(--mk-rule) transparent;scrollbar-width:thin;
+  background:radial-gradient(circle,#78cfff20 .7px,transparent 1px) 2px 3px / 17px 17px;
+}
+.ev-market .mk-offers>* {flex-shrink:0}
+.ev-market .mk-section {
+  display:flex;align-items:center;gap:9px;padding:15px 0 6px;
+  font-size:clamp(11px,3.8cqi,13px);letter-spacing:.09em;text-transform:uppercase;color:var(--mk-dim);
+}
+.ev-market .mk-section::after{content:"";flex:auto;height:5px;background:repeating-linear-gradient(110deg,var(--mk-rule) 0 1px,transparent 1px 5px)}
+.ev-market .mk-offer {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+  gap:clamp(7px,3.2cqi,14px);padding:9px 5px 9px 0;
+  position:relative;width:100%;min-height:64px;
+  border:none;border-bottom:1px solid #62c7ff30;text-align:left;
+  background:linear-gradient(90deg,transparent 0%,#12466a1a 64%,transparent 100%);
+}
+.ev-market .mk-offer>.mk-icon {color:var(--mk-dim);width:16px;height:16px}
+.ev-market .mk-symbol {
+  width:clamp(40px,15cqi,56px);aspect-ratio:1;display:grid;place-items:center;
+  background:linear-gradient(#59c7ff0c,#45b3f01f);
+  position:relative;isolation:isolate;color:#7ac8e9ba;
+}
+.ev-market .mk-symbol::before,.ev-market .mk-symbol::after{
+  content:"";position:absolute;inset:0 auto auto 0;width:7px;height:7px;
+  border-top:1px solid;border-left:1px solid;pointer-events:none;
+}
+.ev-market .mk-symbol::after{inset:auto 0 0 auto;transform:rotate(180deg)}
+.ev-market .mk-symbol canvas{display:block;width:90%;height:auto;max-width:100%;pointer-events:none}
+.ev-market .mk-symbol .mk-icon{width:60%;height:60%}
+.ev-market .mk-item {min-width:0;display:grid;gap:5px;line-height:1.32}
+.ev-market .mk-item strong {font-weight:600;font-size:clamp(13px,4.3cqi,16px)}
+.ev-market .mk-qty {font-weight:400;color:var(--mk-dim)}
+.ev-market .mk-sub {display:flex;flex-wrap:wrap;gap:2px 10px;font-size:clamp(12px,3.6cqi,14px)}
+.ev-market .mk-free {color:#81ebd4}
+.ev-market .mk-price {color:var(--mk-tint);color:color-mix(in srgb,var(--mk-tint),white var(--mk-paper,27%))}
+.ev-market .mk-stock {color:var(--mk-dim)}
+.ev-market .mk-stock::before {content:"/ ";opacity:.6}
+.ev-market .mk-empty {
+  flex:1;min-height:105px;display:grid;justify-items:center;align-content:center;gap:10px;
+  color:var(--mk-dim);font-size:13px;
+}
+.ev-market .mk-empty .mk-icon{height:36px;width:36px;stroke-width:.7;opacity:.72}
+.ev-market .mk-new {margin-top:11px;width:100%;color:#96dcff;border-style:dashed;font-size:14px}
+.ev-market .mk-dialog {
+  box-sizing:border-box;color:var(--mk-ink);border:1px solid #5ecaff8c;border-radius:0;position:fixed;inset:0;margin:auto;
+  font:normal 14px/1.4 var(--mk-mono);width:min(520px,calc(100vw - 24px));
+  padding:0;max-height:min(92dvh,850px);overflow:auto;
+  box-shadow:0 0 0 4px #0e324f7d,0 20px 96px #0009;
+  background:repeating-linear-gradient(0deg,#00000010 0 1px,transparent 1px 4px),linear-gradient(140deg,#0d3047,#061420 70%);
+  scrollbar-color:var(--mk-rule) var(--mk-inset);scrollbar-width:thin;
+}
+.ev-market .mk-dialog::backdrop {background:#000911a8;backdrop-filter:blur(3px)}
+.ev-market .mk-dialog-title {display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--mk-rule);padding-bottom:12px;font-size:16px;letter-spacing:.055em;text-transform:uppercase;color:var(--mk-light)}
+.ev-market .mk-dialog .mk-form {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:15px;
+  background:none;color:inherit;border:0;box-shadow:none;padding:clamp(13px,3vw,23px);margin:0;
+}
+.ev-market .mk-content {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;overflow-wrap:anywhere}
+.ev-market .mk-caption,.ev-market .mk-label {font:normal 13px/1.38 var(--mk-mono);color:var(--mk-dim);text-transform:none;letter-spacing:normal}
+.ev-market .mk-label {display:grid;gap:5px;align-content:end;min-width:0}
+.ev-market .mk-form :is(input,select,textarea){
+  box-sizing:border-box;min-width:0;width:100%;max-width:100%;font:normal 14px/1.3 var(--mk-mono);
+  padding:6px 7px;min-height:37px;box-shadow:none;
+  border:1px solid var(--mk-rule);border-radius:0;color:var(--mk-ink);background:var(--mk-inset);
+}
+.ev-market .mk-form textarea{resize:vertical;min-height:56px}
+.ev-market .mk-form input[type=color]{height:37px;padding:4px;cursor:pointer}
+.ev-market .mk-form input[type=number]{appearance:textfield;-moz-appearance:textfield}
+.ev-market .mk-form input[type=number]::-webkit-inner-spin-button{appearance:none}
+.ev-market .mk-form :is(input,select):disabled{opacity:.65}
+.ev-market .mk-form option{background:var(--mk-inset);color:var(--mk-ink)}
+.ev-market .mk-form ::placeholder{color:#6993aa}
+.ev-market .mk-form .mk-new{margin:0}
+.ev-market .mk-error,.ev-market .mk-bad,.ev-market .mk-remove{color:#ffa798}
+.ev-market .mk-error:empty{display:none}
+.ev-market .mk-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--mk-rule);padding-top:13px}
+.ev-market .mk-actions .mk-btn{min-height:38px}
+.ev-market .mk-actions .mk-remove{margin-right:auto;border-color:#ff8b764a}
+.ev-market .mk-actions .mk-apply{background-color:#238fc54a;border-color:#72dfffab;color:#c4f6ff}
+.ev-market .mk-line{display:grid;grid-template-columns:42px minmax(0,1fr) minmax(96px,.67fr) 34px;gap:8px;align-items:center}
+.ev-market .mk-lines{display:grid;gap:7px}
+.ev-market .mk-column-labels{font-size:13px;color:var(--mk-dim)}
+.ev-market .mk-marker{display:grid;place-items:center;color:var(--mk-dim)}
+.ev-market .mk-edit-grid {display:grid;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.ev-market .mk-col2{grid-column:span 2}
+.ev-market .mk-col4{grid-column:1/-1}
+.ev-market .mk-inspect{display:flex;gap:15px;align-items:center}
+.ev-market .mk-inspect .mk-symbol{flex:none;width:64px}
+.ev-market .mk-inspect .mk-item strong{font-size:17px}
+.ev-market .mk-note{color:var(--mk-ink);line-height:1.6;white-space:pre-wrap;padding-bottom:8px}
+.ev-market .mk-cost{display:flex;gap:12px;border-top:1px solid var(--mk-rule);padding-top:9px;align-items:baseline}
+.ev-market .mk-cost>span:first-child{width:88px;flex:none;color:var(--mk-dim)}
+@container market (max-width:285px){
+  .ev-market .mk-ticket{padding-inline:3px}
+  .ev-market .mk-ticket+.mk-ticket{padding-left:6px}
+  .ev-market .mk-currency {gap:4px}
+  .ev-market .mk-currency .mk-icon:first-child {width:16px;height:16px}
+}
+@media (pointer:coarse),(hover:none),(max-width:640px){
+  .ev-market .mk-btn{min-height:44px}
+  .ev-market .mk-offer{min-height:66px}
+  .ev-market .mk-form :is(input,select,textarea){font-size:16px;min-height:43px}
+  .ev-market .mk-form input[type=color]{height:43px}
+  .ev-market .mk-actions .mk-btn{min-height:44px}
+}
+@media (max-width:440px){
+  .ev-market .mk-edit-grid{gap:8px}
+  .ev-market .mk-edit-grid .mk-col1{grid-column:span 2}
+  .ev-market .mk-line{gap:5px;grid-template-columns:36px minmax(0,1fr) 77px 32px}
+  .ev-market .mk-actions .mk-remove{order:3;flex:1 0 100%}
+  .ev-market .mk-cost{flex-wrap:wrap;gap:4px}
+  .ev-market .mk-cost>span:first-child{width:auto;margin-right:8px}
+}
+/* Keep confirm and cancel in reach above a small phone's keyboard. */
+@media(max-height:810px),(max-width:640px) {
+  .ev-market .mk-actions {
+    position:sticky;bottom:0;background:#071b2b;padding-block:10px;
+    box-shadow:0 12px 0 8px #071b2b;
+  }
+  .ev-market .mk-dialog .mk-form{padding-bottom:7px}
+}
+.ev-market button,.ev-market label,.ev-market select,.ev-market input,.ev-market textarea{-webkit-tap-highlight-color:transparent}
+.ev-market button,.ev-market label span{-webkit-user-select:none;user-select:none}
+.ev-market input,.ev-market textarea{-webkit-user-select:text;user-select:text}

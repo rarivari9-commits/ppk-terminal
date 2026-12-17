@@ -74,6 +74,7 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
   },{...options,passive:false});
   const desk=[
     shortcut('evo','EVO-5',()=>travel(-1)),
+    shortcut('tape','Аудио',()=>window.roomGame.activate('radio')),
     shortcut('terminal','Терминал',()=>window.roomGame.activate('terminal')),
     shortcut('tablet','Планшет',()=>window.roomGame.activate('tablet')),
     shortcut('list','Стенд',()=>travel(1))

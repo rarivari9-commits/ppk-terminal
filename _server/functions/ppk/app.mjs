@@ -1,4 +1,5 @@
 import { Repository } from './supabase.mjs';
+import '../../../room/evo/market-model.js';
 import '../../../room/evo/inventory-model.js';
 
 const browserOrigins = new Set([
@@ -409,16 +410,35 @@ function normalizeProfile(value, accepted) {
     role:archiveText(value.role ?? '',100),bio:archiveText(value.bio ?? '',6000)};
 }
 function normalizeInjuries(injuries) {
-  if (!Array.isArray(injuries) || injuries.length > 128) fail(400,'Можно указать до 128 повреждений.');
+  if (!Array.isArray(injuries) || injuries.length > 128) fail(400,'Можно добавить до 128 отметок на теле.');
   const validKey = key => typeof key === 'string' && /^[a-z][A-Za-z0-9]{0,39}$/.test(key) &&
     !Object.hasOwn(Object.prototype,key);
   return injuries.map(entry=>{
     if (!validKey(entry?.part) || !validKey(entry?.kind) || !Number.isInteger(entry.severity) ||
-        entry.severity < 1 || entry.severity > 4) fail(400,'Проверьте параметры повреждения.');
-    return {part:entry.part,kind:entry.kind,severity:entry.severity,note:archiveText(entry.note ?? '',240)};
+        entry.severity < 0 || entry.severity > 4) fail(400,'Проверьте параметры отметки на теле.');
+    const mark = {part:entry.part,kind:entry.kind,severity:entry.severity,note:archiveText(entry.note ?? '',1000)};
+    if (entry.label !== undefined && entry.label !== '') {
+      mark.label = archiveText(entry.label,80,true);
+      if (/[\p{Cc}\p{Cf}]/u.test(mark.label)) fail(400,'Проверьте название отметки.');
+    }
+    if (entry.color !== undefined && entry.color !== '') {
+      if (typeof entry.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(entry.color)) fail(400,'Проверьте цвет отметки.');
+      mark.color = entry.color;
+    }
+    return mark;
   });
 }
-function sheet(row, user) {
+
+// Only upgrade trusted v23 data read from the database. A stale browser cannot
+// obtain the demo grant or reset a wallet by posting an old inventory shape.
+const legacyGear = inv => Object.hasOwn(inv,'gear') && !Object.hasOwn(inv,'wallet');
+const storedInventory = (inv,demo) => legacyGear(inv) ? globalThis.PPKInventoryModel.upgrade(inv,demo) : inv;
+async function legacyDemo(repo,uid,inv) {
+  if (!legacyGear(inv)) return false;
+  const [demo] = await repo.select('evo_demo',{select:'uid',uid:'eq.'+uid});
+  return demo?.uid === uid;
+}
+function sheet(row, user = null, demo = false) {
   const account = user ? {login:user.login,active:user.active} : {};
   if (!row) {
     if (!user) return null;
@@ -427,7 +447,7 @@ function sheet(row, user) {
       injuries:[],inventory:globalThis.PPKInventoryModel.empty()};
   }
   return {...account,accountId:row.uid,version:row.version,accepted:row.accepted,
-    profile:row.profile,injuries:row.injuries,inventory:row.inventory};
+    profile:row.profile,injuries:row.injuries,inventory:storedInventory(row.inventory,demo)};
 }
 function evoDocument(row, admin) {
   const {id,season,title,body:text,hidden,version} = row;
@@ -441,7 +461,8 @@ async function evoList(repo, uid) {
   ]);
   return result({
     roster:roster.map(({id,name,callsign:callSign,race,role})=>({id,name,callSign,race,role})),
-    documents:docs.map(row=>evoDocument(row,false)),character:sheet(own),
+    documents:docs.map(row=>evoDocument(row,false)),
+    character:own ? sheet(own,null,await legacyDemo(repo,uid,own.inventory)) : null,
   });
 }
 async function adminEvo(repo) {
@@ -453,7 +474,7 @@ async function adminEvo(repo) {
   ]);
   const byUser = new Map(sheets.map(row=>[row.uid,row]));
   return result({
-    characters:users.map(user=>sheet(byUser.get(user.id),user)),
+    characters:users.map(user=>sheet(byUser.get(user.id),user,demo?.uid === user.id)),
     documents:docs.map(row=>evoDocument(row,true)),
     demo:demo ? {accountId:demo.uid,login:demo.login,password:demo.password} : null,
   });
@@ -486,16 +507,39 @@ async function saveCharacter(repo, data) {
     {uid,accepted,profile,injuries,inventory});
   return result({character:sheet(row,user)},version ? 200 : 201);
 }
-async function moveItems(repo, uid, data) {
-  if (Object.keys(data).some(key=>key!=='version' && key!=='inventory')) fail(400,'Передайте только версию и инвентарь.');
+async function updateInventory(repo, uid, data, take) {
+  const field = take ? 'offerId' : 'inventory';
+  if (Object.keys(data).length !== 2 || !Object.hasOwn(data,field)) fail(400,'Проверьте параметры операции.');
+  if (take && (typeof data.offerId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(data.offerId))) {
+    fail(400,'Выберите лот.');
+  }
   const version = evoVersion(data.version);
   const filter = {uid:'eq.'+uid,accepted:'eq.true'};
   const [current] = await repo.select('evo_characters',{...filter,select:'version,inventory'});
   if (!current) fail(403,'Для этого действия нужен принятый персонаж.');
   if (current.version !== version) fail(409,staleMessage);
-  const error = globalThis.PPKInventoryModel.validateMove(current.inventory,data.inventory);
+  const before = storedInventory(current.inventory,await legacyDemo(repo,uid,current.inventory));
+  const model = globalThis.PPKInventoryModel;
+  let inventory;
+  if (take) {
+    // Both free loot and paid stock are personal to this sheet. Never trust a
+    // client-supplied item, quantity, currency, price, balance, or placement.
+    const result = globalThis.PPKMarketModel.take(before,data.offerId,crypto.randomUUID());
+    if (result.error) fail(400,result.error);
+    inventory = result.inventory;
+  } else {
+    const problem = model.validateMove(before,data.inventory);
+    if (problem) fail(400,problem);
+    // Keep stack order but copy only placement onto server-side possessions.
+    const items = new Map(before.items.map(item=>[item.id,item]));
+    inventory = {...before,items:data.inventory.items.map(({id,slot,x,y,rot})=>
+      ({...items.get(id),slot,x,y,rot}))};
+  }
+  const error = model.validate(inventory);
   if (error) fail(400,error);
-  const row = await saveEvoRow(repo,'evo_characters',sheetFields,filter,version,{inventory:data.inventory});
+  // A single conditional PATCH commits gear, balance and stock together, or
+  // none of them if a concurrent purchase, move or GM edit changed the version.
+  const row = await saveEvoRow(repo,'evo_characters',sheetFields,filter,version,{inventory});
   return result({character:sheet(row)});
 }
 async function saveEvoDocument(repo, data) {
@@ -531,7 +575,7 @@ async function route(repo, request) {
   if (path === '/admin' || path.startsWith('/admin/')) {
     if (session.uid !== 0) fail(403,'Требуется учётная запись администратора.');
     if (path === '/admin/evo' && !write) return adminEvo(repo);
-    if (path === '/admin/evo/character' && write) return saveCharacter(repo,await jsonBody(request,384*1024));
+    if (path === '/admin/evo/character' && write) return saveCharacter(repo,await jsonBody(request,1024*1024));
     if (path === '/admin/evo/document' && write) return saveEvoDocument(repo,await jsonBody(request,192*1024));
     if (path === '/admin/archive') {
       return write ? saveArticle(repo,await jsonBody(request,384*1024)) : archiveList(repo,true);
@@ -543,7 +587,8 @@ async function route(repo, request) {
     fail(404,'Страница не найдена.');
   }
   if (!session.uid) fail(403,'Требуется учётная запись игрока.');
-  if (path === '/evo/inventory' && write) return moveItems(repo,session.uid,await jsonBody(request,128*1024));
+  if (path === '/evo/inventory' && write) return updateInventory(repo,session.uid,await jsonBody(request,640*1024),false);
+  if (path === '/evo/take' && write) return updateInventory(repo,session.uid,await jsonBody(request),true);
   if (path === '/collection' && !write) {
     const items = await repo.rpc('owned',{p_uid:session.uid,p_item:null});
     return result({items:items.map(row=>viewItem(row,true))});

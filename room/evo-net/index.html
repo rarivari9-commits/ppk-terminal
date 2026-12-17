@@ -5,58 +5,49 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <title>EVO-5 · Сеть конвоиров</title>
-  <link rel="stylesheet" href="evo-net.css?v=23">
-  <link rel="stylesheet" href="../evo/body.css?v=23">
-  <link rel="stylesheet" href="../evo/inventory.css?v=23">
+  <link rel="preload" href="plex.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="evo-net.css?v=24">
+  <link rel="stylesheet" href="../evo/body.css?v=24">
+  <link rel="stylesheet" href="../evo/inventory.css?v=24">
+  <link rel="stylesheet" href="../evo/market.css?v=24">
   <script defer src="../public-room.js"></script>
   <script defer src="../private-api.js"></script>
-  <script defer src="../terminal-session.js?v=22"></script>
-  <script defer src="../evo/body.js?v=23"></script>
-  <script defer src="../evo/inventory-model.js?v=23"></script>
-  <script defer src="../evo/inventory.js?v=23"></script>
-  <script defer src="evo-net.js?v=23"></script>
+  <script defer src="../terminal-session.js?v=24"></script>
+  <script defer src="../evo/body.js?v=24"></script>
+  <script defer src="../evo/market-model.js?v=24"></script>
+  <script defer src="../evo/inventory-model.js?v=24"></script>
+  <script defer src="../evo/market.js?v=24"></script>
+  <script defer src="../evo/inventory.js?v=24"></script>
+  <script defer src="graph.js?v=24"></script>
+  <script defer src="evo-net.js?v=24"></script>
 </head>
 <body>
-  <div class="exposure" aria-hidden="true"></div>
+  <div class="glass" aria-hidden="true"><canvas id="terrain"></canvas></div>
+  <div class="sight" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <header class="rail">
-    <div class="brand"><svg viewBox="0 0 42 32" width="38" height="32" fill="none" stroke="currentColor" stroke-width="5" aria-hidden="true"><path d="M3 28 17 4m-3 24L28 4M25 28 39 4"/></svg>EVO-5</div>
+    <svg class="brand" role="img" aria-label="EVO-5" viewBox="0 0 124 25" fill="currentColor">
+      <path d="M4 1H30L26 6H3ZM2 10H22L18 15H1ZM1 19H22L18 24H0ZM30 1H36L40 17L52 1H59L42 24H36ZM64 1H80L84 6L81 19L75 24H59L55 19L58 6ZM65 6L63 8L61 17L63 19H74L76 17L78 8L76 6Z" fill-rule="evenodd"/>
+      <path d="M86 10H97L96 15H85ZM102 1H124L123 6H107L106 10H118L122 14L121 20L116 24H97L98 19H114L116 15H99Z"/>
+    </svg>
     <div id="route">Сеть конвоиров</div>
-    <button id="leave" class="control"><span aria-hidden="true">←</span> <span id="back">В комнату</span></button>
+    <div class="radio-state"><svg id="pulse" viewBox="0 0 102 28" aria-hidden="true"><path d="M0 14H24L27 12L30 17L33 13L36 14H43L46 16L49 10L52 25L55 2L58 20L61 9L64 16L67 14H74Q78 8 82 14H102"/></svg><span id="status">Приём…</span></div>
+    <button id="hub" hidden aria-label="К узлам сети"><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M4 24L15 5L31 21Z" stroke="currentColor" fill="none" stroke-width="2"/><circle cx="4" cy="24" r="4"/><circle cx="15" cy="5" r="5"/><circle cx="31" cy="21" r="4"/></svg>Узлы</button>
   </header>
   <main>
-    <div id="nodes" aria-label="Сеть конвоиров">
-      <svg class="links" aria-hidden="true" viewBox="0 0 1000 300" preserveAspectRatio="none">
-        <path d="M150 150H850"/><path class="pulse" d="M150 150H850"/>
-        <path d="M311 145 316 150 311 155 M321 145 326 150 321 155 M661 145 666 150 661 155 M671 145 676 150 671 155"/>
-      </svg>
-      <button class="node" data-go="self">
-        <span class="code">01</span>
-        <span class="scope">
-          <svg viewBox="0 0 80 80" aria-hidden="true"><path d="M11 28V12H27M53 12H69V28M69 52V68H53M27 68H11V52"/><path d="M20 60V56Q20 49 32 46L40 52 48 46Q60 49 60 56V60M30 28C30 14 50 14 50 28V33C50 37 44 43 40 43S30 37 30 33Z"/><path d="M26 61H54M40 52V60"/></svg>
-        </span>
-        <strong>Конвоир</strong><small id="designation">Личное дело</small>
-      </button>
-      <button class="node" data-go="team">
-        <span class="code">02</span>
-        <span class="scope">
-          <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="27" r="10"/><path d="M21 63V56C21 38 59 38 59 56V63ZM22 24a8 8 0 1 0 0 16M20 46Q8 46 8 56V58H14M58 24a8 8 0 1 1 0 16M60 46Q72 46 72 56V58H66M34 46 40 52 46 46"/></svg>
-        </span>
-        <strong>Другие конвоиры</strong><small>Действующий состав</small>
-      </button>
-      <button class="node" data-go="files">
-        <span class="code">03</span>
-        <span class="scope">
-          <svg viewBox="0 0 80 80" aria-hidden="true"><path d="M11 32V19H32L39 26H65V32M9 35H71L66 62H14ZM30 43V49H50V43ZM45 20H61"/></svg>
-        </span>
-        <strong>Архив</strong><small>Прошлые сезоны</small>
-      </button>
-    </div>
+    <section id="nodes" aria-label="Сеть конвоиров">
+      <canvas id="threads" aria-hidden="true"></canvas>
+      <button class="node" data-go="self"><span class="core"></span><strong>Конвоир</strong></button>
+      <button class="node" data-go="team"><span class="core"></span><strong>Другие конвоиры</strong></button>
+      <button class="node" data-go="files"><span class="core"></span><strong>Архив</strong></button>
+    </section>
     <div id="page" hidden></div>
     <div id="alert" role="status" hidden></div>
   </main>
   <footer class="rail">
-    <span id="status">Подключение…</span>
+    <div id="telemetry" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b>ЧД</b></div>
+    <span id="training" hidden></span>
     <span id="operator">Гость</span>
   </footer>
+  <div class="raster" aria-hidden="true"></div>
 </body>
 </html>

@@ -1207,6 +1207,22 @@ function makeProps(T, scene) {
     const trailingClearance=ease((offset+.412)/.09);
     return opening*trailingClearance;
   };
+  // Portable set between the raised EVO bench and the left oil lamp.
+  const radio=register('radio',-3.1,benchSurface,-.21,.35);
+  radio.userData.tooltipAnchor=new T.Vector3(0,.27,.174);
+  const radioFace=window.PPKRadio.face(),deckMap=new T.CanvasTexture(radioFace.canvas);
+  deckMap.colorSpace=T.SRGBColorSpace;
+  deckMap.anisotropy=2;
+  for(const x of [-.316,.316]){
+    body(radio,x,.015,0,.12,.03,.245,.01,rubber);
+    body(radio,x,.491,0,.027,.12,.046,.006,graphite);
+    body(radio,x,.471,0,.041,.045,.06,.008,metal);
+  }
+  body(radio,0,.55,0,.655,.038,.049,.008,graphite);
+  body(radio,0,.25,0,.805,.45,.32,.022,dark);
+  body(radio,0,.25,.157,.801,.448,.025,.02,graphite);
+  const panel=new T.MeshStandardMaterial({map:deckMap,roughness:.72,emissiveMap:deckMap,emissive:0x555756,metalness:.04});
+  front(radio,0,.25,.17,.798,.447,panel);
   const tablet=register('tablet',2.36,1.074,.78,-.12);
   body(tablet,0,0,0,.64,.078,.396,.04,ink);body(tablet,0,.015,-.01,.617,.065,.362,.027,graphite);
   const tabTex=image(420,210,(c,w,h)=>{
@@ -1263,6 +1279,7 @@ function makeProps(T, scene) {
   const termSpill=new T.PointLight(0x8eb389,0,1.3,2);scene.add(termSpill);termSpill.position.set(1.16,1.57,.28);
   function update(time,effects=true,video=null){
     updateWindKeys(performance.now());
+    if(radioFace.update())deckMap.needsUpdate=true;
     idlePhase.value=effects?time:0;idlePower.value=effects?1:0;
     if(booting){
       const elapsed=effects?Math.max(0,performance.now()/1000-bootStarted):0;
@@ -1986,6 +2003,7 @@ function startInteractiveRoom() {
   }
   const api = {
     setVideo,insert,setTracking,setBay,getBay:()=>bayOpen,setEvo,
+    refreshRadio(){if(!bayOpen&&!cabinetOpen){changed=true;schedule();}},
     setCabinet,getCabinet:()=>cabinetOpen,setCabinetContent,
     present(){
       return new Promise((resolve,reject)=>{
@@ -2031,7 +2049,7 @@ async function startAfterStyles(){
     const links=[...document.querySelectorAll('link[rel="stylesheet"]')];
     await Promise.all(links.map(link=>{
       if(link.dataset.failed)throw Error('Stylesheet unavailable');
-      if(link.media==='all')return;
+      if(link.media==='all'||(!link.media&&link.sheet))return;
       return new Promise((resolve,reject)=>{
         link.addEventListener('load',resolve,{once:true});
         link.addEventListener('error',reject,{once:true});

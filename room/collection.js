@@ -400,5 +400,6 @@
   function evo(layout,signal) {
     return api(layout===undefined?'evo':'evo/inventory',layout,signal);
   }
-  window.PPKCollection = {evo,canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
+  function evoTake(order,signal) { return api('evo/take',order,signal); }
+  window.PPKCollection = {evo,evoTake,canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
 })();

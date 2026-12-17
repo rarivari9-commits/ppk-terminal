@@ -1,6 +1,7 @@
 // Run `node seed_evo.mjs > /tmp/ppk-demo.sql`, then execute that SQL as the database owner.
 // Only SQL is emitted. The password is generated *inside* the database and never returned.
 // Repeating the script verifies the existing pinned login without resetting any player data.
+import '../room/evo/market-model.js';
 import '../room/evo/inventory-model.js';
 
 const inventory = globalThis.PPKInventoryModel.demo();

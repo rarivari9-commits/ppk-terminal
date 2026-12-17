@@ -39,14 +39,16 @@
 .ev-access{max-width:760px}
 .ev-access .ev-status{margin:0}
 .ev-body,.ev-load{container-type:inline-size}
-.ev-body .ppkb-widget,.ev-load .ppk-load{border-radius:6px;overflow:hidden}
-.ev-sheet .ppkb-widget textarea{display:block}
-@container (min-width:625px){
-  .ev-body .ppkb-widget{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,1fr);grid-template-rows:auto auto 1fr}
-  .ev-body .ppkb-bar{grid-column:1/-1}
-  .ev-body .ppkb-plot{grid-row:2/4;border-right:1px solid var(--bb-line);border-bottom:0;align-self:start;position:sticky;top:0}
-  .ev-body .ppkb-details,.ev-body .ppkb-registry{grid-column:2;align-content:start}
-  .ev-body .ppkb-registry{max-height:260px}
+
+main:has(#evo-tab:not([hidden]) .ev-split:not([hidden]) .ev-load:not([hidden])){max-width:1840px}
+@media(min-width:781px){
+ .ev-split:has(.ev-load:not([hidden])){grid-template-columns:clamp(205px,17vw,265px) minmax(0,1fr)}
+ .ev-split:has(.ev-load:not([hidden])) .ev-sheet{padding-inline:14px}
+}
+@media(min-width:781px) and (max-width:1300px){
+ .ev-split:has(.ev-load:not([hidden])){grid-template-columns:minmax(0,1fr)}
+ .ev-split:has(.ev-load:not([hidden])) .directory{position:static;display:grid;grid-template-columns:240px minmax(0,1fr)}
+ .ev-split:has(.ev-load:not([hidden])) .record-list{max-height:150px}
 }
 @media(max-width:780px){
   .ev-tabs button,.ev-top button,.ev-links button,.ev-credential button{min-height:40px;padding:8px}

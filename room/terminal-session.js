@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const guest = Object.freeze({
-    guest:true, name:'гость', sound:true,
+    guest:true, training:false, name:'гость', sound:true,
     effects:!matchMedia('(prefers-reduced-motion: reduce)').matches, volume:.8
   });
   const framed = window.parent !== window;
@@ -19,7 +19,7 @@
     if (!p || typeof p.name !== 'string' || typeof p.guest !== 'boolean') return;
     const profile = Object.freeze({
       name:p.guest ? guest.name : p.name.slice(0,100), guest:p.guest,
-      sound:p.sound !== false, effects:p.effects !== false && guest.effects,
+      training:p.training === true, sound:p.sound !== false, effects:p.effects !== false && guest.effects,
       volume:Number.isFinite(p.volume) ? Math.max(0,Math.min(1,p.volume)) : guest.volume
     });
     bound = true; clearTimeout(timer);
@@ -29,7 +29,7 @@
   window.PPKTerminalSession = Object.freeze({
     ready,
     leave() {
-      if (bound) send('ppk:terminal:leave');
+      if (bound || (framed && window.PPKGraph)) send('ppk:terminal:leave');
       else if (location.protocol==='blob:') history.back();
       else location.assign('../index.html');
     },

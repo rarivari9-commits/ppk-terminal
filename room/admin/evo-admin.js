@@ -135,7 +135,7 @@
       }
       const card=el('section','card ev-sheet');
       node.append(aside,card);
-      let current=null,changed=false,inventory;
+      let current=null,changed=false,inventory,loadEditor,healthEditor;
       function dirty() { return changed || Boolean(inventory?.querySelector('.load-fields')); }
       function updateSeasons() {
         if (!docs) return;
@@ -174,7 +174,8 @@
       }
       function draw(row,message='') {
         changed=false;
-        inventory=null;
+        loadEditor?.destroy?.(); healthEditor?.destroy?.();
+        loadEditor=healthEditor=inventory=null;
         current=row?structuredClone(row):null;
         directory();
         card.replaceChildren();
@@ -271,14 +272,21 @@
           const body=el('div','ev-body');
           inventory=el('div','ev-load');
           const panes={profile:data,body,inventory};
-          const menu=tabs({profile:'Анкета',body:'Травмы',inventory:'Инвентарь'},'profile',key=>{
+          const menu=tabs({profile:'Анкета',body:'Тело',inventory:'Инвентарь и торговля'},'profile',key=>{
             for (const [id,pane] of Object.entries(panes)) pane.hidden=key!==id;
           });
           choosePane=menu.activate;
           content.append(menu.nav,data,body,inventory);
-          window.PPKBody.mount(body,current.injuries,{editable:true,onChange:next=>{current.injuries=next;mark();}});
           current.inventory??=window.PPKInventory.empty();
-          window.PPKInventory.mount(inventory,current.inventory,{editable:true,canMove:true,onChange:next=>{current.inventory=next;mark();}});
+          function instruments() {
+            healthEditor?.destroy?.(); loadEditor?.destroy?.();
+            body.replaceChildren(); inventory.replaceChildren();
+            const race=current.profile.race;
+            healthEditor=window.PPKBody.mount(body,current.injuries,{race,editable:true,onChange:next=>{current.injuries=next;mark();}});
+            loadEditor=window.PPKInventory.mount(inventory,current.inventory,{race,editable:true,canMove:true,onChange:next=>{current.inventory=next;mark();}});
+          }
+          instruments();
+          fields.querySelector('[name=race]').addEventListener('change',instruments);
           if (!current.active) content.prepend(el('p','ev-warning','Вход для этого аккаунта отключён в разделе «Игроки».'));
         }
         updateState();
@@ -409,7 +417,7 @@
       }
       const links=el('div','ev-links');
       const url=el('a','primary','Открыть EVO-5 ↗');
-      Object.assign(url,{href:'../evo-net/',target:'_blank',rel:'noopener noreferrer'});
+      Object.assign(url,{href:'../evo-net/?v=24',target:'_blank',rel:'noopener noreferrer'});
       url.addEventListener('click',hide);
       links.append(url);
       const demo=()=>s.data.characters.find(row=>row.accountId===account.accountId);
