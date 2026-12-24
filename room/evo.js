@@ -1,11 +1,11 @@
 // Both cameras use the same low-resolution blue phosphor display. Only a
-// section code and the 3 node positions can leave the personal terminal.
+// section code and the node positions can leave the personal terminal.
 window.PPKEvoDisplay=(()=>{
   const canvas=document.createElement('canvas');
   canvas.width=600;canvas.height=440;
   const c=canvas.getContext('2d');
   let revision=0;
-  const pages={home:'СЕТЬ',files:'АРХИВ',team:'РЕЕСТР',health:'СОСТОЯНИЕ',pack:'ИНВЕНТАРЬ',login:'АНКЕТА'};
+  const pages={home:'СЕТЬ',files:'АРХИВ',team:'РЕЕСТР',health:'СОСТОЯНИЕ',pack:'ИНВЕНТАРЬ',login:'АНКЕТА',trade:'ТОРГОВЛЯ',tasks:'ЗАДАНИЯ'};
   function show(page='home',points){
     if(!Object.hasOwn(pages,page))return;
     c.setTransform(2,0,0,2,0,0);
@@ -15,12 +15,14 @@ window.PPKEvoDisplay=(()=>{
     c.fillStyle='#367199';c.fillRect(16,43,266,2);
     c.strokeStyle='#5eafe4';c.lineWidth=2;
     if(page==='home'){
-      const nodes=Array.isArray(points)&&points.length===3&&points.every(a=>Array.isArray(a)&&a.length===2&&a.every(n=>Number.isFinite(n)&&n>=0&&n<=1))?
-          points:[[.435,.235],[.705,.58],[.28,.685]];
+      const nodes=Array.isArray(points)&&points.length===5&&points.every(a=>Array.isArray(a)&&a.length===2&&a.every(n=>Number.isFinite(n)&&n>=0&&n<=1))?
+          points:[[.32,.25],[.48,.61],[.16,.65],[.74,.29],[.82,.64]];
       const pos=nodes.map(([x,y])=>[16+x*268,58+y*145]);
-      c.beginPath();for(const [x,y] of pos)c.lineTo(x,y);c.closePath();c.stroke();
+      c.beginPath();for(const [x,y] of pos.slice(0,3))c.lineTo(x,y);c.closePath();c.stroke();
+      c.beginPath();c.moveTo(...pos[3]);c.lineTo(...pos[4]);c.strokeStyle='#e7ae65';c.stroke();c.strokeStyle='#5eafe4';
       c.fillStyle='#beefff';
-      for(const [x,y] of pos){
+      for(const [i,[x,y]] of pos.entries()){
+        if(i===3){c.fillStyle='#ffdc9b';c.strokeStyle='#e7ae65';}
         c.beginPath();c.arc(x,y,16,0,Math.PI*2);c.stroke();
         c.beginPath();c.arc(x,y,10,0,Math.PI*2);c.shadowColor='#63ccff';c.shadowBlur=22;c.fill();c.shadowBlur=0;
       }

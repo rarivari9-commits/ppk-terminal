@@ -228,10 +228,10 @@
       field('Описание',note,4));
     ui.content.append(grid);
     if (existing) {
-      const remove=button('Снять с поля',()=>{
+      const remove=button('Удалить лот',()=>{
         if (remove.dataset.confirm!=='yes') {
           remove.dataset.confirm='yes';
-          remove.textContent='Снять лот?';
+          remove.textContent='Удалить лот?';
           return;
         }
         commit(ui,{...inv,offers:inv.offers.filter(o=>o.id!==existing.id)},options);
@@ -351,7 +351,7 @@
     if (editable) balances.append(iconButton('edit','Изменить валюты и баланс',()=>editWallet(root,inv,options)));
     account.append(balances,list);
     const heading=el('div','mk-heading');
-    heading.append(glyph('board'),el('strong','','Поле мастера'),el('span','mk-count',numberOf(inv.offers.length)));
+    heading.append(glyph('board'),el('strong','',options.boardTitle||'Поле мастера'),el('span','mk-count',numberOf(inv.offers.length)));
     const offers=el('div','mk-offers');
     if (editable) {
       const add=button('Выложить предмет',()=>editOffer(root,inv,options),'mk-new');

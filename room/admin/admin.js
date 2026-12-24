@@ -24,9 +24,39 @@
     byId(id).hidden = !text;
   }
   const archiveEditor = window.PPKArchiveEditor(request);
-  const evoEditor = window.PPKEvoEditor(request);
+  const evoEditor = window.PPKEvoEditor(request,remove);
+  const modules=window.PPKAdminModules.mount({request,state,el,field,action,navigate,open,form,remove,
+    invalidate,success,close:()=>modal.close()});
+  const sections=['players','library','terminal','evo',...modules.keys()];
+  let flashTimer;
+  function success(text){
+    clearTimeout(flashTimer);message('flash',text);
+    flashTimer=setTimeout(()=>message('flash'),4500);
+  }
+  function invalidate(kind) {
+    if (kind==='archive') {
+      if (!archiveEditor.busy()) archiveEditor.reset();
+      try {const channel=new BroadcastChannel('ppk-archive');channel.postMessage('published');channel.close();}catch{}
+    }
+    if (['account','document','character'].includes(kind)) evoEditor.invalidate();
+  }
+  function remove(kind,row,label,impact) {
+    open('Удалить «'+label+'»?',impact+' Восстановить можно в разделе «Журнал» → «Корзина».');
+    form([],'Переместить в корзину',async()=>{
+      await request('/api/admin/remove',{kind,id:row.id,version:row.version});
+      invalidate(kind);modal.close();success('Запись перемещена в корзину.');
+    },true);
+  }
+  function navigate(section) {
+    history.replaceState(null,'',location.pathname+location.search+(section==='players'?'':'#'+section));
+    selectTab(section);
+    byId('open-'+section).scrollIntoView({block:'nearest',inline:'nearest'});
+  }
   function enterGate() {
     archiveEditor.reset(); evoEditor.reset();
+    for(const section of modules.values())section.reset();
+    for(const id of ['account-filter','item-type','item-search'])byId(id).value='';
+    message('flash');
     refreshVersion++;
     Object.assign(state, { user: null, csrf: '', users: [], items: [], selected: null, section: 'players' });
     if (modal.open) modal.close();
@@ -71,7 +101,7 @@
   }
   function session(data) {
     if (data.user?.role !== 'admin') { enterGate(); return false; }
-    if (!state.user && ['#terminal','#library','#evo'].includes(location.hash)) state.section = location.hash.slice(1);
+    if (!state.user && sections.includes(location.hash.slice(1))) state.section = location.hash.slice(1);
     state.user = data.user;
     state.csrf = data.csrf;
     byId('gate').hidden = true;
@@ -82,10 +112,11 @@
   }
   function selectTab(section) {
     state.section = section;
-    for (const name of ['players','library','terminal','evo']) {
+    for (const name of sections) {
       byId(name + '-tab').hidden = section !== name;
       byId('open-' + name).setAttribute('aria-pressed', String(section === name));
     }
+    modules.get(section)?.open();
     if (section === 'terminal') archiveEditor.open();
     if (section === 'evo') evoEditor.open();
     else evoEditor.conceal();
@@ -93,14 +124,17 @@
   function badge(active) { return el('span', active ? 'Активен' : 'Отключён', 'badge' + (active ? '' : ' off')); }
   function renderPlayers() {
     const needle = byId('search').value.trim().toLocaleLowerCase('ru');
-    const users = state.users.filter(u => [u.login,u.display_name].some(s=>s?.toLocaleLowerCase('ru').includes(needle)));
+    const active=byId('account-filter').value;
+    const users = state.users.filter(u => (!active||u.active===(active==='yes'))&&[u.login,u.display_name].some(s=>s?.toLocaleLowerCase('ru').includes(needle)));
     if (!users.some(u => u.id === state.selected)) state.selected = users[0]?.id ?? null;
     const list = byId('users');
     list.replaceChildren();
     for (const user of users) {
       const b = action('', () => { state.selected = user.id; renderPlayers(); byId('player').scrollIntoView({block:'nearest'}); });
       b.setAttribute('aria-current', String(user.id === state.selected));
-      b.append(el('span', user.login), badge(user.active));
+      const ident=el('span',user.login);
+      if(u.display_name&&u.display_name!==u.login)ident.append(el('small',u.display_name,'login-note'));
+      b.append(ident,badge(user.active));
       list.append(b);
     }
     if (!users.length) list.append(el('p', needle ? 'Совпадений нет.' : 'Аккаунтов пока нет.', 'empty'));
@@ -115,9 +149,13 @@
     head.append(el('h2', u.login), badge(u.active));
     const actions = el('div', undefined, 'actions');
     actions.append(action('Имя персонажа', () => editCharacter(u)), action('Заменить пароль', () => reset(u)), action(u.active ? 'Отключить вход' : 'Включить вход', () => changeStatus(u)));
+    actions.prepend(action('Лист EVO-5',()=>{if(evoEditor.target(u.id))navigate('evo');},'small sheet-link'));
+    actions.append(action('Удалить аккаунт',()=>remove('account',u,u.login,
+      'Игрок выйдет из системы. Его лист, задания и коды останутся привязаны к аккаунту.'),'small danger'));
     const heading = el('div', undefined, 'subhead');
     const addCode = action('Выдать код', () => issue(u), 'primary small');
-    addCode.disabled = !state.items.length || !u.active;
+    addCode.disabled = !availableItems(u).length || !u.active;
+    if(addCode.disabled)addCode.title=!u.active?'Сначала включите вход':'Нет новых находок для выдачи';
     heading.append(el('h3', 'Находки и коды'), addCode);
     player.append(head, el('p', 'Позывной терминала · ' + (u.display_name || u.login), 'muted'), actions, heading);
     if (!u.codes.length) player.append(el('p', 'Этому игроку ещё не выдавали кодов.', 'empty'));
@@ -129,6 +167,8 @@
       const buttons = el('div', undefined, 'row-actions');
       buttons.append(el('span', !code.active ? 'Отозван' : code.redeemed ? 'На полке' : 'Выдан', 'row-status'));
       if (code.active) buttons.append(action('Отозвать', () => revoke(u, code, item), 'small danger'));
+      buttons.append(action('Удалить код',()=>remove('code',code,'Код · '+code.hint,
+        'Доступ к этой находке у игрока «'+u.login+'» прекратится. Сама находка останется в каталоге.'),'small danger'));
       row.append(info, buttons);
       player.append(row);
     }
@@ -136,8 +176,12 @@
   function renderItems() {
     const root = byId('items');
     root.replaceChildren();
-    if (!state.items.length) root.append(el('p', 'В каталоге пока нет находок.', 'empty'));
-    for (const item of state.items) {
+    const q=byId('item-search').value.trim().toLocaleLowerCase('ru'),type=byId('item-type').value;
+    const visible=state.items.filter(it=>(!type||type===it.kind)&&[it.title,it.description].join(' ').toLocaleLowerCase('ru').includes(q));
+    if(!visible.length)root.append(el('p',state.items.length?'Ничего не найдено.':'В каталоге пока нет находок.', 'empty'));
+    const counts=new Map();
+    for (const u of state.users)for (const c of u.codes)if(c.active)counts.set(c.itemId,(counts.get(c.itemId)||0)+1);
+    for (const item of visible) {
       const card = el('article', undefined, 'tape-card');
       const cover = el('div', undefined, 'tape-art');
       cover.setAttribute('aria-hidden', 'true');
@@ -147,8 +191,24 @@
       const copy = el('div', undefined, 'copy');
       cover.dataset.kind = item.kind || 'cassette';
       copy.append(el('h3', item.title), el('p', formats[item.kind || 'cassette'].label, 'hint'), el('p', item.description, 'muted'));
-      card.append(cover, copy); root.append(card);
+      const count=counts.get(item.id)||0;
+      const controls=el('div',undefined,'item-actions');
+      controls.append(action('Изменить',()=>editItem(item),'small'),action('Удалить',()=>remove('item',item,item.title,
+        'Находка исчезнет из каталога и с полок игроков. Активных кодов — '+count+'. Файл и привязки сохранятся.'),'small danger'));
+      copy.append(el('small','Активных кодов · '+count,'muted'));
+      card.append(cover, copy,controls); root.append(card);
     }
+  }
+  function editItem(item) {
+    open('Изменить находку','Изменения появятся и на полках игроков.');
+    const title=el('input'),body=el('textarea'),color=el('input');
+    Object.assign(title,{value:item.title,required:true,maxLength:100});
+    Object.assign(body,{value:item.description||'',rows:5,maxLength:1500});
+    Object.assign(color,{type:'color',value:item.color});
+    form([field('Название',title),field('Описание',body),field('Цвет этикетки',color)],'Сохранить',async()=>{
+      await request('/api/admin/items',{id:item.id,version:item.version,title:title.value.trim(),description:body.value.trim(),color:color.value});
+      modal.close();success('Находка обновлена.');
+    });
   }
   async function refresh() {
     const version = ++refreshVersion;
@@ -219,7 +279,7 @@
     const login = el('input'); Object.assign(login,{name:'login', required:true, minLength:2, maxLength:64, autocomplete:'off', spellcheck:false});
     form([field('Логин игрока', login), characterField()], 'Создать аккаунт', async data => {
       const created = await request('/api/admin/users', {login:data.get('login').trim(),displayName:data.get('displayName').trim()});
-      byId('search').value = ''; state.selected = created.id;
+      byId('search').value = byId('account-filter').value = ''; state.selected = created.id;
       secret('Аккаунт выдан', 'Логин: ' + created.login + '\nПароль: ' + created.password);
     });
   }
@@ -237,10 +297,14 @@
       modal.close();
     }, u.active);
   }
+  function availableItems(u) {
+    const issued=new Set(u.codes.filter(c=>c.active).map(c=>c.itemId));
+    return state.items.filter(i=>!issued.has(i.id));
+  }
   function issue(u) {
     open('Выдать находку', 'Код сработает только в аккаунте «' + u.login + '».');
     const select = el('select'); select.name = 'id'; select.required = true;
-    for (const item of state.items) { const option = el('option', item.title); option.value = item.id; select.append(option); }
+    for (const item of availableItems(u)) { const option = el('option', item.title); option.value = item.id; select.append(option); }
     form([field('Находка из каталога', select)], 'Выпустить код', async data => {
       const id = data.get('id');
       const item = state.items.find(i => String(i.id) === id);
@@ -283,12 +347,25 @@
   }
   byId('create-user').addEventListener('click', createUser);
   byId('import-tape').addEventListener('click', importTape);
-  for (const section of ['players','library','terminal','evo']) {
-    byId('open-' + section).addEventListener('click', () => {
-      history.replaceState(null,'',location.pathname + location.search + (section === 'players' ? '' : '#' + section));
-      selectTab(section);
-    });
-  }
+  for(const section of sections)if(!modules.has(section))byId('open-'+section).onclick=()=>navigate(section);
+  for(const [key,f] of Object.entries(formats))byId('item-type').add(new Option(f.label,key));
+  byId('item-type').onchange=byId('item-search').oninput=renderItems;
+  byId('account-filter').onchange=renderPlayers;
+  byId('trash').onclick=()=>{modules.get('history').mode(true,false);navigate('history');};
+  byId('refresh-all').onclick=async e=>{
+    const button=e.currentTarget;button.disabled=true;message('status');
+    try {
+      if(state.section==='terminal'&&!archiveEditor.busy())archiveEditor.reset();
+      await refresh();
+    } catch(err){message('status',err.message);}
+    finally{button.disabled=false;}
+  };
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='/'||e.altKey||e.ctrlKey||e.metaKey||modal.open||!state.user||
+      e.target.closest('input,textarea,select,[contenteditable=true]'))return;
+    const search=byId(state.section+'-tab').querySelector('input[type=search]');
+    if(search){e.preventDefault();search.focus();search.select();}
+  });
   byId('search').addEventListener('input', renderPlayers);
   byId('close-dialog').addEventListener('click', () => modal.close());
   modal.addEventListener('cancel', e => { if (submitting) e.preventDefault(); });

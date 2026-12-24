@@ -48,15 +48,15 @@
   const base='/api/admin/evo';
   const displayName=row=>row.profile.name || row.profile.callSign || row.login;
   const draftWarning='Несохранённые изменения будут потеряны. Продолжить?';
-  window.PPKEvoEditor=function(request) {
+  window.PPKEvoEditor=function(request,remove) {
     const root=document.getElementById('evo-tab');
-    let session=null,revision=0,loading=false;
+    let session=null,revision=0,loading=false,wanted=null;
     const dirty=()=>!!session && (session.characters.dirty() || session.documents.dirty());
     function conceal() { session?.access.hide(); }
     function reset() {
       revision++;
       conceal();
-      session=null;
+      session?.characters.dispose();session=null;wanted=null;
       loading=false;
       root.replaceChildren();
       root.inert=false;
@@ -89,8 +89,10 @@
       try {
         const data=await request(base);
         if (seq!==revision) return;
-        const s={data,notice:status(),section:previous?.section || 'characters',saving:false};
-        s.characters=editor(s,false,previous?.characters.selection());
+        previous?.characters.dispose();
+        const s={data,notice:status(),section:wanted?'characters':previous?.section || 'characters',saving:false};
+        s.characters=editor(s,false,wanted||previous?.characters.selection());
+        wanted=null;
         s.documents=editor(s,true,previous?.documents.selection());
         s.access=access(s);
         const groups=['characters','documents','access'];
@@ -203,12 +205,23 @@
         const saveButton=button('',save,'primary');
         const info=el('span','ev-state');
         const footer=el('div','ev-footer');
-        footer.append(info,saveButton);
+        const erase=button(docs?'Удалить документ':'Удалить лист',()=>{
+          if(s.saving||!current.version)return;
+          if((docs?s.characters:s.documents).dirty()){
+            return notice.set('Сохраните изменения в соседнем разделе EVO-5 перед удалением.',true);
+          }
+          if(dirty()&&!confirm(draftWarning))return;
+          remove(docs?'document':'character',{id:current[key],version:current.version},
+            docs?current.title:displayName(current),docs?'Документ исчезнет из архива сезонов.':
+              'Анкета, состояние и инвентарь исчезнут из EVO-5. Аккаунт и находки сохранятся.');
+        },'small danger ev-delete');
+        footer.append(info,erase,saveButton);
         const saveBar=el('div','ev-save');
         saveBar.append(notice.line,reload,footer);
         card.append(header,content,saveBar);
         if (message) notice.set(message,false,4000);
         function updateState() {
+          erase.hidden=!current.version;
           info.textContent=changed?'Есть изменения':current.version?'Версия '+current.version:'Черновик';
           info.classList.toggle('ev-modified',changed);
           saveButton.textContent=docs?(visible.checked?'Опубликовать':'Сохранить скрытым'):'Сохранить лист';
@@ -223,6 +236,7 @@
           else current.accepted=visible.checked;
           mark();
         });
+        if(current.removedVersion)content.append(el('p','ev-warning','Предыдущий лист в корзине. Восстановите его через журнал или заполните новый лист.'));
         const inputFields=[];
         let choosePane;
         function bind(key,title,max,mode='text',rows=0) {
@@ -277,6 +291,11 @@
           });
           choosePane=menu.activate;
           content.append(menu.nav,data,body,inventory);
+          window.PPKSwipe.bind(content,{
+            enabled:()=>data.hidden&&!s.saving,
+            read:()=>body.hidden?1:0,
+            select:index=>menu.activate(index?'inventory':'body')
+          });
           current.inventory??=window.PPKInventory.empty();
           function instruments() {
             healthEditor?.destroy?.(); loadEditor?.destroy?.();
@@ -346,7 +365,7 @@
             if (error) {choosePane('inventory');return notice.set(error,true);}
           }
           const {accountId,version,accepted,profile,injuries,inventory:gear}=current;
-          const payload=docs?{...current}:{accountId,version,accepted,profile,injuries,inventory:gear};
+          const payload=docs?{...current}:{accountId,version,accepted,profile,injuries,inventory:gear,removedVersion:current.removedVersion};
           run(async()=>{
             notice.set('Сохранение…');
             const result=await request(base+(docs?'/document':'/character'),payload);
@@ -354,6 +373,7 @@
             const saved=docs?result.document:result.character;
             replaceRow(saved);
             current.version=saved.version;
+            if(current.removedVersion){delete current.removedVersion;content.querySelector('.ev-warning')?.remove();}
             if (docs) current.id=saved.id;
             changed=false;
             caption.textContent=docs?saved.title:displayName(saved);
@@ -368,7 +388,9 @@
       filter.addEventListener('change',directory);
       updateSeasons();
       draw(records.find(row=>row[key]===initial) || records.find(row=>!docs && row.accountId===s.data.demo?.accountId) || records[0]);
-      return {node,dirty,choose,selection:()=>current?.[key]};
+      return {node,dirty,choose,selection:()=>current?.[key],
+        dispose(){loadEditor?.destroy?.();healthEditor?.destroy?.();},
+        discard(){changed=false;inventory=null;}};
     }
     function access(s) {
       const node=el('article','card ev-access');
@@ -417,7 +439,7 @@
       }
       const links=el('div','ev-links');
       const url=el('a','primary','Открыть EVO-5 ↗');
-      Object.assign(url,{href:'../evo-net/?v=24',target:'_blank',rel:'noopener noreferrer'});
+      Object.assign(url,{href:'../evo-net/?v=26',target:'_blank',rel:'noopener noreferrer'});
       url.addEventListener('click',hide);
       links.append(url);
       const demo=()=>s.data.characters.find(row=>row.accountId===account.accountId);
@@ -427,6 +449,20 @@
       node.append(notice.line,links);
       return {node,hide};
     }
-    return {open,reset,conceal};
+    return {open,reset,conceal,
+      target(id){
+        if(loading||session?.saving)return false;
+        if(dirty()){if(!confirm(draftWarning))return false;reset();}
+        wanted=id;return true;
+      },
+      invalidate(){
+        if(!dirty()&&!session?.saving)return;
+        // Never replace another unsaved editor in the background.
+        if(!root.hidden&&session&&!session.saving){
+          const current=session[session.section];
+          if(current?.discard)current.discard();
+        }
+      }
+    };
   };
 })();

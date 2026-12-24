@@ -4,7 +4,7 @@
   const api=window.PPKPrivateAPI?.forRole('player');
   const session=window.PPKTerminalSession;
   const page=$('page');
-  const titles={home:'Сеть конвоиров',self:'Личное дело',team:'Действующий состав',files:'Прошлые сезоны'};
+  const titles={home:'Сеть конвоиров',self:'Личное дело',team:'Действующий состав',files:'Прошлые сезоны',trade:'Торговля',tasks:'Задания'};
   let room=null, audio=null, paused=false, training=false, reduced=false;
   try {
     if (parent!==window && parent.PPKCollection?.evo) {
@@ -15,7 +15,9 @@
   const offline=room?!room.canUseSession:!api;
   let section='home', previous='home', data={roster:[],documents:[],character:null};
   let operator='', connected=null, dirty=false, saving=false, inv=null, rev=0, controller, alertTimer, activePanel=0,flip=null;
-  let query='', season='', formPending=false, sample=false;
+  let query='', season='', formPending=false, sample=false, bioScreen=null;
+  const selfLabel=document.querySelector('[data-go=self] strong');
+  const stages={new:'Новое',active:'В работе',done:'Завершено'};
   // A standalone sheet may be opened from the admin panel in its own tab.
   const logout=button('Сменить аккаунт',async()=>{
     if(!discard())return;
@@ -24,7 +26,7 @@
       await api.request('logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     } catch { api.forget(); inform('Вход сброшен на этом устройстве. Сервер не подтвердил выход.'); }
     finally {
-      logout.disabled=false;data.character=null;operator='';
+      logout.disabled=false;data.character=null;data.tasks=[];data.operator=null;data.operatorId=null;operator='';
       go('home');setStatus();refresh(true);
     }
   });
@@ -58,8 +60,14 @@
     if(text)alertTimer=setTimeout(()=>box.hidden=true, retry?14000:4200);
   }
   function setStatus() {
+    const title=data.character&&!sample?'Конвоир':'Зарегистрировать конвоира';
+    if(selfLabel.textContent!==title){
+      selfLabel.textContent=title;
+      window.PPKGraph.resize();
+      if(section==='home')updateDisplay();
+    }
     $('operator').textContent=sample?'Образец':(data.character?.profile.callSign || data.character?.profile.name || operator || 'Гость');
-    logout.hidden=!!room||offline||(!operator&&!data.character);
+    logout.hidden=sample||!!room||offline||(!operator&&!data.character);
     $('status').textContent=offline?'Автономно':connected?'В сети':connected===null?'Приём…':'Нет связи';
     $('status').classList.toggle('online',connected);
   }
@@ -74,8 +82,8 @@
     });
   }
   async function refresh(force=false) {
-    if(offline){setStatus();return;}
-    if(paused||saving||formPending||(!force && (controller||dirty||document.hidden)))return;
+    if(offline||sample){setStatus();return;}
+    if(paused||saving||formPending||document.querySelector('dialog[open]')||(!force && (controller||dirty||document.hidden)))return;
     controller?.abort();
     const req=controller=new AbortController();
     if(connected===false){connected=null;setStatus();}
@@ -83,14 +91,20 @@
     const timeout=setTimeout(()=>req.abort(),18000);
     try {
       const next=await send(undefined,req.signal);
-      if(seq!==rev||saving||dirty)return;
+      if(seq!==rev||saving||dirty||document.querySelector('dialog[open]'))return;
       if(!Array.isArray(next.roster)||!Array.isArray(next.documents))throw new Error('Неверный ответ станции.');
-      const changed=(!connected && (section==='team'||section==='files'||(section==='self'&&page.querySelector('.pending-link')))) ? true : section==='self'?
-        (next.character?.version!==data.character?.version||next.character?.accountId!==data.character?.accountId):
-        section==='team'?JSON.stringify(next.roster)!==JSON.stringify(data.roster):
-        section==='files'&&JSON.stringify(next.documents)!==JSON.stringify(data.documents);
+      const personal=['self','tasks','trade'].includes(section);
+      const changed=personal?
+        (page.querySelector('.pending-link')||next.operator!==data.operator||
+         next.character?.version!==data.character?.version||next.character?.accountId!==data.character?.accountId||
+         (section==='tasks'&&JSON.stringify(next.tasks)!==JSON.stringify(data.tasks))):
+        section==='team'?(!connected||JSON.stringify(next.roster)!==JSON.stringify(data.roster)):
+        section==='files'&&(!connected||JSON.stringify(next.documents)!==JSON.stringify(data.documents));
       const lost=!!data.character&&!next.character;
-      data=next; connected=true; setStatus();
+      if(lost||next.character?.accountId!==data.character?.accountId)activePanel=0;
+      data=next; connected=true;
+      if(Object.hasOwn(data,'operator'))operator=data.operator||'';
+      setStatus();
       if($('alert').dataset.network){delete $('alert').dataset.network;inform('');}
       if(changed){
         // Keep the search caret and expanded dossiers through a roster refresh.
@@ -106,7 +120,7 @@
     } catch(e) {
       if(seq!==rev)return;
       connected=false;
-      if(e.status===401){data.character=null;operator='';if(section==='self')draw();}
+      if(e.status===401){data.character=null;data.tasks=[];data.operator=null;data.operatorId=null;operator='';if(['self','trade','tasks'].includes(section))draw();}
       setStatus();
       if(page.querySelector('.pending-link')||section==='team'||section==='files')draw();
       if(force){
@@ -124,9 +138,12 @@
     dirty=false;
     return true;
   }
-  function go(where) {
+  function go(where,panel=0) {
     if(!discard())return;
-    query='';activePanel=0;
+    if(sample){
+      sample=false;data.character=null;setStatus();
+    }
+    query='';activePanel=panel;
     previous=where==='files'&&section==='team'?'team':'home';
     section=where;
     inform('');
@@ -144,10 +161,10 @@
   }
   window.addEventListener('evo:layout',updateDisplay);
   function draw() {
-    inv?.destroy(); inv=null; flip=null;
+    inv?.destroy(); inv=null; bioScreen?.destroy?.();bioScreen=null;flip=null;
     const home=section==='home';
     $('nodes').hidden=!home;page.hidden=home;
-    $('route').textContent=titles[section];
+    $('route').textContent=sample?'Образец листа':section==='self'&&!data.character?'Регистрация':titles[section];
     $('hub').hidden=home;
     window.PPKGraph.play(home&&!paused,reduced);
     document.body.classList.toggle('inside',!home);
@@ -156,27 +173,56 @@
     if(section==='self'&&data.character)sheet(data.character);
     else if(section==='self'&&!offline&&connected===null)page.append(el('div','paper pending-link','Запрос личного дела…'));
     else if(section==='self')application();
-    else directory(section==='files');
+    else if(section==='tasks'||section==='trade'){
+      if(!data.character)locked();
+      else if(section==='trade')trading(data.character);
+      else tasks();
+    } else directory(section==='files');
   }
   function application() {
     const paper=el('section','plate paper');
     page.append(paper);
-    paper.append(el('p','folio','Программа «Объединение»'),title('Анкета конвоира','','h1'),
-      el('p','field-note','Назовите имя и позывной. Укажите, откуда вы родом, чем занимались до первого рейса и что берёте с собой в дорогу.'),
-      el('p','muted-text','Образец анкеты. Приём заявок на станции ещё не открыт. После утверждения здесь появится ваше личное дело.'));
-    if(offline) {
-      paper.append(el('p','field-note','Для входа в аккаунт нужна сетевая версия комнаты. Здесь можно изучить образец листа. Раскладка сохранится до выхода из EVO-5.'),
-        button('Открыть образец листа',()=>{
+    paper.append(el('p','folio','Программа «Объединение»'),title('Зарегистрировать конвоира','','h1'),
+      el('p','field-note','Здесь появится анкета конвоира. После одобрения мастером откроются состояние и инвентарь.'));
+    const draft=el('details','application-draft'),summary=el('summary','','Черновик анкеты');
+    const key='ppk.evo.draft.1.'+(data.operatorId||'guest');
+    let copy={};
+    try{copy=JSON.parse(sessionStorage.getItem(key))||{};}catch{}
+    draft.append(summary,el('p','muted-text','Черновик хранится только в этой вкладке. Отправка мастеру пока недоступна.'));
+    const inputs={};
+    for(const [id,text,max] of [['name','Имя',128],['callSign','Позывной',96],['bio','Откуда вы и чем занимались до первого рейса',6000]]){
+      const label=el('label','',text),input=el(id==='bio'?'textarea':'input');
+      input.value=typeof copy[id]==='string'?copy[id]:'';
+      input.maxLength=max;input.autocomplete='off';
+      if(id==='bio')input.rows=4;
+      label.append(input);inputs[id]=input;draft.append(label);
+    }
+    const saveDraft=()=>{try{
+        sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]))));
+        inform('Черновик сохранён в этой вкладке.');
+      }catch{inform('В браузере недоступно сохранение черновика.');}};
+    draft.append(button('Сохранить черновик',saveDraft,'control accent'),button('Очистить',()=>{
+      if(!confirm('Очистить черновик в этой вкладке?'))return;
+      try{sessionStorage.removeItem(key);}catch{}
+      Object.values(inputs).forEach(n=>n.value='');
+    }));
+    paper.append(draft);
+    const preview=button('Открыть образец листа',()=>{
+          ++rev;controller?.abort();controller=null;
           sample=true;
           data.character={version:1,profile:{name:'Ника Ветрова',callSign:'Иней',role:'Конвоир',race:'Человек',age:27,weight:63,height:171,
             bio:'Ведёт колонны из Чайнотауна. В полевом журнале отмечает занесённые снегом участки дороги.'},
             injuries:[{part:'leftForearm',kind:'cut',severity:2,note:'Старая повязка'},{part:'rightKnee',kind:'bruise',severity:1,note:''},
               {part:'leftEar',kind:'hearing',severity:1,note:'Звон в ухе'}],inventory:window.PPKInventoryModel.demo()};
           setStatus();draw();
-        },'control accent'));
+        });
+    if(offline) {
+      paper.append(el('p','field-note','Для входа нужна сетевая версия комнаты.'),preview);
       return;
     }
-    if(operator)paper.append(el('p','folio','Учётная запись · '+operator));
+    if(operator)paper.append(el('p','folio','Учётная запись · '+operator),
+      el('p','muted-text','Принятого листа пока нет.'));
+    else paper.append(el('p','folio','Уже есть аккаунт?'));
     const form=el('form'); form.id='identity-form';
     const name=el('input'),pass=el('input'),userLabel=el('label','','Логин конвоира'),passLabel=el('label','','Пароль');
     Object.assign(name,{required:true,autocomplete:'username',maxLength:64,name:'login',spellcheck:false});
@@ -188,7 +234,7 @@
       const other=button('Войти под другим логином',()=>{other.remove();form.hidden=false;name.focus();});
       form.hidden=true; paper.append(other);
     }
-    paper.append(form);
+    paper.append(form,preview);
     form.addEventListener('submit',async e=>{
       e.preventDefault();
       if(formPending)return;
@@ -257,31 +303,93 @@
     if(connected===false&&!offline)paper.append(button('Обновить',()=>refresh(true)));
   }
 
+  function locked(){
+    const paper=el('section','paper');
+    paper.append(title(titles[section],'','h1'));
+    if(!offline&&connected===null)paper.append(el('p','pending-link','Проверка допуска…'));
+    else paper.append(el('p','field-note','Доступ откроется после принятия анкеты конвоира.'),
+      button('Регистрация и вход',()=>go('self'),'control accent'));
+    page.append(paper);
+  }
+  function tasks(){
+    const paper=el('section','paper orders'),list=data.tasks||[];
+    paper.append(title('Задания','Открыто · '+list.filter(x=>x.stage!=='done').length,'h1'));
+    if(!list.length)paper.append(el('p','field-note','У вас пока нет заданий. Новые поручения мастера появятся здесь.'));
+    for(const state of ['active','new','done']){
+      for(const row of list.filter(x=>x.stage===state)){
+        const block=el('details','order'),heading=el('summary');
+        heading.append(el('span','',stages[state]),row.title);
+        block.append(heading,el('div','field-note',row.body));paper.append(block);
+      }
+    }
+    page.append(paper);
+  }
+  async function takeOffer(character,offerId,signal){
+    const payload={version:character.version,offerId};
+    if(sample){
+      const result=window.PPKMarketModel.take(character.inventory,offerId,crypto.randomUUID());
+      if(result.error)throw new Error(result.error);
+      return {character:{...character,inventory:result.inventory,version:character.version+1}};
+    }
+    return room?room.evoTake(payload,signal):api.request('evo/take',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
+  }
+  function trading(character) {
+    const paper=el('section','paper trading'),head=title('Торговля','','h1'),market=el('div','exchange');
+    head.append(button('Инвентарь →',()=>go('self',1)));
+    paper.append(head,market);page.append(paper);
+    const inventory=window.PPKInventoryModel.upgrade(structuredClone(character.inventory));
+    const problem=window.PPKInventoryModel.validate(inventory);
+    if(problem){market.textContent=problem;return;}
+    inv=window.PPKMarket.mount(market,inventory,{pictogram:window.PPKInventory.pictogram,boardTitle:'Предложения',
+      onTake:async id=>{
+        if(saving)throw new Error('Дождитесь подтверждения операции.');
+        saving=true;controller?.abort();++rev;
+        const req=new AbortController(),timer=setTimeout(()=>req.abort(),14000);
+        const item=inventory.offers.find(x=>x.id===id);
+        try{
+          const reply=await takeOffer(character,id,req.signal);
+          data.character=reply.character;
+          draw();inform((item?.price?'Куплено · ':'Получено · ')+(item?.name||'Предмет'));
+        }catch(e){
+          if(e.status===409||e.name==='AbortError')inform('Закройте окно и обновите список предложений.',()=>refresh(true));
+          throw e;
+        }finally{clearTimeout(timer);saving=false;}
+      }});
+  }
+
   function sheet(character) {
     const p=character.profile;
     const spread=el('section','sheet');
     const bar=el('div','leaf');
-    const caption=el('strong'),other=button('',()=>flip(1-activePanel),'switch-leaf');
     const medical=el('div','medical'),monitor=el('div','monitor'),info=el('div','person');
     const pack=el('div','cargo'),holder=el('div');
-    bar.append(caption,other);
+    const clip=el('div','leaf-window'),track=el('div','leaf-track'),tabs=el('div','leaf-tabs');
+    const left=button('Состояние',()=>flip(0),'switch-leaf'),right=button('Инвентарь',()=>flip(1),'switch-leaf');
+    left.setAttribute('aria-controls','medical');right.setAttribute('aria-controls','cargo');
+    medical.id='medical';pack.id='cargo';
+    tabs.append(left,right);
+    bar.append(tabs,el('span','slide-hint','←  Потяните в сторону  →'));
     medical.append(monitor,info);pack.append(holder);
-    spread.append(bar,medical,pack);page.append(spread);
+    track.append(medical,pack);clip.append(track);
+    spread.append(bar,clip);page.append(spread);
+    function position(fraction){
+      spread.style.setProperty('--shift',-fraction*100+'%');
+      tabs.style.setProperty('--cursor',fraction*100+'%');
+    }
     flip=index=>{
+      if(!spread.isConnected)return;
       activePanel=index;updateDisplay();
       const back=index===1;
-      medical.hidden=back;pack.hidden=!back;
-      caption.textContent=back?'Инвентарь':'Состояние';
-      other.textContent=back?'Состояние':'Инвентарь';
-      const arrow=document.createElementNS('http://www.w3.org/2000/svg','svg');
-      arrow.setAttribute('viewBox','0 0 42 20');arrow.setAttribute('aria-hidden','true');
-      arrow.innerHTML='<path d="M1 10H40 M30 1L40 10L30 19"/>';
-      if(back){arrow.style.transform='rotate(180deg)';other.prepend(arrow);}
-      else other.append(arrow);
-      if(back)bar.prepend(other);else bar.append(other);
+      if((back?medical:pack).contains(document.activeElement))(back?right:left).focus({preventScroll:true});
+      medical.inert=back;pack.inert=!back;
+      left.setAttribute('aria-pressed',String(!back));right.setAttribute('aria-pressed',String(back));
+      position(index);
       if(back&&!inv)mountInventory();
     };
-    window.PPKBody.mount(monitor,character.injuries,{race:p.race,editable:false});
+    window.PPKSwipe.bind(spread,{read:()=>activePanel,select:flip,enabled:()=>!saving,
+      preview:fraction=>{if(!inv)mountInventory();position(fraction);}});
+    bioScreen=window.PPKBody.mount(monitor,character.injuries,{race:p.race,editable:false});
     info.append(el('div','folio','Личное дело'+(character.accountId?' / '+String(character.accountId).padStart(4,'0'):'')),
       el('h1','',p.callSign||p.name));
     const details=el('dl','dossier');
@@ -293,7 +401,7 @@
     }
     info.append(details);
     if(p.bio)info.append(el('p','field-note bio',p.bio));
-    if(sample) info.append(el('p','muted-text','Автономный образец.'));
+    if(sample) info.append(el('p','muted-text','Пример для знакомства с EVO-5. Вещи и баланс сбросятся при выходе к узлам.'));
     const savebar=el('div','saveline');
     const revert=button('Отменить',()=>{if(discard()){draw();refresh(true);}});
     const submit=button('Сохранить',()=>save().catch(report),'control accent');
@@ -313,16 +421,7 @@
           if(dirty)await save().catch(err=>{report(err);throw err;});
           try {
             const item=character.inventory.offers.find(o=>o.id===offerId);
-            const payload={version:character.version,offerId};
-            await commit(async signal=>{
-              if(sample){
-                const result=window.PPKMarketModel.take(character.inventory,offerId,crypto.randomUUID());
-                if(result.error)throw new Error(result.error);
-                return {character:{...character,inventory:result.inventory,version:character.version+1}};
-              }
-              return room?room.evoTake(payload,signal):api.request('evo/take',{
-                method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
-            });
+            await commit(signal=>takeOffer(character,offerId,signal));
             mountInventory();
             inform((item?.price?'Куплено · ':'Получено · ')+(item?.name||'Предмет'));
           } catch(err) {
@@ -388,7 +487,7 @@
   lip.addEventListener('pointercancel',()=>touch=null);
   window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
   function profile(p) {
-    if(room)operator=p.guest?'':p.name;
+    if(room&&!connected)operator=p.guest?'':p.name;
     reduced=!p.effects;
     training=!!(p.training&&room);
     $('training').hidden=!training;
@@ -411,6 +510,6 @@
   window.addEventListener('online',()=>refresh(true));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
   window.addEventListener('pageshow',event=>{if(event.persisted)refresh(true);});
-  setInterval(()=>{if(section!=='home'||!connected)refresh();},20000);
+  setInterval(()=>refresh(),20000);
   draw();refresh(true);
 })();

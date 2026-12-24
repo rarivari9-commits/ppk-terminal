@@ -350,6 +350,6 @@
     window.addEventListener('beforeunload',event => {
       if (dirty) { event.preventDefault(); event.returnValue = ''; }
     });
-    return {open() { if (!active && !loading) load(); }, reset};
+    return {open() { if (!active && !loading) load(); }, reset,busy:()=>dirty||saving||loading};
   };
 })();

@@ -3,7 +3,7 @@
   'use strict';
   const field=document.querySelector('#nodes'), bg=document.querySelector('#terrain'), lines=document.querySelector('#threads');
   const points=[...field.querySelectorAll('.node')].map((node,i)=>({node,i,x:0,y:0,vx:0,vy:0}));
-  const pairs=[[0,1],[1,2],[2,0]];
+  const pairs=[[0,1],[1,2],[2,0],[3,4]];
   let w=0,h=0,grab=null,dragged=null,running=false,raf=0,prev=0,ctx,quiet=false,energy=0;
   const clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
   function fit(canvas,width,height){
@@ -49,17 +49,18 @@
     const xpad=p.xpad;
     p.x=clamp(p.x,xpad,w-xpad);p.y=clamp(p.y,p.yMin,h-p.yPad);
   }
-  function resize(){
+  function resize(reset=false){
     if(!field.clientWidth||!field.clientHeight)return;
     const nextW=field.clientWidth,nextH=field.clientHeight;
-    const mobile=nextW/nextH<.96;
-    const turn=(w/h<.96)!==mobile;
-    const targets=mobile?[[.34,.23],[.68,.49],[.25,.78]]:[[.435,.235],[.705,.58],[.28,.685]];
+    const mobile=nextW/nextH<1.06;
+    const turn=reset===true||(w/h<1.06)!==mobile;
+    const targets=mobile?[[.5,.20],[.71,.42],[.22,.42],[.25,.73],[.74,.73]]:[[.303,.29],[.48,.63],[.142,.63],[.747,.29],[.82,.63]];
     for(const p of points){
       p.x=w&&!turn?p.x*nextW/w:nextW*targets[p.i][0];
       p.y=h&&!turn?p.y*nextH/h:nextH*targets[p.i][1];
       p.homeX=w&&!turn?p.homeX*nextW/w:nextW*targets[p.i][0];
       p.homeY=h&&!turn?p.homeY*nextH/h:nextH*targets[p.i][1];
+      if(turn){p.vx=p.vy=0;}
       p.label=p.node.querySelector('strong');
       p.xpad=Math.min(nextW*.47,p.label.offsetWidth*.5+6);
       p.radius=p.node.offsetHeight*.51;
@@ -72,7 +73,7 @@
     draw(performance.now());
   }
   function step(dt){
-    const dx=new Float32Array(3),dy=new Float32Array(3);
+    const dx=new Float32Array(points.length),dy=new Float32Array(points.length);
     for(const [i,j] of pairs){
       const p=points[i],q=points[j];
       const x=q.x-p.x,y=q.y-p.y,d=Math.max(.001,Math.hypot(x,y));
@@ -98,14 +99,15 @@
       const p=points[i],q=points[j],x=q.x-p.x,y=q.y-p.y;
       const active=grab&&(grab.p===p||grab.p===q);
       ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);
-      ctx.lineWidth=active?1.8:1;ctx.strokeStyle=active?'#a1edff':'#6dcaffaa';ctx.stroke();
+      const warm=i>=3;
+      ctx.lineWidth=active?1.8:1;ctx.strokeStyle=warm?(active?'#ffe5bc':'#f9be70bc'):(active?'#a1edff':'#6dcaffaa');ctx.stroke();
       if(quiet)continue;
       const u=(t/4100+i*.26)%1;
       const length=Math.min(u,.14),a=p.x+x*u,b=p.y+y*u;
       const g=ctx.createLinearGradient(a-x*length,b-y*length,a,b);
-      g.addColorStop(0,'#63dcff00');g.addColorStop(1,'#b1ebff');
+      g.addColorStop(0,warm?'#ffcd7200':'#63dcff00');g.addColorStop(1,warm?'#ffebc4':'#b1ebff');
       ctx.beginPath();ctx.moveTo(a-x*length,b-y*length);ctx.lineTo(a,b);ctx.strokeStyle=g;ctx.lineWidth=2;ctx.stroke();
-      ctx.fillStyle='#c2fbff';ctx.fillRect(a-1.6,b-1.6,3.2,3.2);
+      ctx.fillStyle=warm?'#ffebc4':'#c2fbff';ctx.fillRect(a-1.6,b-1.6,3.2,3.2);
     }
     // Leave a clear band where a moving link passes behind a label.
     for(const p of points)ctx.clearRect(p.x-p.xpad,p.y+(p.i?p.radius:-p.radius-p.nameH),p.xpad*2,p.nameH);
@@ -138,7 +140,7 @@
       if(grab?.id!==e.pointerId)return;
       if(dragged){
         // Keep a relocated constellation, with a little rebound and safe label spacing.
-        if(points.every((n,i)=>points.slice(i+1).every(q=>Math.abs(n.y-q.y)>90||Math.abs(n.x-q.x)>Math.min(w*.52,210)))){
+        if(points.every((n,i)=>points.slice(i+1).every(q=>Math.abs(n.y-q.y)>n.radius+q.radius+Math.max(n.nameH,q.nameH)||Math.abs(n.x-q.x)>n.xpad+q.xpad))){
           for(const n of points){
             n.homeX=n.x*.83+n.homeX*.17;n.homeY=n.y*.83+n.homeY*.17;
           }
@@ -154,11 +156,14 @@
       dragged=null;
     },true);
   }
+  document.getElementById('realign').onclick=()=>{
+    resize(true);wake();window.dispatchEvent(new Event('evo:layout'));
+  };
   new ResizeObserver(resize).observe(field);
   new ResizeObserver(map).observe(bg);
   document.fonts.ready.then(resize);
   document.addEventListener('visibilitychange',wake);
-  window.PPKGraph={positions:()=>points.map(p=>[p.x/w,p.y/h]),play(on,reduced){
+  window.PPKGraph={resize,positions:()=>points.map(p=>[p.x/w,p.y/h]),play(on,reduced){
     running=on;quiet=reduced;
     if(on){resize();wake();}
     else{cancelAnimationFrame(raf);raf=0;grab=null;points.forEach(p=>p.node.classList.remove('pulled'));}

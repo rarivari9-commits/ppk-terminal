@@ -5,22 +5,24 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Архив конвоя · Путь после конца</title>
-  <link rel="stylesheet" href="admin.css?v=22">
+  <link rel="stylesheet" href="admin.css?v=26">
   <script src="../public-room.js?v=25"></script>
   <script src="../private-api.js"></script>
   <script src="../archive-caption.js?v=22" defer></script>
-  <script src="archive-editor.js?v=23" defer></script>
+  <script src="archive-editor.js?v=26" defer></script>
   <link rel="stylesheet" href="../evo/body.css?v=24">
-  <link rel="stylesheet" href="../evo/inventory.css?v=24">
-  <link rel="stylesheet" href="../evo/market.css?v=24">
-  <link rel="stylesheet" href="evo-admin.css?v=24">
+  <link rel="stylesheet" href="../evo/inventory.css?v=26">
+  <link rel="stylesheet" href="../evo/market.css?v=26">
+  <link rel="stylesheet" href="evo-admin.css?v=26">
   <script src="../evo/body.js?v=24" defer></script>
   <script src="../evo/market-model.js?v=24" defer></script>
   <script src="../evo/inventory-model.js?v=24" defer></script>
-  <script src="../evo/market.js?v=24" defer></script>
-  <script src="../evo/inventory.js?v=24" defer></script>
-  <script src="evo-admin.js?v=24" defer></script>
-  <script src="admin.js?v=23" defer></script>
+  <script src="../evo/market.js?v=26" defer></script>
+  <script src="../evo/inventory.js?v=26" defer></script>
+  <script src="../evo/swipe.js?v=26" defer></script>
+  <script src="evo-admin.js?v=26" defer></script>
+  <script src="modules.js?v=26" defer></script>
+  <script src="admin.js?v=26" defer></script>
 </head>
 <body>
   <header class="bar">
@@ -46,7 +48,7 @@
     <section id="workspace" hidden>
       <div class="mast">
         <div><div class="kicker">Управление архивом</div><h1>Архив конвоя</h1></div>
-        <div class="operator"><i aria-hidden="true"></i><span id="operator"></span></div>
+        <div class="work-actions"><button type="button" class="small" id="trash">Корзина</button><button type="button" class="small" id="refresh-all">Обновить</button><div class="operator"><i aria-hidden="true"></i><span id="operator"></span></div></div>
       </div>
       <nav class="switcher" aria-label="Разделы архива">
         <button id="open-players" aria-pressed="true">Игроки <span id="user-count"></span></button>
@@ -59,6 +61,7 @@
         <div class="split">
           <aside class="directory card">
             <div class="pad"><h2>Игроки</h2><label class="search-label">Поиск по логину или имени<input id="search" type="search" autocomplete="off" placeholder="Логин или имя персонажа"></label></div>
+            <div class="account-filter"><label>Статус входа<select id="account-filter"><option value="">Все аккаунты</option><option value="yes">Активные</option><option value="no">Отключённые</option></select></label></div>
             <div id="users" class="users"></div>
             <div class="pad issue"><button id="create-user" class="primary">Выдать аккаунт <span aria-hidden="true">+</span></button></div>
           </aside>
@@ -67,7 +70,10 @@
       </section>
       <section id="library-tab" class="card library" hidden>
         <div class="player-head"><h2>Каталог находок</h2><button id="import-tape" class="primary small">Добавить находку</button></div>
-        <p class="muted">Находки, для которых можно выпустить персональный код.</p>
+        <div class="filters library-filter">
+          <label>Поиск<input type="search" id="item-search" placeholder="Название или описание" autocomplete="off"></label>
+          <label>Тип находки<select id="item-type"><option value="">Все типы</option></select></label>
+        </div>
         <div id="items" class="items"></div>
       </section>
       <section id="terminal-tab" aria-label="Записи терминала" hidden>
@@ -130,6 +136,7 @@
     <p id="dialog-error" role="alert" class="error" hidden></p>
     <div id="dialog-body"></div>
   </dialog>
+  <div id="flash" hidden role="status"></div>
   <noscript>Для входа в архив включите JavaScript в браузере.</noscript>
 </body>
 </html>

@@ -6,20 +6,21 @@
   <meta name="color-scheme" content="dark">
   <title>EVO-5 · Сеть конвоиров</title>
   <link rel="preload" href="plex.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="evo-net.css?v=24">
+  <link rel="stylesheet" href="evo-net.css?v=26">
   <link rel="stylesheet" href="../evo/body.css?v=24">
-  <link rel="stylesheet" href="../evo/inventory.css?v=24">
-  <link rel="stylesheet" href="../evo/market.css?v=24">
+  <link rel="stylesheet" href="../evo/inventory.css?v=26">
+  <link rel="stylesheet" href="../evo/market.css?v=26">
   <script defer src="../public-room.js?v=25"></script>
   <script defer src="../private-api.js"></script>
   <script defer src="../terminal-session.js?v=24"></script>
   <script defer src="../evo/body.js?v=24"></script>
   <script defer src="../evo/market-model.js?v=24"></script>
   <script defer src="../evo/inventory-model.js?v=24"></script>
-  <script defer src="../evo/market.js?v=24"></script>
-  <script defer src="../evo/inventory.js?v=24"></script>
-  <script defer src="graph.js?v=24"></script>
-  <script defer src="evo-net.js?v=24.1"></script>
+  <script defer src="../evo/market.js?v=26"></script>
+  <script defer src="../evo/inventory.js?v=26"></script>
+  <script defer src="../evo/swipe.js?v=26"></script>
+  <script defer src="graph.js?v=26"></script>
+  <script defer src="evo-net.js?v=26"></script>
 </head>
 <body>
   <div class="glass" aria-hidden="true"><canvas id="terrain"></canvas></div>
@@ -36,9 +37,12 @@
   <main>
     <section id="nodes" aria-label="Сеть конвоиров">
       <canvas id="threads" aria-hidden="true"></canvas>
-      <button class="node" data-go="self"><span class="core"></span><strong>Конвоир</strong></button>
+      <button class="node" data-go="self"><span class="core"></span><strong>Зарегистрировать конвоира</strong></button>
       <button class="node" data-go="team"><span class="core"></span><strong>Другие конвоиры</strong></button>
       <button class="node" data-go="files"><span class="core"></span><strong>Архив</strong></button>
+      <button class="node station" data-go="trade"><span class="core"></span><strong>Торговля</strong></button>
+      <button class="node station" data-go="tasks"><span class="core"></span><strong>Задания</strong></button>
+      <button id="realign" aria-label="Вернуть узлы на место" title="Вернуть узлы на место"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.8 7.5M3 4v7h7"/><circle cx="12" cy="12" r="2"/></svg>Сбросить схему</button>
     </section>
     <div id="page" hidden></div>
     <div id="alert" role="status" hidden></div>

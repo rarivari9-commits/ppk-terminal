@@ -58,17 +58,6 @@
 .ld-rig-foot::before,.ld-rig-foot::after{content:'';height:5px;width:5px;background:var(--ld-ice);align-self:center}
 .ld-figure,.ld-links{position:absolute;inset:0;pointer-events:none}
 .ld-figure svg{width:57%;margin-left:21.5%;height:100%;filter:drop-shadow(0 0 8px #41b1ee44)}
-.ld-dial{
-  position:absolute;top:43%;left:50%;width:81%;aspect-ratio:1;border-radius:50%;
-  border:1px dashed #598aa545;transform:translate(-50%,-50%);pointer-events:none;
-}
-.ld-dial::before,.ld-dial::after{
-  position:absolute;content:'';border:1px solid #509ed52e;inset:7%;border-radius:50%;
-}
-.ld-dial::after{
-  inset:-5%;border:none;opacity:.65;background:repeating-conic-gradient(#4c98b7 0deg 1deg,transparent 1deg 6deg);
-  mask-image:radial-gradient(closest-side,transparent 96%,#000 97%);
-}
 .ld24 .ld-slot{
   position:absolute;z-index:1;transform:translateY(-50%);width:28%;padding:5px 5px;
   color:var(--ld-low);background:#051f3166;min-height:39px;border:1px solid #6cbee32e;

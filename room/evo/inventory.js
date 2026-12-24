@@ -156,29 +156,16 @@
     collar:[92,65],pendant:[108,102],badge:[79,107],charm:[122,158],watchR:[41,188],watchL:[159,188],
     braceletR:[38,197],braceletL:[162,197],ringR:[32,223],ringL:[168,223]
   };
-  function mannequin(race,s){
-    const mirrored=(path,style='')=>'<path '+style+' d="'+path+'"/><path '+style+' transform="translate(200) scale(-1 1)" d="'+path+'"/>';
-    const side=mirrored('M78 74L59 83 52 96 48 129 43 154 36 173 32 197 47 202 57 178 61 153 67 141 72 117 74 164 69 187 68 221 74 252 73 270 70 284 76 328 72 355 65 369 64 377 84 376 91 368 89 340 94 307 91 275 95 252 100 210 100 75Z','fill="#103850"');
-    const seams=mirrored('M87 73L70 86 69 116 78 151 77 179M70 95L54 100 55 124 64 126M37 178L49 183 55 157 45 150M33 193L48 197 M45 152L59 155M69 190L86 197 94 198M91 209L78 230 75 250M73 264L91 262 91 279 76 287 72 278ZM70 289L89 284 81 324 75 315M75 332L90 331M73 350H89 M68 369H86L90 365','fill="none" stroke="#5498b8" stroke-width="1"');
-    const palms=mirrored('M33 200L27 214 27 226 31 230 38 223 42 212 43 221 47 216 46 203Z','fill="#1b4c66"');
-    const harness=s.equipped.pack?mirrored('M77 79Q69 78 66 89L77 143 84 141 76 90 84 79Z','fill="#4286a4" stroke="#a1e2fa"'):'';
-    const robot=race?.startsWith('Искус');
-    const ears=race==='Айсум'?mirrored('M84 34L75 14 95 26Z','fill="#407fa0"'):'';
-    const helmet=robot?'M81 31L88 24H112L119 31V51L111 64H89L81 51Z':'M82 44Q78 20 100 20Q122 20 118 44L116 55 106 64H94L84 55Z';
+  function mannequin(race){
+    // A single silhouette. The slot overlay still uses the original 200 × 400 anchors.
     const art=el('div','ld-figure');
-    // All SVG fragments are fixed geometry, never item descriptions.
-    art.innerHTML='<svg viewBox="0 0 200 400" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'+
-      '<g stroke="#86d5f7" stroke-width="1.5" stroke-linejoin="round">'+side+
-      '<path d="M88 58H112L114 69 130 82 128 120 122 163 129 186 100 203 71 186 78 163 72 120 70 82 86 69Z" fill="#163f58"/>'+palms+seams+
-      '<path d="M73 90L100 105 127 90M78 163H122L125 177H75Z M100 105V162M88 169H112" stroke="#5b97b8"/>'+
-      '<path d="M89 66L73 72 69 82 100 97 131 82 127 72 111 66 100 75Z" fill="#295571"/>'+ears+
-      '<path d="'+helmet+'" fill="#254f69"/><path d="M83 38H117L114 49 103 51H91L85 48Z" fill="#071d2b" stroke="#6bcaef"/>'+
-      '<path d="M88 42H111" stroke="#bcf7ff"/>'+harness+
-      (s.equipped.bag?'<path d="M123 80L72 164 77 170 130 82Z" fill="#4182a7"/>':'')+
-      (s.equipped.pouchR?'<path d="M66 159L83 164 81 184 64 180Z" fill="#467e99"/>':'')+
-      (s.equipped.pouchL?'<path d="M134 159L117 164 119 184 136 180Z" fill="#467e99"/>':'')+
-      (robot?mirrored('M60 139L42 140M70 270H91M78 317H90','stroke="#93e5ff" stroke-width="4"'):'')+
-      '</g></svg>';
+    const head=race==='Искусственный'?
+      '<rect x="81" y="21" width="38" height="43" rx="8"/>':
+      '<ellipse cx="100" cy="42" rx="18" ry="23"/>';
+    const ears=race==='Айсум'?'<path d="M83 43L74 21 91 30M117 43L126 21 109 30"/>':'';
+    art.innerHTML='<svg viewBox="0 0 200 400" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">'+
+      '<g fill="#255574" stroke="#77bad9" stroke-width="1.7" stroke-linejoin="round">'+ears+head+
+      '<path d="M89 70H111L139 79Q146 82 148 97L158 149 175 214Q178 228 165 228L157 222 137 160 128 117 124 157 133 198 127 262 132 354 138 370Q140 378 133 378H113L108 368 104 278 100 219 96 278 92 368 87 378H67Q60 378 62 370L68 354 73 262 67 198 76 157 72 117 63 160 43 222 35 228Q22 228 25 214L42 149 52 97Q54 82 61 79Z"/></g></svg>';
     return art;
   }
   function mount(container,value,options={}){
@@ -392,8 +379,7 @@
         if(current()?.slot==='main'&&keys.some(k=>slotList[k][1]===current().equip.split('.')[0]))tab.classList.add('ld-fit');
         bar.append(tab);
       });
-      const dial=el('div','ld-dial');
-      wrap.append(dial,mannequin(options.race,stats));
+      wrap.append(mannequin(options.race));
       const keys=layers[layer][1].slice();
       if(layer===0)keys.splice(2,0,...Array(stats.hooks).fill('outer'));
       const rows=keys.length/2,step=(layer===1?86:78)/(rows-1);
@@ -411,7 +397,7 @@
         wrap.append(slot);
         const active=!!(item&&item.id===selected);
         const color=active?'#e7fbff':item?'#79c5e1':'#41637a';
-        guides.push({from,side,y,tx,ty,active,color});
+        if(item||target===key+':'+index)guides.push({from,side,y,tx,ty,active,color});
       });
       // Match the SVG's xMidYMid viewport, including letterboxing at narrow sizes.
       observer?.disconnect();
@@ -572,7 +558,7 @@
             if(x!==undefined)bar.append(action('На стропу',()=>move(i,'outer',{x,y:0})));
           }
         }else bar.append(action(i.slot==='reserve'?'Уложить':'Снять',()=>move(i,'main'),'ld-apply'));
-        if(editable)bar.append(action('Изменить',()=>itemEditor(i)),action('Убрать',()=>{
+        if(editable)bar.append(action('Изменить',()=>itemEditor(i)),action('Удалить',()=>{
           bar.replaceChildren(el('span','','Убрать «'+i.name+'»?'),
             action('Да',()=>{
               const next={...inv,items:inv.items.filter(j=>j.id!==i.id)};
@@ -696,5 +682,5 @@
     draw();drawShop();
     return {getValue:()=>structuredClone(inv),destroy:()=>{observer?.disconnect();endDrag();clearTimeout(timeout);market?.destroy?.();state.remove();}};
   }
-  window.PPKInventory={mount,empty:model.empty,demo:model.demo,validate:model.validate};
+  window.PPKInventory={mount,pictogram,empty:model.empty,demo:model.demo,validate:model.validate};
 })();
