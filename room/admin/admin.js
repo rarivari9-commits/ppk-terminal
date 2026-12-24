@@ -133,7 +133,7 @@
       const b = action('', () => { state.selected = user.id; renderPlayers(); byId('player').scrollIntoView({block:'nearest'}); });
       b.setAttribute('aria-current', String(user.id === state.selected));
       const ident=el('span',user.login);
-      if(u.display_name&&u.display_name!==u.login)ident.append(el('small',u.display_name,'login-note'));
+      if(user.display_name&&user.display_name!==user.login)ident.append(el('small',user.display_name,'login-note'));
       b.append(ident,badge(user.active));
       list.append(b);
     }
