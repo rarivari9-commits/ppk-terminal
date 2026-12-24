@@ -121,7 +121,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   // The photographed pick map contains detached fragments on the TV base.
   // Expanding that entire box for touch made most of the screen a dial.
   const objects={...layout.objects,volume:[801,405,28,25],radio:[157,509,178,106],
-    audio1:[689,643,82,27],audio2:[277,632,91,29],audio3:[178,625,87,29]};
+    audio1:[687,648,89,26],audio2:[280,635,97,26],audio3:[176,630,94,24]};
   const radio=window.PPKRadio.face();
   const layer = document.createElement('canvas');
   layer.setAttribute('aria-hidden', 'true');
@@ -583,13 +583,12 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.stroke();
     ctx.restore();
   }
+  let stationAtlas;
   function bayState(){
     const bits=Number(stationLamp)|(lightBits&1?2:0)|(lightBits&4)|(curtainClosed?8:0);
     if(!bayCache.has(bits)){
       bayCache.set(bits,{bits, photo:loadAsset('env-evo-room-'+bits+'.webp'),
-        sprites:loadAsset('env-evo-motion-'+bits+'.webp'),
-        screen:loadAsset('env-evo-lcd-'+bits+'.webp'),
-        parts:bayLayout.controlsByLight?loadAsset('env-evo-parts-'+bits+'.webp'):null});
+        sprites:stationAtlas??=loadAsset('evo-atlas-28.webp')});
       if(bayCache.size>2)for(const k of bayCache.keys()){
         if(k!==bits && k!==lastBay?.bits){bayCache.delete(k);break;}
       }
@@ -599,12 +598,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     return bundle;
   }
   function decodeBay(bundle){
-    const images=[bundle.photo,bundle.sprites,bundle.screen];
-    if(bundle.parts)images.push(bundle.parts);
+    const images=[bundle.photo,bundle.sprites];
     if(bundle.border)images.push(bundle.border);
     return Promise.all(images.map(img=>img.decode()));
   }
-  function bayReady(bundle){return stateReady(bundle)&&hasImage(bundle.screen)&&(!bundle.border||hasImage(bundle.border))&&(!bundle.parts||hasImage(bundle.parts));}
+  function bayReady(bundle){return stateReady(bundle)&&(!bundle.border||hasImage(bundle.border));}
   function snapshotLayer(){
     const still=document.createElement('canvas');still.width=layer.width;still.height=layer.height;
     still.getContext('2d').drawImage(layer,0,0);return still;
@@ -645,6 +643,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
           decodeBay(next).then(arrive,()=>{
             if(ticket!==bayTicket)return;
             bayPending=false;requestedBay=false;bayCache.delete(next.bits);
+            if(!hasImage(stationAtlas))stationAtlas=null;
             window.dispatchEvent(new CustomEvent('ppkbaychange',{detail:false}));refresh();
           });
           return;
@@ -693,44 +692,101 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     ctx.restore();
   }
-  let rasterLCD=null,previousLCD=-1;
-  function drawEvoScreen(sheet,t){
-    const [x,y,w,h]=bayLayout.objects.evoScreen;
-    const pad=16,sw=sheet.naturalWidth/3,sh=sheet.naturalHeight;
-    const powered=accepted && !stationMotion && stationProgress===1;
-    const target=Number(powered && selected==='evoScreen');
+  // The unlit plate, moving parts and projected controls share the
+  // WebGL station's camera. Reuse this one atlas for every lighting state.
+  function drawEvoScreen(t){
+    if(!accepted||stationMotion||stationProgress!==1)return;
+    const target=Number(selected==='evoScreen');
     const dt=Math.min(80,Math.max(0,t-screenPaintedAt));screenPaintedAt=t;
-    screenGleam=effects && powered ? target+(screenGleam-target)*Math.exp(-dt/70) : target;
-    function tile(index){
-      ctx.drawImage(sheet,index*sw,0,sw,sh,x-pad,y-pad,w+2*pad,h+2*pad);
-    }
-    tile(0);
-    if(!powered)return;
-    // The photographed glass is a trapezoid. Fit horizontal strips to its
-    // two sloping edges rather than painting a rectangle over the bezel.
-    const picture=PPKEvoDisplay.canvas;
-    ctx.save();ctx.translate(x-pad,y-pad);ctx.scale((w+2*pad)/276,(h+2*pad)/192);
-    ctx.globalAlpha=.78+screenGleam*.22;
-    if(previousLCD!==PPKEvoDisplay.revision){
-      previousLCD=PPKEvoDisplay.revision;
-      rasterLCD??=Object.assign(document.createElement('canvas'),{width:828,height:576});
-      const screen=rasterLCD.getContext('2d');
-      screen.setTransform(3,0,0,3,0,0);
-      screen.clearRect(0,0,276,192);
-      for(let j=0;j<48;j++){
-        const v=j/48;
-        screen.save();
-        screen.transform((172+7*v)/600,(11+3*v)/600,-47/440,120/440,74-47*v,26+120*v);
-        screen.drawImage(picture,0,440*v,600,440/48,0,0,600,440/48+1.6);
-        screen.restore();
-      }
-    }
-    ctx.drawImage(rasterLCD,0,0,276,192);
-    ctx.lineJoin='round';ctx.strokeStyle='#76d4ff';ctx.globalAlpha=.35+screenGleam*.65;
-    ctx.lineWidth=2+screenGleam*1.5;
-    ctx.shadowColor='#29a7fc';ctx.shadowBlur=screenGleam*11;
-    ctx.beginPath();ctx.moveTo(74,26);ctx.lineTo(246,37);ctx.lineTo(206,160);ctx.lineTo(27,146);ctx.closePath();ctx.stroke();
+    screenGleam=effects?target+(screenGleam-target)*Math.exp(-dt/70):target;
+    const picture=PPKEvoDisplay.canvas,[tl,tr,bl,br]=bayLayout.glass;
+    ctx.save();
+    ctx.beginPath();ctx.moveTo(...tl);ctx.lineTo(...tr);ctx.lineTo(...br);ctx.lineTo(...bl);ctx.closePath();
+    ctx.save();ctx.clip();
+    ctx.globalAlpha=.84+screenGleam*.16;
+    ctx.transform((br[0]-bl[0])/picture.width,(br[1]-bl[1])/picture.width,
+      (bl[0]-tl[0])/picture.height,(bl[1]-tl[1])/picture.height,tl[0],tl[1]);
+    ctx.drawImage(picture,0,0);
     ctx.restore();
+    ctx.lineJoin='round';ctx.strokeStyle='#76d4ff';ctx.globalAlpha=.35+screenGleam*.65;
+    ctx.lineWidth=1+screenGleam;
+    ctx.shadowColor='#29a7fc';ctx.shadowBlur=screenGleam*11;
+    ctx.stroke();ctx.restore();
+  }
+  // The original room plates include a fixed cabinet and drive. Cache a
+  // clean plate once per lighting change. Fade the join along the wood grain.
+  let plateSource,plate;
+  function bayPlate(photo){
+    if(photo===plateSource)return plate;
+    plateSource=photo;
+    plate??=Object.assign(document.createElement('canvas'),{width:1280,height:720});
+    const c=plate.getContext('2d');
+    c.drawImage(photo,0,0,1280,720);
+    c.drawImage(photo,437,198,33,164,470,198,33,164);
+    c.drawImage(photo,550,197,27,178,580,198,27,178);
+    c.drawImage(photo,852,304,87,82,648,304,196,82);
+    function grain(x,y,w,h,dx,dy,sw){
+      const strip=Object.assign(document.createElement('canvas'),{width:w,height:h});
+      const g=strip.getContext('2d');
+      g.drawImage(photo,dx,dy,sw,h,0,0,w,h);
+      g.globalCompositeOperation='destination-in';
+      for(const ramp of [g.createLinearGradient(0,0,w,0),g.createLinearGradient(0,0,0,h)]){
+        ramp.addColorStop(0,'#0000');ramp.addColorStop(.125,'#000');
+        ramp.addColorStop(.875,'#000');ramp.addColorStop(1,'#0000');
+        g.fillStyle=ramp;g.fillRect(0,0,w,h);
+      }
+      c.drawImage(strip,x,y);
+    }
+    grain(1063,566,88,55,1041,517,85);
+    grain(850,607,300,75,905,494,171);
+    return plate;
+  }
+  function drawStation(b,t){
+    const L=bayLayout,atlas=b.sprites,p=stationProgress;
+    ctx.drawImage(bayPlate(b.photo),0,0);
+    ctx.save();
+    ctx.translate(618,552);ctx.rotate(.09);ctx.scale(1,.24);
+    const shade=ctx.createRadialGradient(0,0,50,0,0,344);
+    shade.addColorStop(0,'#000d');shade.addColorStop(.71,'#0009');shade.addColorStop(1,'#0000');
+    ctx.fillStyle=shade;ctx.fillRect(-350,-350,700,700);ctx.restore();
+    const rotor=Math.round(clamp((p-.51)/.43,0,1)*(L.rotor.length-1));
+    const drive=clamp(p/.53,0,1)*(L.drive.length-1);
+    // Interpolate projected positions between baked poses. The cap comes
+    // to rest before the plug reaches its socket, in both directions.
+    function move(tiles,n){
+      const lo=Math.floor(n),hi=Math.ceil(n),i=Math.round(n);
+      const a=tiles[lo],b=tiles[hi],[sx,sy,x,y,w,h]=tiles[i];
+      const d=n-i,dx=d*(b[2]-a[2]+(b[4]-a[4])*.5),dy=d*(b[3]-a[3]+(b[5]-a[5])*.5);
+      if(y+h>620){
+        ctx.save();ctx.globalAlpha=clamp((y+h-620)/42,0,1);
+        ctx.fillStyle='#070808b0';ctx.beginPath();
+        ctx.ellipse(x+dx+w*.48,y+dy+h*.69,w*.48,h*.22,0,0,2*Math.PI);ctx.fill();ctx.restore();
+      }
+      ctx.drawImage(atlas,sx,sy,w,h,x+dx,y+dy,w,h);
+    }
+    ctx.save();
+    const light=.27+Number(!!(b.bits&1))*.27+Number(!!(b.bits&2))*.07+Number(!!(b.bits&4))*.24+Number(!(b.bits&8))*.09;
+    if(light<.92)ctx.filter='brightness('+light+')';
+    for(const id of antennas)drawTile(atlas,antennaPose(id).tile);
+    drawTile(atlas,L.base);
+    for(const id of keys)if(keyDepths[id]>.35)drawTile(atlas,L.keys[id]);
+    drawTile(atlas,L.rotor[rotor]);
+    move(L.drive,drive);
+    move(L.cap,Math.min(drive,L.cap.length-1));
+    ctx.restore();
+    drawEvoScreen(t);
+    if(p>.86){
+      ctx.save();
+      const f=clamp((p-.86)/.14,0,1);
+      ctx.globalCompositeOperation='lighter';
+      const beam=ctx.createLinearGradient(0,274,0,100);
+      beam.addColorStop(0,'rgba(70,255,177,'+f*.23+')');beam.addColorStop(1,'rgba(30,217,155,0)');
+      ctx.fillStyle=beam;ctx.beginPath();ctx.moveTo(736,279);ctx.lineTo(751,279);
+      ctx.lineTo(866,100);ctx.lineTo(622,100);ctx.closePath();ctx.fill();
+      ctx.translate(0,110*(1-f));ctx.scale(1,f);
+      drawSignal(atlas,L.signal,t);
+      ctx.restore();
+    }
   }
   function drawBay(t){
     const state=bayState();
@@ -745,8 +801,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.drawImage(b.border,0,0,sw,sh,0,-pad,w,pad+.6);
       ctx.drawImage(b.border,0,sh,sw,sh,0,h-.6,w,pad+.6);
     }
-    ctx.drawImage(b.photo,0,0,w,h);
-    drawEvoScreen(b.screen,t);
+    drawStation(b,t);
     if(effects && !(b.bits&8) && bayWindow){
       ctx.save();
       if(bayWindowMask)ctx.clip(bayWindowMask);
@@ -759,24 +814,6 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         ctx.moveTo(x,y);ctx.lineTo(x-5.2*speed,y-1.4*speed);
       }
       ctx.stroke();ctx.restore();
-    }
-    const controls=bayLayout.controlsByLight?.[b.bits];
-    if(controls && b.parts){
-      for(const id of antennas){
-        const frames=controls[id];
-        if(frames)drawTile(b.parts,frames[tiltIndex(id,frames.length)]);
-      }
-      for(const id of keys){
-        const frames=controls[id],depth=keyDepths[id];
-        if(depth>0 && frames)drawTile(b.parts,frames[Math.round(depth*(frames.length-1))]);
-      }
-    }
-    const frames=bayLayout.framesByLight?.[b.bits] || bayLayout.frames;
-    if(frames){
-      const pose=Math.round(stationProgress*(frames.length-1));
-      drawTile(b.sprites,frames[pose]);
-      const signal=bayLayout.signalFrames?.[b.bits];
-      if(signal && pose===frames.length-1)drawSignal(b.parts,signal,t);
     }
     if(effects && bayLayout.flame && (b.bits&1)){
       const [x,y]=bayLayout.flame;
@@ -869,32 +906,56 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.fillStyle=shade;ctx.fillRect(0,0,165,84);
     ctx.restore();
   }
-  // The desk image contains two small decorative tapes. Seat a movable
-  // face over each one and use a neighbouring strip of wood when lifted.
+  // Both blank tapes are already lit in the room plate. Keep their
+  // original tops until pickup and reveal the wood underneath in flight.
   const tableAudio=['audio1','audio2','audio3'];
+  const deskGaps={};
+  function showWood(id,x,y,w,h,photo){
+    const l=x-5,t=y-3,W=w+10,H=h+6;
+    if(deskGaps[id]?.photo!==photo){
+      const patch=Object.assign(document.createElement('canvas'),{width:W,height:H});
+      const g=patch.getContext('2d'),sx=photo.naturalWidth/width,sy=photo.naturalHeight/height;
+      // Extend the same row of wood from both sides with a gradual change
+      // in illumination towards the lamp.
+      for(let i=0;i<W;i++){
+        const f=i/(W-1),k=1.5*Math.sin(f*Math.PI);
+        g.globalAlpha=1;
+        g.drawImage(photo,(l-8+i%6)*sx,(t-k)*sy,sx,H*sy,i,0,1,H);
+        g.globalAlpha=f*f*(3-2*f);
+        g.drawImage(photo,(l+W+2+i%6)*sx,(t+k)*sy,sx,H*sy,i,0,1,H);
+      }
+      const edge=g.createLinearGradient(0,0,0,H);
+      edge.addColorStop(0,'#0000');edge.addColorStop(.12,'#000');edge.addColorStop(.88,'#000');edge.addColorStop(1,'#0000');
+      g.globalCompositeOperation='destination-in';g.fillStyle=edge;g.fillRect(0,0,W,H);
+      deskGaps[id]={photo,patch};
+    }
+    ctx.drawImage(deskGaps[id].patch,l,t);
+  }
   function drawAudio(){
     for(const id of tableAudio){
-      const [x,y,w,h]=objects[id],p=window.PPKRadio.travel(id);
+      const [x,y,w,h]=objects[id],p=window.PPKRadio.travel(id),recorded=id==='audio3';
+      if(!recorded&&!p)continue;
+      if(!recorded&&lastState)showWood(id,x,y,w,h,lastState.photo);
+      if(p>=1)continue;
       ctx.save();
-      if(id!=='audio3'&&p>0){
-        const srcX=Math.round((view.x+x*view.scale)*dpr),srcY=Math.round((view.y+(y-11)*view.scale)*dpr);
-        const sw=Math.round(w*view.scale*dpr),sh=Math.max(1,Math.round(view.scale*dpr*5));
-        if(sw>0)ctx.drawImage(layer,srcX,srcY,sw,sh,x-1,y-2,w+2,h+4);
-      }
-      if(p<1){
-        const f=p*p*(3-2*p);
-        ctx.translate(x+w/2+(247-x-w/2)*f,y+h/2+(562-y-h/2)*f-52*Math.sin(f*Math.PI));
-        ctx.rotate((id==='audio3'?-.045:.012)*(1-f));
-        ctx.scale(1-.35*f,1+f*.42);
-        ctx.globalAlpha=Math.min(1,(1-p)*9);
-        ctx.fillStyle='#0b0c0a';ctx.fillRect(-w/2,-h/2+4,w,h);
-        ctx.fillStyle=id==='audio3'?'#514134':'#302f28';ctx.fillRect(-w/2,-h/2,w,h-4);
-        ctx.fillStyle=displayBits?'#c2af8a':'#68614c';ctx.fillRect(-w*.44,-h*.43,w*.88,h*.47);
-        ctx.fillStyle=id==='audio3'?'#a33822':id==='audio1'?'#987333':'#396353';ctx.fillRect(-w*.44,-h*.19,w*.88,4);
-        ctx.fillStyle='#151916';ctx.font='bold 6px monospace';ctx.textAlign='center';
-        ctx.fillText(id==='audio3'?'РАДИОЗАПИСЬ 01':'ЧИСТАЯ 0'+id.slice(-1),0,-h*.24);
-        for(const x of [-.25,.25]){ctx.beginPath();ctx.ellipse(w*x,1,6,3,0,0,Math.PI*2);ctx.fill();}
-      }
+      const f=p*p*(3-2*p);
+      ctx.translate(x+w/2+(247-x-w/2)*f,y+h/2+(562-y-h/2)*f-52*Math.sin(f*Math.PI));
+      ctx.rotate((recorded?-.048:.026)*(1-f));
+      ctx.scale((w/94)*(1-.32*f),1+f*1.25);
+      ctx.globalAlpha=Math.min(1,(1-p)*9);
+      ctx.fillStyle='#05050680';ctx.beginPath();ctx.ellipse(-4,8,50,7,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#090b0a';ctx.beginPath();ctx.moveTo(-47,1);ctx.lineTo(47,-11);ctx.lineTo(47,-3);
+      ctx.lineTo(27,11);ctx.lineTo(-47,11);ctx.closePath();ctx.fill();
+      ctx.transform(1,0,-1.43*(1-f),1,-7,-5);
+      const top=ctx.createLinearGradient(-37,0,37,0);
+      const lit=!!(displayBits&5);
+      top.addColorStop(0,lit?'#23211b':'#151616');top.addColorStop(1,lit?'#665035':'#292925');
+      ctx.fillStyle=top;ctx.fillRect(-37,-6,74,14);
+      ctx.fillStyle=lit?'#c5ad84':'#645c4b';ctx.fillRect(-33,-5,66,10);
+      ctx.fillStyle=recorded?(lit?'#a4361e':'#542317'):'#436658';ctx.fillRect(-33,2,66,3);
+      ctx.fillStyle='#1f1810';ctx.font='bold 5px monospace';ctx.textAlign='center';
+      ctx.fillText(recorded?'РАДИО 01':'ЧИСТАЯ',0,1);
+      for(const reel of [-21,21]){ctx.beginPath();ctx.ellipse(reel,0,4,2,0,0,Math.PI*2);ctx.fill();}
       ctx.restore();
     }
   }
