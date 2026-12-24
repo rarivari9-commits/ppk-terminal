@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>EVO-5 · Сеть конвоиров</title>
   <link rel="preload" href="plex.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="evo-net.css?v=26">
+  <link rel="stylesheet" href="evo-net.css?v=27">
   <link rel="stylesheet" href="../evo/body.css?v=24">
   <link rel="stylesheet" href="../evo/inventory.css?v=26">
   <link rel="stylesheet" href="../evo/market.css?v=26">
@@ -19,8 +19,10 @@
   <script defer src="../evo/market.js?v=26"></script>
   <script defer src="../evo/inventory.js?v=26"></script>
   <script defer src="../evo/swipe.js?v=26"></script>
-  <script defer src="graph.js?v=26"></script>
-  <script defer src="evo-net.js?v=26"></script>
+  <script defer src="catalog.js?v=27"></script>
+  <script defer src="matrix.js?v=27"></script>
+  <script defer src="graph.js?v=27"></script>
+  <script defer src="evo-net.js?v=27"></script>
 </head>
 <body>
   <div class="glass" aria-hidden="true"><canvas id="terrain"></canvas></div>
@@ -42,6 +44,7 @@
       <button class="node" data-go="files"><span class="core"></span><strong>Архив</strong></button>
       <button class="node station" data-go="trade"><span class="core"></span><strong>Торговля</strong></button>
       <button class="node station" data-go="tasks"><span class="core"></span><strong>Задания</strong></button>
+      <span class="arrange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg>Перетаскивайте узлы</span>
       <button id="realign" aria-label="Вернуть узлы на место" title="Вернуть узлы на место"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.8 7.5M3 4v7h7"/><circle cx="12" cy="12" r="2"/></svg>Сбросить схему</button>
     </section>
     <div id="page" hidden></div>

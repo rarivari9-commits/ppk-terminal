@@ -1,169 +1,133 @@
-// Orthographic field map. Generate the stationary contours only on resize.
+// Fixed coordinates per orientation. A drag moves exactly one node.
 (() => {
   'use strict';
-  const field=document.querySelector('#nodes'), bg=document.querySelector('#terrain'), lines=document.querySelector('#threads');
-  const points=[...field.querySelectorAll('.node')].map((node,i)=>({node,i,x:0,y:0,vx:0,vy:0}));
+  const field=document.getElementById('nodes'), lines=document.getElementById('threads');
+  const points=[...field.querySelectorAll('.node')].map((node,i)=>({node,i,x:0,y:0,label:node.querySelector('strong')}));
   const pairs=[[0,1],[1,2],[2,0],[3,4]];
-  let w=0,h=0,grab=null,dragged=null,running=false,raf=0,prev=0,ctx,quiet=false,energy=0;
-  const clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
-  function fit(canvas,width,height){
-    const dpr=Math.min(devicePixelRatio||1,2);
-    canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
-    const c=canvas.getContext('2d');c.scale(dpr,dpr);return c;
+  const wide=[[.31,.20],[.145,.65],[.483,.65],[.743,.26],[.84,.685]];
+  const narrow=[[.5,.098],[.247,.405],[.763,.405],[.245,.762],[.755,.762]];
+  const glyphs=[
+    [0x078,0x0cc,0x0cc,0x0cc,0x078,0x000,0x0fc,0x186,0x102,0x102],
+    [0x000,0x1ce,0x252,0x252,0x1ce,0x000,0x1ce,0x252,0x252,0x000],
+    [0x000,0x3ff,0x201,0x3ff,0x102,0x13a,0x102,0x102,0x1fe,0x000],
+    [0x008,0x004,0x3fe,0x004,0x008,0x040,0x080,0x1ff,0x080,0x040],
+    [0x0f0,0x1fe,0x102,0x102,0x10a,0x152,0x122,0x102,0x1fe,0x000]
+  ];
+  let w=0,h=0,mode='',grab,dragged,running=false,raf=0,prev=-100,ctx,quiet=false,layout;
+  const clamp=(n,min,max)=>Math.max(min,Math.min(n,Math.max(min,max)));
+  const key=()=>'ppk.evo.positions.v2.'+mode;
+  function fitPoint(p){
+    p.x=clamp(p.x,p.radius,w-p.radius);
+    p.y=clamp(p.y,p.radius,h-p.radius-p.nameH-8);
+    const shift=clamp(p.x,p.xpad,w-p.xpad)-p.x;
+    p.label.style.setProperty('--shift',shift+'px');p.offset=shift;
+    p.node.style.transform='translate3d('+p.x+'px,'+p.y+'px,0) translate(-50%,-50%)';
   }
-  function map(){
-    if(!bg.clientWidth || !bg.clientHeight)return;
-    const W=bg.clientWidth,H=bg.clientHeight,c=fit(bg,W,H);
-    const S=Math.min(90,Math.max(46,Math.round(W/20))), cx=W*.5,cy=H*.5;
-    c.lineWidth=.8;
-    for(let i=cx%S;i<W;i+=S)for(let j=cy%S;j<H;j+=S){
-      c.fillStyle='#57bbf128';c.fillRect(i-2.5,j,6,1);c.fillRect(i,j-2.5,1,6);
-    }
-    const step=Math.max(4,Math.round(W/330)),X=Math.ceil(W/step)+1,Y=Math.ceil(H/step)+1;
-    const z=new Float32Array(X*Y);
-    // Contours fade towards the center of the phosphor screen, leaving the graph clear.
-    for(let j=0;j<Y;j++)for(let i=0;i<X;i++){
-      const a=i*step/W,b=j*step/H,x=a*Math.min(8,6*W/H),y=b*6;
-      const ridge=1.65*Math.cos(x*1.35+.65*Math.sin(1.7*y))+.74*Math.sin(y*1.9-x*.65)
-        +.28*Math.cos(4*x-2*y)+.19*Math.sin(3*y+3*x+.67*Math.sin(5*x))+.065*Math.sin(9*x+7*y)+.033*Math.sin(23*x-10*y)+.018*Math.cos(25*x+17*y);
-      z[i+j*X]=ridge+6*Math.hypot((a-.5)*1.5,b-.48);
-    }
-    for(let k=4;k<50;k++){
-      const level=k*.18;
-      c.beginPath();
-      for(let j=0;j<Y-1;j++)for(let i=0;i<X-1;i++){
-        const p=i+j*X,a=z[p],b=z[p+1],d=z[p+X],e=z[p+X+1];
-        const A=a>level,B=b>level,D=d>level,E=e>level;
-        if(A===B&&B===D&&D===E)continue;
-        let pen=false;
-        function edge(x,y){if(pen)c.lineTo(x*step,y*step);else c.moveTo(x*step,y*step);pen=!pen;}
-        if(A!==B)edge(i+(level-a)/(b-a),j);
-        if(B!==E)edge(i+1,j+(level-b)/(e-b));
-        if(D!==E)edge(i+(level-d)/(e-d),j+1);
-        if(A!==D)edge(i,j+(level-a)/(d-a));
-      }
-      c.strokeStyle=k%5?'#56baff25':'#64caff49';c.stroke();
-    }
-  }
-  function bound(p){
-    const xpad=p.xpad;
-    p.x=clamp(p.x,xpad,w-xpad);p.y=clamp(p.y,p.yMin,h-p.yPad);
+  function save(){
+    layout=points.map(p=>[p.x/w,p.y/h]);
+    try{localStorage.setItem(key(),JSON.stringify(layout));}catch{}
+    window.dispatchEvent(new Event('evo:layout'));
   }
   function resize(reset=false){
     if(!field.clientWidth||!field.clientHeight)return;
-    const nextW=field.clientWidth,nextH=field.clientHeight;
-    const mobile=nextW/nextH<1.06;
-    const turn=reset===true||(w/h<1.06)!==mobile;
-    const targets=mobile?[[.5,.20],[.71,.42],[.22,.42],[.25,.73],[.74,.73]]:[[.303,.29],[.48,.63],[.142,.63],[.747,.29],[.82,.63]];
-    for(const p of points){
-      p.x=w&&!turn?p.x*nextW/w:nextW*targets[p.i][0];
-      p.y=h&&!turn?p.y*nextH/h:nextH*targets[p.i][1];
-      p.homeX=w&&!turn?p.homeX*nextW/w:nextW*targets[p.i][0];
-      p.homeY=h&&!turn?p.homeY*nextH/h:nextH*targets[p.i][1];
-      if(turn){p.vx=p.vy=0;}
-      p.label=p.node.querySelector('strong');
-      p.xpad=Math.min(nextW*.47,p.label.offsetWidth*.5+6);
-      p.radius=p.node.offsetHeight*.51;
-      p.nameH=p.label.offsetHeight;
-      p.yMin=p.radius+(p.i===0?p.nameH:0);
-      p.yPad=p.radius+(p.i===0?0:p.nameH);
+    w=field.clientWidth;h=field.clientHeight;
+    const portrait=w/h<1.04||w<480, next=portrait?'vertical':'horizontal';
+    if(reset===true||mode!==next){
+      mode=next;layout=portrait?narrow:wide;
+      if(reset!==true)try{
+        const list=JSON.parse(localStorage.getItem(key()));
+        if(Array.isArray(list)&&list.length===points.length&&list.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(n=>Number.isFinite(n)&&n>=0&&n<=1)))layout=list;
+      }catch{}
     }
-    w=nextW;h=nextH;ctx=fit(lines,w,h);
-    for(const p of points)bound(p);
+    const scale=Math.min(1.5,devicePixelRatio||1);
+    lines.width=Math.round(w*scale);lines.height=Math.round(h*scale);
+    ctx=lines.getContext('2d');ctx.scale(scale,scale);
+    for(const p of points){
+      p.radius=p.node.offsetWidth/2+3;
+      p.xpad=p.label.offsetWidth/2+2;p.nameH=p.label.offsetHeight;
+      p.x=layout[p.i][0]*w;p.y=layout[p.i][1]*h;
+      fitPoint(p);
+    }
     draw(performance.now());
-  }
-  function step(dt){
-    const dx=new Float32Array(points.length),dy=new Float32Array(points.length);
-    for(const [i,j] of pairs){
-      const p=points[i],q=points[j];
-      const x=q.x-p.x,y=q.y-p.y,d=Math.max(.001,Math.hypot(x,y));
-      const length=Math.hypot(p.homeX-q.homeX,p.homeY-q.homeY);
-      const f=(d-length)*16/d;
-      dx[i]+=x*f;dy[i]+=y*f;dx[j]-=x*f;dy[j]-=y*f;
-    }
-    energy=0;
-    for(const p of points){
-      if(grab?.p===p)continue;
-      const anchor=grab?1.4:3.8;
-      p.vx=(p.vx+dt*(dx[p.i]+(p.homeX-p.x)*anchor))*Math.exp(-5.3*dt);
-      p.vy=(p.vy+dt*(dy[p.i]+(p.homeY-p.y)*anchor))*Math.exp(-5.3*dt);
-      p.x+=dt*p.vx;p.y+=dt*p.vy;bound(p);
-      energy+=Math.abs(p.vx)+Math.abs(p.vy);
-    }
   }
   function draw(t){
     if(!ctx)return;
     ctx.clearRect(0,0,w,h);
-    for(const p of points)p.node.style.transform='translate3d('+p.x+'px,'+p.y+'px,0) translate(-50%,-50%)';
     for(const [i,j] of pairs){
       const p=points[i],q=points[j],x=q.x-p.x,y=q.y-p.y;
-      const active=grab&&(grab.p===p||grab.p===q);
-      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);
-      const warm=i>=3;
-      ctx.lineWidth=active?1.8:1;ctx.strokeStyle=warm?(active?'#ffe5bc':'#f9be70bc'):(active?'#a1edff':'#6dcaffaa');ctx.stroke();
-      if(quiet)continue;
-      const u=(t/4100+i*.26)%1;
-      const length=Math.min(u,.14),a=p.x+x*u,b=p.y+y*u;
-      const g=ctx.createLinearGradient(a-x*length,b-y*length,a,b);
-      g.addColorStop(0,warm?'#ffcd7200':'#63dcff00');g.addColorStop(1,warm?'#ffebc4':'#b1ebff');
-      ctx.beginPath();ctx.moveTo(a-x*length,b-y*length);ctx.lineTo(a,b);ctx.strokeStyle=g;ctx.lineWidth=2;ctx.stroke();
-      ctx.fillStyle=warm?'#ffebc4':'#c2fbff';ctx.fillRect(a-1.6,b-1.6,3.2,3.2);
+      const active=grab&&(grab.p===p||grab.p===q),warm=i>=3;
+      const ink=warm?'#ffbf68':'#70caff';
+      ctx.lineWidth=active?2:1;
+      ctx.strokeStyle=ink+(active?'ff':'a4');
+      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();
+      const length=Math.hypot(x,y);
+      const n=Math.floor(length/9);
+      ctx.fillStyle=ink;
+      for(let j=1;j<n;j++)ctx.fillRect(p.x+x*j/n-1,p.y+y*j/n-1,2,2);
+      if(quiet||length<1)continue;
+      const u=(t/4150+i*.26)%1;
+      const d=Math.min(u,86/length),a=p.x+x*u,b=p.y+y*u;
+      const g=ctx.createLinearGradient(a-x*d,b-y*d,a,b);
+      g.addColorStop(0,ink+'00');g.addColorStop(1,warm?'#ffebc4':'#c3f5ff');
+      ctx.beginPath();ctx.moveTo(a-x*d,b-y*d);ctx.lineTo(a,b);ctx.strokeStyle=g;ctx.lineWidth=2;ctx.stroke();
+      ctx.fillStyle=warm?'#ffebc4':'#c2fbff';ctx.fillRect(a-2,b-2,4,4);
     }
-    // Leave a clear band where a moving link passes behind a label.
-    for(const p of points)ctx.clearRect(p.x-p.xpad,p.y+(p.i?p.radius:-p.radius-p.nameH),p.xpad*2,p.nameH);
+    for(const p of points)ctx.clearRect(p.x+p.offset-p.xpad,p.y+p.radius,p.xpad*2,p.nameH+4);
   }
   function tick(t){
     raf=0;if(!running||document.hidden)return;
-    if(t-prev>=(grab||energy>.3?8:32)){
-      const dt=Math.min(.05,(t-prev)/1000);
-      if(grab||energy>.3)step(dt);
-      draw(t);prev=t;
-    }
-    if(!quiet||grab||energy>.3)raf=requestAnimationFrame(tick);
+    if(grab||quiet||t-prev>=36){draw(t);prev=t;}
+    if(!quiet||grab)wake();
   }
   function wake(){if(!raf&&running)raf=requestAnimationFrame(tick);}
   for(const p of points){
-    const btn=p.node;
+    const btn=p.node,icon=document.createElement('canvas');
+    icon.width=icon.height=40;icon.setAttribute('aria-hidden','true');
+    const ink=icon.getContext('2d');ink.fillStyle=p.i<3?'#cff5ff':'#ffe6b5';
+    glyphs[p.i].forEach((row,y)=>{for(let x=0;x<10;x++)if(row&(512>>x))ink.fillRect(x*4,y*4,3.55,3.55);});
+    btn.querySelector('.core').append(icon);
+    btn.title='Открыть нажатием · Перетащить или Shift + стрелки';
     btn.addEventListener('pointerdown',e=>{
-      if(grab||e.button!==0)return;
+      if(grab||e.button!==0||!e.isPrimary)return;
       dragged=null;
       grab={p,id:e.pointerId,x:e.clientX,y:e.clientY,sx:p.x,sy:p.y};
-      btn.setPointerCapture(e.pointerId);p.vx=p.vy=0;wake();
+      btn.setPointerCapture(e.pointerId);
     });
     btn.addEventListener('pointermove',e=>{
       if(grab?.id!==e.pointerId||grab.p!==p)return;
       const x=e.clientX-grab.x,y=e.clientY-grab.y;
-      if(!dragged&&Math.hypot(x,y)<6)return;
-      dragged=p;btn.classList.add('pulled');p.x=grab.sx+x;p.y=grab.sy+y;bound(p);energy=4;
+      if(!dragged&&Math.hypot(x,y)<5)return;
+      dragged=p;btn.classList.add('pulled');p.x=grab.sx+x;p.y=grab.sy+y;fitPoint(p);wake();
     });
     const drop=e=>{
       if(grab?.id!==e.pointerId)return;
       if(dragged){
-        // Keep a relocated constellation, with a little rebound and safe label spacing.
-        if(points.every((n,i)=>points.slice(i+1).every(q=>Math.abs(n.y-q.y)>n.radius+q.radius+Math.max(n.nameH,q.nameH)||Math.abs(n.x-q.x)>n.xpad+q.xpad))){
-          for(const n of points){
-            n.homeX=n.x*.83+n.homeX*.17;n.homeY=n.y*.83+n.homeY*.17;
-          }
+        // Keep both handles reachable if dropped directly on top of each other.
+        const near=points.find(q=>q!==p&&Math.hypot(q.x-p.x,q.y-p.y)<p.radius*.88);
+        if(near){
+          p.x=near.x+(near.x<w/2?1:-1)*p.radius*1.65;
+          fitPoint(p);
         }
-        energy=10;
+        save();
       }
-      if(dragged)window.dispatchEvent(new Event('evo:layout'));
       grab=null;btn.classList.remove('pulled');wake();
     };
-    for(const event of ['pointerup','lostpointercapture','pointercancel'])btn.addEventListener(event,drop);
+    for(const type of ['pointerup','lostpointercapture','pointercancel'])btn.addEventListener(type,drop);
     btn.addEventListener('click',e=>{
       if(dragged===p&&e.detail){e.preventDefault();e.stopImmediatePropagation();}
       dragged=null;
     },true);
+    btn.addEventListener('keydown',e=>{
+      const dir={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+      if(!dir||!e.shiftKey)return;
+      e.preventDefault();p.x+=dir[0]*12;p.y+=dir[1]*12;fitPoint(p);save();wake();
+    });
   }
-  document.getElementById('realign').onclick=()=>{
-    resize(true);wake();window.dispatchEvent(new Event('evo:layout'));
-  };
-  new ResizeObserver(resize).observe(field);
-  new ResizeObserver(map).observe(bg);
-  document.fonts.ready.then(resize);
+  document.getElementById('realign').onclick=()=>{resize(true);save();wake();};
+  new ResizeObserver(()=>resize()).observe(field);
+  document.fonts.ready.then(()=>resize());
   document.addEventListener('visibilitychange',wake);
-  window.PPKGraph={resize,positions:()=>points.map(p=>[p.x/w,p.y/h]),play(on,reduced){
+  window.PPKGraph={resize,positions:()=>points.map(p=>[p.x/(w||1),p.y/(h||1)]),play(on,reduced){
     running=on;quiet=reduced;
     if(on){resize();wake();}
     else{cancelAnimationFrame(raf);raf=0;grab=null;points.forEach(p=>p.node.classList.remove('pulled'));}

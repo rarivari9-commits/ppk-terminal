@@ -683,6 +683,29 @@ function makeEnvironment(T, scene) {
   snow(0);
   let lastSnow=-1, lastTime=null;
   function setCurtainShade(closure){ curtainShade=clamp(Number(closure)||0,0,1); }
+  // Window-side dust and warmer particles above the work surface. A single
+  // additive draw, independent of resolution. Never cast into the shadow map.
+  const moteGeometry=new T.BufferGeometry(),grains=[];
+  for(let i=0;i<215;i++)grains.push(-6+noise(i,5)*9,1.08+noise(i,7)*2.65,-1.46+noise(i,12)*2.6);
+  moteGeometry.setAttribute('position',new T.Float32BufferAttribute(grains,3));
+  const flecks=new T.Points(moteGeometry,new T.ShaderMaterial({
+    uniforms:{age:{value:0},warm:{value:0},cold:{value:0}},transparent:true,depthWrite:false,
+    blending:T.AdditiveBlending,
+    vertexShader:`uniform float age,warm,cold;varying vec3 light;
+      void main(){
+        vec3 p=position;
+        float id=p.x*54.+p.z*8.;
+        p+=vec3(.078*sin(age*.33+id),.125*cos(age*.25+id*2.),.038*cos(age*.71+id));
+        float a=(.52+.46*sin(age*.79+id))*smoothstep(1.05,1.64,p.y);
+        light=a*(vec3(.62,.44,.28)*warm*(1.-smoothstep(.2,2.9,abs(p.x)))+vec3(.24,.45,.69)*cold*(1.-smoothstep(.1,2.7,abs(p.x+3.))));
+        vec4 mv=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*mv;
+        gl_PointSize=clamp((11.+6.*sin(id))/max(.1,-mv.z),1.,4.);
+      }`,
+    fragmentShader:`varying vec3 light;
+      void main(){gl_FragColor=vec4(light,.5*(1.-smoothstep(.08,.5,length(gl_PointCoord-.5))));}`
+  }));
+  scene.add(flecks);
   function setLighting(values,immediate=false){
     if(typeof values.ceilingSwitch==='boolean'){
       ceilingTarget=Number(values.ceilingSwitch);
@@ -702,7 +725,11 @@ function makeEnvironment(T, scene) {
     if(drapes)setCurtainShade(drapes.update(time,effects));
     interior?.update(time,effects);
     const opening=1-curtainShade, daylight=opening*.79+opening*opening*.21;
-    if(animate&&time-lastSnow>.033 || lastSnow<0){snow(time);lastSnow=time;}
+    flecks.visible=animate&&(daylight>.03||ceilingLevel>.03);
+    flecks.material.uniforms.age.value=time;
+    flecks.material.uniforms.cold.value=daylight;
+    flecks.material.uniforms.warm.value=ceilingLevel;
+    if(animate&&daylight>.025&&time-lastSnow>.045 || lastSnow<0){snow(time);lastSnow=time;}
     const age=(v,goal,rate)=>{
       const next=animate?v+(goal-v)*(1-Math.exp(-dt*rate)):goal;
       return Math.abs(next-goal)<.001?goal:next;
@@ -1240,8 +1267,9 @@ function makeProps(T, scene) {
     const tex=image(380,228,(c,w,h)=>{
       c.fillStyle=i===1?'#766954':'#333a35'; c.fillRect(0,0,w,h);
       c.fillStyle=i===1?'#bfb398':'#babba5';c.fillRect(21,20,338,109);
-      c.fillStyle=i===1?'#934532':'#3d7069';c.fillRect(21,51,338,14);
-      text(c,'A',31,36,17,'#353e34');text(c,i===1?'C60':'C90',344,36,16,'#515646','right');
+      c.fillStyle=i===3?'#ae4327':i===1?'#997738':'#3d7069';c.fillRect(21,51,338,14);
+      text(c,'A',31,36,17,'#353e34');text(c,i===3?'C60':'C90',344,36,16,'#515646','right');
+      text(c,i===3?'Радиозапись 01':'Чистая 0'+i,183,37,19,'#262724','center','serif');
       c.fillStyle='#252d28';c.fillRect(65,77,250,58);reel(c,92,105,28,'#c7c8ad',5);reel(c,287,105,28,'#c7c8ad',5);
       c.fillStyle='#696c5d';c.fillRect(153,95,72,19);c.fillStyle='#3b3327';c.fillRect(157,99,63,11);
       c.strokeStyle='#a89e88';c.beginPath();c.moveTo(57,216);c.lineTo(73,157);c.lineTo(306,157);c.lineTo(324,216);c.stroke();
@@ -1253,6 +1281,25 @@ function makeProps(T, scene) {
     return o;
   };
   tapeAudio(1,-.21,.792,.021);tapeAudio(2,-2.12,.782,-.026);
+  tapeAudio(3,-2.637,.728,.11);
+  const cassettes=['audio1','audio2','audio3'].map(id=>{
+    const mesh=objects[id];
+    return {id,mesh,pos:mesh.position.clone(),q:mesh.quaternion.clone(),last:0};
+  });
+  const audioSlot=radio.localToWorld(new T.Vector3(.03,.31,.195));
+  const atDoor=radio.localToWorld(new T.Vector3(.03,.34,.48));
+  const mounted=radio.quaternion.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2));
+  function audioTransport(){
+    for(const c of cassettes){
+      const f=window.PPKRadio.travel(c.id);if(f===c.last)continue;
+      c.last=f;c.mesh.visible=f<1;
+      const t=Math.min(1,f/.80),approach=t*t*(3-2*t);
+      c.mesh.position.copy(c.pos).lerp(atDoor,approach);
+      c.mesh.position.y+=Math.sin(Math.PI*t)*.245;
+      c.mesh.quaternion.copy(c.q).slerp(mounted,approach);
+      c.mesh.position.lerp(audioSlot,Math.max(0,(f-.8)*5));
+    }
+  }
   // Combine rigid parts sharing a finish into a single draw. Keep the video
   // surface separate so its material can switch while the tape is playing.
   function batch(group) {
@@ -1279,6 +1326,7 @@ function makeProps(T, scene) {
   const termSpill=new T.PointLight(0x8eb389,0,1.3,2);scene.add(termSpill);termSpill.position.set(1.16,1.57,.28);
   function update(time,effects=true,video=null){
     updateWindKeys(performance.now());
+    audioTransport();
     if(radioFace.update())deckMap.needsUpdate=true;
     idlePhase.value=effects?time:0;idlePower.value=effects?1:0;
     if(booting){
@@ -1343,7 +1391,7 @@ function startInteractiveRoom() {
   const normalized = new T.Vector2();
   const isAntenna=id=>id==='antennaLeft'||id==='antennaRight';
   const isEvoKey=id=>/^key[1-6]$/.test(id);
-  const subjects=Object.entries(objects).filter(([id])=>id!=='evo'&&!id.startsWith('audio'));
+  const subjects=Object.entries(objects).filter(([id])=>id!=='evo');
   const cabinetIds=new Set(Object.keys(cabinet.objects));
   const cabinetRoots=Object.values(cabinet.objects);
   const pickGroups=new Set(Object.entries(objects).filter(([id])=>!cabinetIds.has(id)).map(([,o])=>o));
@@ -1354,7 +1402,7 @@ function startInteractiveRoom() {
     return true;
   });
   const bayPickRoots=[objects.evo,objects.dataCup,objects.lampEvo];
-  const decorativeTapes=new Set([objects.audio1,objects.audio2]);
+
   const homes = {}, highlight = {}, levels = {};
   const portable = ['tape1','tape2','tablet'];
   const screenIdle = screen.material;
@@ -1367,6 +1415,8 @@ function startInteractiveRoom() {
   const cabinetPose={};
   const cabinetEyeOffset=new T.Vector3(), cabinetAimOffset=new T.Vector3();
   let bayOpen=false, bayProgress=0, bayMove=null;
+  const bayEyeOffset=new T.Vector3(),bayAimOffset=new T.Vector3();
+  const smoother=t=>t*t*t*(10+t*(-15+6*t));
   let evoAccepted=false, evoProgress=0, evoMove=null;
   const baySubjects=new Set([...Object.keys(station.objects),'lampEvo']);
   const normalTarget=new T.Vector3(), normalEye=new T.Vector3();
@@ -1408,7 +1458,7 @@ function startInteractiveRoom() {
     // CSS-pixel resolution on normal displays. Scale high-DPI headroom first.
     const limit=Math.sqrt(2764800/(w*h));
     const native=Math.min(devicePixelRatio||1,1.65,limit);
-    const pixelRatio=Math.max(Math.min(native,1),native*quality);
+    const pixelRatio=Math.max(Math.min(native,.65),native*quality);
     if(renderer.getPixelRatio()!==pixelRatio||canvas.width!==Math.floor(w*pixelRatio)||canvas.height!==Math.floor(h*pixelRatio)){
       renderer.setDrawingBufferSize(w,h,pixelRatio);
     }
@@ -1448,7 +1498,7 @@ function startInteractiveRoom() {
       if(!visible || hit.object.userData.passthrough)continue;
       let node=hit.object;
       while(node){
-        if(decorativeTapes.has(node)||node===objects.evo)return null;
+        if(node===objects.evo)return null;
         if(node.userData.action){
           if(!game.canInteract(node.userData.action))return null;
           if(bayOpen&&!baySubjects.has(node.userData.action))return null;
@@ -1795,7 +1845,7 @@ function startInteractiveRoom() {
     cabinetAimOffset.set(target.x-pose.x,target.y-pose.y,target.z-pose.z);
     yaw=0;
     cabinetMove=!immediate&&effects?{from:cabinetProgress,to:end,start:performance.now(),
-      duration:Math.max(180,Math.abs(end-cabinetProgress)*1200)}:null;
+      duration:Math.max(180,Math.abs(end-cabinetProgress)*1420)}:null;
     if(!cabinetMove){
       cabinetProgress=end;if(open)yaw=0;
       updateView(performance.now(),1);
@@ -1812,10 +1862,16 @@ function startInteractiveRoom() {
     open=!!open;
     if(open===bayOpen && !(immediate&&bayMove))return;
     const previous=bayOpen;
+    // Capture the last damped orbit instead of snapping to a neutral pose.
+    const blend=(a,b)=>T.MathUtils.lerp(a,b,bayProgress);
+    bayEyeOffset.set(camera.position.x-blend(framing.eyeX,bayFraming.eyeX),
+      camera.position.y-blend(framing.eyeY,bayFraming.eyeY),camera.position.z-blend(framing.eyeZ,bayFraming.eyeZ));
+    bayAimOffset.set(target.x-blend(framing.x,bayFraming.x),target.y-blend(framing.y,bayFraming.y),target.z-blend(framing.z,bayFraming.z));
+    yaw=0;
     bayOpen=open;hovered=null;game.cancel();game.hover(null,0,0);pan.set(0,0);
     const end=Number(open);
     bayMove=!immediate&&effects?{start:performance.now(),from:bayProgress,to:end,
-      duration:Math.max(220,1050*Math.abs(end-bayProgress))}:null;
+      duration:Math.max(220,1590*Math.abs(end-bayProgress))}:null;
     if(!bayMove)bayProgress=end;
     if(!open)yaw=0;
     if(!bayMove){
@@ -1836,7 +1892,7 @@ function startInteractiveRoom() {
   });
   function updateView(now,smooth){
     const inTransit=!!bayMove||!!cabinetMove;
-    let offsetWeight=0;
+    let offsetWeight=0,bayWeight=0;
     if(cabinetMove){
       const t=Math.min(1,(now-cabinetMove.start)/cabinetMove.duration);
       const ease=t*t*t*(10+t*(-15+6*t));
@@ -1846,7 +1902,8 @@ function startInteractiveRoom() {
     }
     if(bayMove){
       const t=Math.min(1,(now-bayMove.start)/bayMove.duration);
-      bayProgress=T.MathUtils.lerp(bayMove.from,bayMove.to,t*t*(3-2*t));
+      bayProgress=T.MathUtils.lerp(bayMove.from,bayMove.to,smoother(t));
+      bayWeight=1-smoother(t);
       if(t===1)bayMove=null;
     }
     if(cabinetProgress)window.PPK_CABINET_TRAVEL_VIEW(camera.aspect,cabinetProgress,cabinetPose,framing,cabinetFraming);
@@ -1872,6 +1929,12 @@ function startInteractiveRoom() {
         normalEye.z+=pan.x*.035*cabinetProgress;
       }
     }
+    if(bayWeight){
+      const arc=Math.sin(bayProgress*Math.PI);
+      normalEye.y+=arc*.175;normalEye.z+=arc*.24;
+      normalEye.addScaledVector(bayEyeOffset,bayWeight);
+      normalTarget.addScaledVector(bayAimOffset,bayWeight);
+    }
     if(offsetWeight){
       normalEye.addScaledVector(cabinetEyeOffset,offsetWeight);
       normalTarget.addScaledVector(cabinetAimOffset,offsetWeight);
@@ -1883,7 +1946,7 @@ function startInteractiveRoom() {
       viewFor(shot.id);
       if(shot.finish){
         const progress=Math.min(1,(now-shot.since)/Math.max(1,shot.duration));
-        const k=progress*progress*(3-2*progress);
+        const k=smoother(progress);
         target.lerpVectors(shot.target,planeCenter,k);
         camera.position.lerpVectors(shot.from,destination,k);
         if(progress===1){
@@ -1939,7 +2002,10 @@ function startInteractiveRoom() {
     if(span<1700)return;
     const rate=sampleFrames*1000/span;
     samplingSince=now;sampleFrames=0;
-    if(rate<23 && quality>.8){quality=Math.max(.8,quality-.1);resize();slowWindows=0;return;}
+    if(rate<23 && quality>.7){quality=Math.max(.7,quality-.1);resize();slowWindows=0;sampleAfter=now+800;return;}
+    if(rate>28.5&&quality<1&&now>sampleAfter+14000){
+      quality=Math.min(1,quality+.05);resize();sampleAfter=now+1200;return;
+    }
     slowWindows=rate<17?slowWindows+1:0;
     if(slowWindows>=2 && !down && !hovered)useBakedRoom();
   }
@@ -1971,7 +2037,8 @@ function startInteractiveRoom() {
     frameId=0;
     if(document.hidden||suspended)return;
     schedule();
-    if(now-lastDraw<(shot?.finish||bayMove||cabinetMove?15:30))return;
+    const moving=shot?.finish||bayMove||cabinetMove||evoMove||motorRunning||down||changed||window.PPKRadio.busy();
+    if(now-lastDraw<(moving?14:31))return;
     if(started&&!effects&&!changed&&!boot&&!shot?.finish&&!bayMove&&!cabinetMove&&evoProgress===Number(evoAccepted)&&!motorRunning&&(!video||video.paused))return;
     changed=false;lastDraw=now;
     const elapsed=prev?Math.min(.16,(now-prev)/1000):.033;
@@ -1980,7 +2047,9 @@ function startInteractiveRoom() {
     updateView(now,smooth);
     adjustQuality(now);if(autoFallback)return;
     for(const [id,o] of subjects){
+      if(hovered!==id&&levels[id]===0)continue;
       levels[id]+=(Number(hovered===id)-levels[id])*smooth;
+      if(levels[id]<.0005)levels[id]=0;
       
       const a=levels[id]*(effects?.87+.13*Math.sin(time*4):1);
       highlight[id].forEach(([mat,base,strength])=>{
@@ -1995,6 +2064,9 @@ function startInteractiveRoom() {
     if(video){updateTitle();updateCaptions();}
     station.setScreenHover(levels.evoScreen);
     station.update(time,effects);
+    // The full station is still searchable from the desk. Cull it as a
+    // group when the camera is reading the cabinet on the opposite wall.
+    objects.evo.visible=objects.dataCup.visible=cabinetProgress<.8;
     updateRoom(time,effects); props.update?.(time,effects,video);
     try {renderer.render(scene,camera);} catch {useBakedRoom();return;}
     if(!started)sampleAfter=performance.now()+2000;
@@ -2003,7 +2075,7 @@ function startInteractiveRoom() {
   }
   const api = {
     setVideo,insert,setTracking,setBay,getBay:()=>bayOpen,setEvo,
-    refreshRadio(){if(!bayOpen&&!cabinetOpen){changed=true;schedule();}},
+    refreshRadio(shadow=false){if(shadow)renderer.shadowMap.needsUpdate=true;if(!bayOpen&&!cabinetOpen){changed=true;schedule();}},
     setCabinet,getCabinet:()=>cabinetOpen,setCabinetContent,
     present(){
       return new Promise((resolve,reject)=>{

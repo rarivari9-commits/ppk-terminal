@@ -18,8 +18,8 @@ window.PPK_EVO_VIEW = function evoView(aspect) {
   // Keep the lens inside the ceiling and front wall. For an upright phone
   // widen the vertical field after reaching the end of the physical dolly.
   const fov=Math.atan(Math.tan(18.5*Math.PI/180)*fit/scale)*360/Math.PI;
-  return {x:-4.61, y:1.58, z:.03, eyeX:-4.61+.62*scale,
-    eyeY:1.58+1.06*scale, eyeZ:.03+3.03*scale, fov};
+  return {x:-4.61, y:1.51, z:.06, eyeX:-4.61-1.10*scale,
+    eyeY:1.51+1.54*scale, eyeZ:.06+2.67*scale, fov};
 };
 
 // The desk is the middle stop. Dragging the room left moves the camera right.
@@ -128,9 +128,12 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
   window.addEventListener('blur',cancel,options);
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented||event.repeat||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||blocked())return;
-    if(event.target?.closest?.('input,textarea,select,button:not([data-object]),[contenteditable="true"],dialog,[role="dialog"]'))return;
+    if(event.target?.closest?.('input,textarea,select,[contenteditable="true"],dialog,[role="dialog"],[role="slider"],[role="tablist"]'))return;
+    if(event.key==='ArrowDown'&&stop()!==0){
+      clearEdge();if(travel(-stop()))event.preventDefault();return;
+    }
     const direction=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:event.key==='Escape'?-stop():0;
-    if(direction && travel(direction))event.preventDefault();
+    if(direction){clearEdge();if(travel(direction))event.preventDefault();}
   },options);
   return ()=>{cancel();listeners.abort();rail.remove();};
 };

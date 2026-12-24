@@ -145,10 +145,11 @@
     }
     query='';activePanel=panel;
     previous=where==='files'&&section==='team'?'team':'home';
-    section=where;
-    inform('');
-    draw();
-    page.scrollTop=0;
+    if(where==='trade')shop.tab='catalog';
+    window.PPKMatrix.change(()=>{
+      section=where;
+      inform('');draw();page.scrollTop=0;
+    });
     if(where!=='home'&&!controller)refresh(true);
   }
   function back() {
@@ -167,6 +168,7 @@
     $('route').textContent=sample?'Образец листа':section==='self'&&!data.character?'Регистрация':titles[section];
     $('hub').hidden=home;
     window.PPKGraph.play(home&&!paused,reduced);
+    window.PPKMatrix.state(home,paused,reduced);
     document.body.classList.toggle('inside',!home);
     page.replaceChildren();updateDisplay();
     if(home)return;
@@ -174,8 +176,8 @@
     else if(section==='self'&&!offline&&connected===null)page.append(el('div','paper pending-link','Запрос личного дела…'));
     else if(section==='self')application();
     else if(section==='tasks'||section==='trade'){
-      if(!data.character)locked();
-      else if(section==='trade')trading(data.character);
+      if(section==='trade')trading(data.character);
+      else if(!data.character)locked();
       else tasks();
     } else directory(section==='files');
   }
@@ -334,10 +336,23 @@
     return room?room.evoTake(payload,signal):api.request('evo/take',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
   }
+  // The old trade archive describes local supply. Only offers signed by the
+  // room's market endpoint can change a character's money or inventory.
+  const shop={place:'chinatown',type:'',supply:'',find:'',tab:'catalog'};
   function trading(character) {
     const paper=el('section','paper trading'),head=title('Торговля','','h1'),market=el('div','exchange');
-    head.append(button('Инвентарь →',()=>go('self',1)));
+    const tabs=el('div','trade-tabs');
+    const assigned=character?.inventory?.offers?.length||0;
+    if(!character)shop.tab='catalog';
+    if(character){
+      for(const [id,text] of [['catalog','Каталог'],['offers','Мои предложения · '+assigned]]){
+        const tab=button(text,()=>{shop.tab=id;draw();});
+        tab.setAttribute('aria-pressed',String(shop.tab===id));tabs.append(tab);
+      }
+      head.append(tabs,button('Инвентарь →',()=>go('self',1)));
+    }
     paper.append(head,market);page.append(paper);
+    if(shop.tab==='catalog'){directoryOfGoods(market);return;}
     const inventory=window.PPKInventoryModel.upgrade(structuredClone(character.inventory));
     const problem=window.PPKInventoryModel.validate(inventory);
     if(problem){market.textContent=problem;return;}
@@ -356,6 +371,55 @@
           throw e;
         }finally{clearTimeout(timer);saving=false;}
       }});
+  }
+
+  function directoryOfGoods(root){
+    root.classList.add('trade-index');
+    const db=window.PPKCatalog;
+    if(!db?.goods){root.append(el('p','field-note','Не удалось загрузить каталог. Обновите страницу.'));return;}
+    const filters=el('div','trade-controls'),search=el('input'),count=el('span'),list=el('div','stock');
+    const levels=['В избытке','В наличии','Мало','Дефицит','Нет сведений'];
+    const norm=s=>s.toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+    const indexed=db.goods.map(g=>[g,norm([g.name,g.companyName,g.company,g.line,g.summary,g.where,g.type,db.types[g.type],...g.aliases,...g.tags,...g.talons].join(' '))]);
+    function select(key,label,options){
+      const input=el('select');input.setAttribute('aria-label',label);
+      for(const [id,name] of options)input.add(new Option(name,id));
+      input.value=shop[key];input.addEventListener('change',()=>{shop[key]=input.value;show();});filters.append(input);
+      return input;
+    }
+    search.type='search';search.placeholder='Название, марка, назначение…';search.value=shop.find;
+    search.setAttribute('aria-label','Поиск товара');search.addEventListener('input',()=>{shop.find=search.value;show();});
+    filters.append(search);
+    select('place','Аванпост',Object.entries(db.places));
+    const cat=select('type','Категория',[['','Все категории'],...Object.entries(db.types)]);
+    const supply=select('supply','Наличие',[['','Любое наличие'],...Object.entries(levels)]);
+    count.setAttribute('role','status');
+    const meta=el('div','trade-meta');
+    meta.append(count,button('Сбросить фильтры',()=>{
+      shop.type=cat.value=shop.supply=supply.value=shop.find=search.value='';show();search.focus();
+    },'reset-stock'));
+    root.append(filters,meta,list);
+    function show(){
+      const words=norm(shop.find).split(/\s+/);
+      list.replaceChildren();let total=0;
+      for(const [g,index] of indexed){
+        const regional=g.market[shop.place];
+        if((shop.type&&shop.type!==g.type)||(shop.supply&&Number(shop.supply)!==regional.level)||!words.every(x=>index.includes(x)))continue;
+        const row=el('details','stock-row'),summary=el('summary');
+        const status=el('span','stock-level',levels[regional.level]);status.dataset.level=regional.level;
+        const name=el('strong','',g.name);
+        summary.append(el('span','stock-class',g.type),name,el('span','stock-brand',g.companyName||g.company),status);
+        const info=el('div','stock-info');
+        info.append(el('small','', [db.types[g.type],g.companyName,g.line,g.rarity,g.unit].filter(Boolean).join(' · ')),
+          el('p','',g.summary),el('b','',db.places[shop.place]+' · '+g.talons.join(' / ')),
+          el('p','',regional.exchange),el('small','',g.where));
+        row.append(summary,info);list.append(row);total++;
+      }
+      count.textContent='Позиций '+total+' / '+indexed.length;
+      if(!total)list.append(el('p','field-note','Ничего не найдено. Измените запрос или сбросьте фильтры.'));
+      list.scrollTop=0;
+    }
+    show();
   }
 
   function sheet(character) {
@@ -496,12 +560,13 @@
     document.body.classList.toggle('quiet',reduced);
     const resume=paused;paused=false;
     window.PPKGraph.play(section==='home',reduced);
+    window.PPKMatrix.state(section==='home',false,reduced);
     setStatus();
     if(resume)refresh();
   }
   window.addEventListener('message',e=>{
     if(e.source!==window.parent||e.origin!==location.origin||e.data?.type!=='ppk:evo:sleep')return;
-    paused=true;window.PPKGraph.play(false,true);
+    paused=true;window.PPKGraph.play(false,true);window.PPKMatrix.state(false,true,true);
     page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
     if(!saving){++rev;controller?.abort();controller=null;}
   });

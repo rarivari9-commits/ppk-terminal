@@ -120,7 +120,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   const {width, height} = layout;
   // The photographed pick map contains detached fragments on the TV base.
   // Expanding that entire box for touch made most of the screen a dial.
-  const objects={...layout.objects,volume:[801,405,28,25],radio:[157,509,178,106]};
+  const objects={...layout.objects,volume:[801,405,28,25],radio:[157,509,178,106],
+    audio1:[689,643,82,27],audio2:[277,632,91,29],audio3:[178,625,87,29]};
   const radio=window.PPKRadio.face();
   const layer = document.createElement('canvas');
   layer.setAttribute('aria-hidden', 'true');
@@ -816,7 +817,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.fillStyle='#0b0f10';ctx.fillRect(0,0,vw,vh);
     const phase=bayMoving?clamp((t-bayMoving.start)/700,0,1):1;
-    const mix=phase*phase*(3-2*phase);
+    const mix=phase**3*(10+phase*(-15+6*phase));
     ctx.save();
     if(bayMoving)ctx.translate(-bayMoving.sign*(1-mix)*vw*.19,0);
     if(inBay)drawBay(t);else drawHome(t);
@@ -868,12 +869,41 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.fillStyle=shade;ctx.fillRect(0,0,165,84);
     ctx.restore();
   }
+  // The desk image contains two small decorative tapes. Seat a movable
+  // face over each one and use a neighbouring strip of wood when lifted.
+  const tableAudio=['audio1','audio2','audio3'];
+  function drawAudio(){
+    for(const id of tableAudio){
+      const [x,y,w,h]=objects[id],p=window.PPKRadio.travel(id);
+      ctx.save();
+      if(id!=='audio3'&&p>0){
+        const srcX=Math.round((view.x+x*view.scale)*dpr),srcY=Math.round((view.y+(y-11)*view.scale)*dpr);
+        const sw=Math.round(w*view.scale*dpr),sh=Math.max(1,Math.round(view.scale*dpr*5));
+        if(sw>0)ctx.drawImage(layer,srcX,srcY,sw,sh,x-1,y-2,w+2,h+4);
+      }
+      if(p<1){
+        const f=p*p*(3-2*p);
+        ctx.translate(x+w/2+(247-x-w/2)*f,y+h/2+(562-y-h/2)*f-52*Math.sin(f*Math.PI));
+        ctx.rotate((id==='audio3'?-.045:.012)*(1-f));
+        ctx.scale(1-.35*f,1+f*.42);
+        ctx.globalAlpha=Math.min(1,(1-p)*9);
+        ctx.fillStyle='#0b0c0a';ctx.fillRect(-w/2,-h/2+4,w,h);
+        ctx.fillStyle=id==='audio3'?'#514134':'#302f28';ctx.fillRect(-w/2,-h/2,w,h-4);
+        ctx.fillStyle=displayBits?'#c2af8a':'#68614c';ctx.fillRect(-w*.44,-h*.43,w*.88,h*.47);
+        ctx.fillStyle=id==='audio3'?'#a33822':id==='audio1'?'#987333':'#396353';ctx.fillRect(-w*.44,-h*.19,w*.88,4);
+        ctx.fillStyle='#151916';ctx.font='bold 6px monospace';ctx.textAlign='center';
+        ctx.fillText(id==='audio3'?'РАДИОЗАПИСЬ 01':'ЧИСТАЯ 0'+id.slice(-1),0,-h*.24);
+        for(const x of [-.25,.25]){ctx.beginPath();ctx.ellipse(w*x,1,6,3,0,0,Math.PI*2);ctx.fill();}
+      }
+      ctx.restore();
+    }
+  }
   function drawHome(t) {
     ctx.translate(view.x, view.y);
     ctx.scale(view.scale, view.scale);
     advanceEnvironment(t);
     for(let i=travel.length-1;i>=0;i--)if(t>=travel[i].start+travel[i].duration)travel.splice(i,1);
-    snow(t);drawScreen(t);drawRadio();
+    snow(t);drawScreen(t);drawRadio();drawAudio();
     const selectedBox=homeBox(selected);
     if (selectedBox && selected !== inserted && !focused && !keys.includes(selected)) {
       const [x,y,w,h] = selectedBox;
@@ -896,7 +926,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function loop(t){
     raf=0;
     if(document.hidden||suspended)return;
-    const motion=cabinet.busy()||bayMoving||bayLightFade||stationMotion||shotMove||(!inBay&&(travel.length||curtainMove||lightFade));
+    const motion=window.PPKRadio.busy()||cabinet.busy()||bayMoving||bayLightFade||stationMotion||shotMove||(!inBay&&(travel.length||curtainMove||lightFade));
     const live=motion||(!inBay&&!video?.paused&&video)||effects;
     const step=motion?1000/60:video&&!video.paused?1000/30:1000/20;
     if(dirty || t-lastDraw>=step-.5){
@@ -945,6 +975,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     const x = (e.clientX-currentBounds.left-view.x)/view.scale;
     const y = (e.clientY-currentBounds.top-view.y)/view.scale;
+    for(const id of tableAudio){
+      const [l,t,w,h]=objects[id];
+      if(x>=l&&x<=l+w&&y>=t-4&&y<=t+h+5&&window.roomGame.canInteract(id))return id;
+    }
     const [rx,ry,rw,rh]=objects.radio;
     if(x>=rx&&x<rx+rw&&y>=ry-6&&y<ry+rh)return 'radio';
     const ix=Math.floor(x/2),iy=Math.floor(y/2);

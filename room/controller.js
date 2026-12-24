@@ -134,7 +134,10 @@
     else reveal();
   }
   const labels = {
-    radio:['Магнитофон «Волна»','Нажмите',()=>window.PPKRadio.playing()?'Открыть управление магнитофоном':'Прослушать радиозапись 01'],
+    radio:['Магнитофон «Волна»','Нажмите',()=>window.PPKRadio.current()?'Открыть управление магнитофоном':'Выбрать кассету для пустого отсека'],
+    audio3:['Радиозапись 01','Нажмите','Вставить кассету в «Волну»'],
+    audio1:['Чистая кассета 01','Нажмите','Вставить в «Волну» · без записи'],
+    audio2:['Чистая кассета 02','Нажмите','Вставить в «Волну» · без записи'],
     tv:['Телевизор','Нажмите','Открыть экран кинескопа'],
     vcr:['Видеомагнитофон','Нажмите · удерживайте','Пауза или воспроизведение · удерживайте, чтобы извлечь кассету'],
     rewind:['Перемотка назад','Нажмите или удерживайте','Нажатие — 10 секунд назад. Удержание — непрерывная перемотка.'],
@@ -635,7 +638,7 @@
       await wait(state.effects?1450:540);
     }
     if(serial!==journeySerial || !await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
-    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=26') :
+    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=27') :
       (window.PPK_TERMINAL_URL||'terminal/index.html?v=24'),location.href);
     if(archiveId(id))target.hash=id;
     checkpoint(true);
@@ -867,6 +870,8 @@
   });
   let evoBusyUntil=0, screenReadyAt=0, screenReadyTimer=0;
   function canInteract(id) {
+    if(/^audio[123]$/.test(id))return !window.PPKRadio.busy()&&window.PPKRadio.current()!==id;
+    if(id==='radio')return !window.PPKRadio.busy();
     if(isCabinetPart(id))return !!window.PPKCabinet?.isOpen() && !!window.PPKCabinet.label(id);
     return id!=='evoScreen' || (state.evoAccepted && performance.now()>=screenReadyAt);
   }
@@ -950,6 +955,11 @@
       persist();
     } else if (Object.hasOwn(windDirections,id)) startWind(id,false);
     else if (id==='volume') {changeVolume(volume>=1?-1:.2);}
+    else if (/^audio[123]$/.test(id)) {
+      window.PPKRadio.load(id).then(done=>{
+        if(done&&!panel&&!journey&&!scene('getBay')&&!window.PPKCabinet?.isOpen()&&!window.PPKCollection?.isOpen())showPanel('radio-panel');
+      });
+    }
     else if (id==='radio') {showPanel('radio-panel');}
     else if (id==='tv') {sound('tv');openMovie();}
     else if (id==='vcr') {
@@ -1202,6 +1212,6 @@
       finishDismissal();
     });
   }
-  window.roomGame={canInteract,hover,press,release,cancel,activate,eject,ready,changeVolume,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || !!(panel || journey || window.PPKCollection?.isOpen())};
+  window.roomGame={canInteract,hover,press,release,cancel,activate,eject,ready,changeVolume,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || window.PPKRadio.busy() || !!(panel || journey || window.PPKCollection?.isOpen())};
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',bind,{once:true}); else bind();
 })();

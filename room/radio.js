@@ -12,7 +12,7 @@
   panel.hidden=true;
   panel.setAttribute('role','dialog');
   panel.setAttribute('aria-modal','true');
-  panel.setAttribute('aria-label','Кассетный магнитофон «Волна». Радиозапись 01');
+  panel.setAttribute('aria-label','Кассетный магнитофон «Волна»');
   panel.innerHTML=`
     <div class="radio-machine">
       <i class="radio-handle"></i>
@@ -21,14 +21,24 @@
       <input id="radio-position" aria-label="Положение ленты" type="range" min="0" max="402.82" step="0.1" value="0">
       <input id="radio-volume" aria-label="Громкость магнитофона" type="range" min="0" max="100" step="1" value="85">
       <button type="button" class="radio-retreat" aria-label="Отодвинуться от магнитофона"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8 8 8-8"/></svg></button>
-      <span class="radio-how"></span>
-      <span class="radio-fault" role="status" hidden></span>
+      <button type="button" class="radio-door" aria-label="Выбрать кассету"></button>
+      <div class="radio-caddy" aria-hidden="true" hidden><span></span></div>
+    </div>
+    <div class="tape-picker">
+      <div class="radio-stock" role="group" aria-label="Выбор кассеты"></div>
+      <div class="radio-fault" role="status" hidden></div>
+    </div>
+    <div class="tooltip radio-how" hidden>
+      <span class="tip-heading"><svg aria-hidden="true"><use href="#ico-tape"/></svg><strong>Магнитофон «Волна»</strong></span>
+      <span class="deck-help"></span>
+      <span class="deck-action"></span>
     </div>`;
   const captions=document.createElement('div');
   captions.id='radio-captions';
   captions.hidden=true;
   const audio=new Audio();
   audio.id='radio-recording';audio.preload='none';
+  if(/^https?:$/.test(location.protocol))audio.crossOrigin="anonymous";
   panel.append(audio);
   document.body.append(panel,captions);
   const el=sel=>panel.querySelector(sel);
@@ -37,9 +47,17 @@
   const two=n=>String(Math.floor(n)).padStart(2,'0');
   const clock=t=>two(t/60)+':'+two(t%60);
   const key='ppk.radio.01';
+  const stock=el('.radio-stock'),door=el('.radio-door'),caddy=el('.radio-caddy');
+  const tapes=[
+    {id:'audio3',name:'Радиозапись 01',color:'#a74b30'},
+    {id:'audio1',name:'Чистая 01',color:'#aa863d',blank:true},
+    {id:'audio2',name:'Чистая 02',color:'#347865',blank:true}
+  ];
+  let tape=null,transfer=null,library=[],radioTime=0;
   let saved;
   try {saved=JSON.parse(localStorage.getItem(key))||{};}catch{saved={};}
-  let cursor=clamp(Number(saved.time)||0,0,402.82),volume=clamp(Number(saved.volume??85)||0,0,100);
+  radioTime=clamp(Number(saved.time)||0,0,402.82);
+  let cursor=0,volume=clamp(Number(saved.volume??85)||0,0,100);
   let training=true,effects=true,enabled=true,held='',wind=null,bookmark=0,lastPaint=-1,anim=0;
   let close,playFocus,rev=0,desired=cursor,liveLine='',loaded=false,stamp=0,transition;
   let context,balance,vu,samples,level=0;
@@ -50,7 +68,8 @@
   function checkpoint(force=false){
     if(!force && performance.now()-bookmark<1800)return;
     bookmark=performance.now();
-    try {localStorage.setItem(key,JSON.stringify({time:audio.ended?0:hub(),volume}));} catch {}
+    if(tape?.id==='audio3')radioTime=audio.ended?0:hub();
+    try {localStorage.setItem(key,JSON.stringify({time:radioTime,volume}));} catch {}
   }
   function paintTools(c){
     function rect(x,y,w,h,fill,r=0,stroke='',lw=1){
@@ -202,6 +221,21 @@
       const seconds=hub(),fraction=clamp(seconds/duration(),0,1),playing=moving();
       c.setTransform(scale,0,0,scale,0,0);
       c.clearRect(0,0,W,H);c.drawImage(base,0,0,W,H);
+      if(!tape){
+        rect(365,98,346,206,grad(365,98,365,304,'#060908','#1e2826','#101111'),8,'#67685a');
+        for(const x of [453,623]){
+          ring(x,211,27,'#0c0f0f','#333e38',3);ring(x,211,15,'#161b18','#8b8b72',2);
+          for(let a=0;a<6;a++)ring(x+Math.cos(a*PI/3)*13,211+Math.sin(a*PI/3)*13,3,'#999783');
+          ring(x,211,6,'#a8a699');
+        }
+        rect(492,268,92,28,'#0a0c0a',6,'#605e53');
+        for(let i=0;i<5;i++)line(504+i*16,271,504+i*16,292,'#4e4b40',5);
+        label('ВСТАВЬТЕ КАССЕТУ',538,144,21,'#c2bb95','bold','monospace');
+      }else{
+        rect(387,118,302,63,'#d7cdb1',4);
+        rect(387,155,302,19,tape.color);rect(387,176,302,4,tape.color);
+        c.save();c.textAlign='center';c.textBaseline='middle';c.font='italic bold 22px Georgia, serif';
+        c.fillStyle='#252823';c.fillText(tape.name,536,137,284);c.restore();
       // Supply and take-up reels have complementary tape areas. Angular speed
       // follows the inverse of the winding radius, also when scrubbed manually.
       for(let i=0;i<2;i++){
@@ -213,6 +247,7 @@
         ring(0,0,8,'#090d0c','#555442',1.5);c.restore();
         const q=43*(r-1);
         rect(i?582-q:494,195,q,32,'#312317',1);
+      }
       }
       rect(358,90,361,222,glass,8);
       rect(843,170,22,18,'#4e4e41',8);
@@ -228,7 +263,7 @@
       ring(854,174,7,'#211d15','#a18760');
       rect(759,44,190,145,grad(763,42,943,118,'#fff7dd2a','#fff2dd05','#fff6e819'),4);
       const color=playing?'#ffe39a':'#d6b479';
-      label(audio.error?'– – –':clock(seconds),851,246,39,color,'bold','monospace');
+      label(!tape||tape.blank||audio.error?'– – –':clock(seconds),851,246,39,color,'bold','monospace');
       ring(773,246,5.5,playing?'#ff6430':'#70412c');
       if(playing){ring(773,246,11,'#ff592736');ring(773,246,17,'#ff6c171a');}
       const needle=56+660*fraction;
@@ -275,7 +310,7 @@
   }
   function subtitle(){
     const t=hub();
-    const line=training&&loaded&&!wind&&!audio.ended&&(moving()||(!panel.hidden&&t>0))
+    const line=tape?.id==='audio3'&&training&&loaded&&!wind&&!audio.ended&&(moving()||(!panel.hidden&&t>0))
       ?window.PPK_RADIO_CUES?.find(([start,end])=>t>=start&&t<end)?.[2]||'':'';
     if(liveLine===line)return;
     const previous=captions.lastElementChild;
@@ -358,12 +393,19 @@
     }).catch(()=>{source=null;return url;});
   }
   async function play(){
+    if(transfer||!tape||tape.blank)return;
     const ticket=++playTicket;
     playFocus?.();connect();fault('');
     if(!audio.hasAttribute('src')||audio.error){
       fault('Запуск ленты…');
-      const path=recording();
-      const resolved=typeof path==='string'?path:await path;
+      let resolved;
+      try{
+        const path=tape.item?window.PPKCollection.cassetteSource(tape.item):recording();
+        resolved=typeof path==='string'?path:await path;
+      }catch{
+        if(ticket===playTicket)fault('Не удалось получить запись из коллекции. Проверьте вход и попробуйте ещё раз.');
+        return;
+      }
       if(ticket!==playTicket)return;
       audio.src=resolved;
       audio.load();
@@ -387,6 +429,7 @@
     audio.pause();checkpoint(true);sync(true);
   }
   function perform(id){
+    if(transfer||!tape||tape.blank)return;
     if(id==='play'){noise('play');play();}
     if(id==='pause'){noise('pause');if(moving())pause();else play();}
     if(id==='stop'){noise('stop');pause();seek(0);checkpoint(true);}
@@ -404,7 +447,7 @@
     held='';sync(true);
   }
   function windDown(e,id){
-    if(!loaded||e.button!==0||!e.isPrimary||wind)return;
+    if(transfer||!tape||!loaded||e.button!==0||!e.isPrimary||wind)return;
     const button=e.currentTarget;
     button.setPointerCapture(e.pointerId);
     held=id;sync(true);
@@ -462,17 +505,18 @@
     if(e.target.matches('input')||e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
     if(e.key==='ArrowDown'){e.preventDefault();close?.();}
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();perform(e.key==='ArrowLeft'?'back':'forward');}
-    if(e.code==='Space'){e.preventDefault();perform('pause');}
+    if(e.code==='Space'&&!e.target.closest('.radio-stock,.radio-door,.radio-retreat')){e.preventDefault();perform('pause');}
   };
   panel.onpointerdown=()=>panel.classList.remove('radio-keyboard');
   panel.onclick=e=>{if(e.target===panel)close?.();};
   el('.radio-retreat').onclick=()=>close?.();
   audio.onloadedmetadata=()=>{
+    if(!tape||!audio.hasAttribute('src'))return;
     loaded=true;position.max=String(duration());
     if(desired!==null)seek(desired>=duration()?0:desired);
     sync(true);
   };
-  audio.onerror=()=>{loaded=false;fault('Запись не читается. Нажмите «Пуск», чтобы повторить.');};
+  audio.onerror=()=>{if(!audio.hasAttribute('src'))return;loaded=false;fault('Запись не читается. Нажмите «Пуск», чтобы повторить.');};
   audio.onplaying=()=>{fault('');sync(true);};
   audio.onwaiting=()=>{if(!wind&&!audio.seeking)fault('Запуск ленты…');};
   audio.onpause=()=>{if(!audio.error)fault('');checkpoint(true);sync(true);};
@@ -484,10 +528,94 @@
   });
   window.addEventListener('pagehide',pause);
   window.addEventListener('blur',()=>cancelWind());
+  function guide(){
+    const visible=training&&!panel.hidden;
+    if(!visible){window.roomProjection?.hide(how,true);return;}
+    const touch=matchMedia('(pointer:coarse)').matches;
+    el('.deck-help').textContent=!tape?'Выберите кассету под магнитофоном.':tape.blank?'На этой ленте нет записи. Нажмите на отсек, чтобы извлечь её.':
+      'Пуск включает запись. Удерживайте ◀◀ или ▶▶ для перемотки.';
+    el('.deck-action').textContent=touch?'Коснитесь фона, чтобы отодвинуться':'↓  Отодвинуться';
+    window.roomProjection?.show(how);
+  }
+  function rack(){
+    const active=document.activeElement?.dataset?.cassette;
+    stock.replaceChildren();
+    for(const entry of [...tapes,...library]){
+      const current=tape?.id===entry.id;
+      const button=document.createElement('button');
+      button.type='button';button.dataset.cassette=entry.id;
+      button.style.setProperty('--label',entry.color);
+      button.textContent=current?'Извлечь · '+entry.name:entry.name;
+      button.title=current?'Вернуть кассету':('Вставить · '+entry.name);
+      button.setAttribute('aria-pressed',String(current));button.disabled=!!transfer;
+      button.onclick=()=>load(current?null:entry.id);
+      stock.append(button);
+      if(active===entry.id&&!button.disabled)button.focus({preventScroll:true});
+    }
+    door.disabled=!!transfer;
+    door.setAttribute('aria-label',tape?'Извлечь · '+tape.name:'Выбрать кассету');
+    door.title=door.getAttribute('aria-label');
+    for(const button of panel.querySelectorAll('[data-deck]'))button.disabled=!!transfer||!tape||!!tape.blank;
+    guide();
+  }
+  function travel(id){
+    if(transfer?.entry.id===id){
+      const f=clamp((performance.now()-transfer.since)/transfer.ms,0,1);
+      return transfer.enter?f:1-f;
+    }
+    return Number(tape?.id===id);
+  }
+  function move(entry,enter){
+    const ms=effects?(panel.hidden?755:425):1;
+    transfer={entry,enter,since:performance.now(),ms};
+    rack();noise(enter?'audio1':'tape');
+    if(!panel.hidden&&effects){
+      caddy.hidden=false;caddy.style.setProperty('--label',entry.color);
+      caddy.firstElementChild.textContent=entry.name;
+      const steps=[{transform:'translate(-20%,145%) scale(1.13) rotate(-8deg)',opacity:0},
+        {transform:'translate(0,42%) scale(1.18) rotate(-3deg)',opacity:1,offset:.46},
+        {transform:'none',opacity:1}];
+      caddy.animate(steps,{duration:ms,direction:enter?'normal':'reverse',easing:'cubic-bezier(.36,.02,.56,1)'});
+    }
+    return new Promise(resolve=>setTimeout(resolve,ms));
+  }
+  function unload(){
+    pause();loaded=false;desired=cursor=0;tape=null;
+    audio.removeAttribute('src');audio.load();position.max='402.82';sync(true);
+  }
+  async function load(id){
+    if(transfer)return false;
+    const entry=[...tapes,...library].find(n=>n.id===id);
+    if(id&&!entry)return false;
+    if(tape===entry)return true;
+    const focusInside=panel.contains(document.activeElement);
+    if(tape){
+      const old=tape;unload();await move(old,false);
+    }
+    if(entry){
+      await move(entry,true);
+      if(!entry.item||library.some(n=>n.item===entry.item)){
+        tape=entry;desired=cursor=id==='audio3'?radioTime:0;
+      }
+    }
+    transfer=null;caddy.hidden=true;
+    fault(tape?.blank?'Чистая лента · запись отсутствует':'');
+    sync(true);window.roomScene?.refreshRadio(true);
+    rack();
+    if(focusInside&&!panel.hidden)(tape&&!tape.blank?el('[data-deck="play"]'):door).focus({preventScroll:true});
+    return true;
+  }
+  door.onclick=()=>tape?load(null):stock.firstElementChild?.focus();
+  window.addEventListener('ppk:collection-changed',event=>{
+    library=event.detail.items.filter(i=>(i.kind||'cassette')==='cassette').map(i=>({
+      id:'item-'+i.id,item:i.id,name:i.title,color:/^#[0-9a-f]{6}$/i.test(i.color)?i.color:'#72a9a0'
+    }));
+    if(tape?.item&&!library.some(n=>n.item===tape.item))unload();
+    if(!panel.hidden)rack();
+  });
   function prefs(state){
     training=state.training;effects=state.effects;enabled=state.sound;
-    how.hidden=!training;
-    how.textContent='Удерживайте ◀◀ или ▶▶ для перемотки. Нажмите ↓, чтобы отодвинуться.';
+    guide();
     captions.hidden=!training;
     if(!training){liveLine='';captions.replaceChildren();}
     mix();sync(true);
@@ -528,17 +656,16 @@
     }
     panel.hidden=false;document.body.classList.add('radio-open');
     window.roomScene?.setSuspended(true);
-    el('[data-deck="play"]').focus({preventScroll:true});
-    sync(true);motion(true);
-    if(!audio.hasAttribute('src')||audio.error){noise('audio1');play();}
-    else noise('tape');
+    rack();window.PPKCollection?.refresh();
+    (tape&&!tape.blank?el('[data-deck="play"]'):stock.firstElementChild).focus({preventScroll:true});
+    sync(true);motion(true);noise('tape');
   }
   async function hide(){
-    cancelWind();checkpoint(true);
+    cancelWind();checkpoint(true);window.roomProjection?.hide(how,true);
     await motion(false);
     panel.hidden=true;document.body.classList.remove('radio-open');
-    clearTimeout(repaint);subtitle();
+    clearTimeout(repaint);subtitle();guide();
     window.roomScene?.setSuspended(false);
   }
-  window.PPKRadio={face,prefs,open,hide,pause,playing:moving};
+  window.PPKRadio={face,prefs,open,hide,pause,playing:moving,load,travel,busy:()=>!!transfer,current:()=>tape?.id};
 })();
