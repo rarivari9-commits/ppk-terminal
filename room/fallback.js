@@ -352,8 +352,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   const cache=new Map(),curtainCache=new Map();
   let lightBits=7, displayBits=7, curtainClosed=false, curtainAmount=0;
   let curtainMove=null,lightFade=null,lastState=null;
-  let bounceAt=-1,bounceMask=-1,bounceVideo=null;
-  const rgb=[0,0,0,0];
+  let bounceAt=-1,bounceMask=-1,bounceVideo=null,bounceTime=-1,bounceReady=false;
+  const rgb=[0,0,0,0,0,0];
   const lightLayouts=layout.lightMask;
   const glowLayers=lightLayouts?['multiply','screen'].map(operation=>{
     const canvas=document.createElement('canvas');canvas.width=lightLayouts.w;canvas.height=lightLayouts.h;
@@ -479,8 +479,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function drawBounce(t,bundle){
     if(!video||!effects||!bundle||!hasImage(bundle.detail)||!window.PPK_PHOSPHOR||!lightLayouts)return;
-    if(t-bounceAt>=180||bounceMask!==bundle.bits||bounceVideo!==video||bounceAt<0){
-      bounceAt=t;bounceMask=bundle.bits;bounceVideo=video;
+    const ready=video.readyState>=2&&!video.seeking;
+    const due=video.paused?bounceTime!==video.currentTime:t-bounceAt>=115;
+    if(due||ready!==bounceReady||bounceMask!==bundle.bits||bounceVideo!==video||bounceAt<0){
+      bounceReady=ready;
+      bounceAt=t;bounceTime=video.currentTime;bounceMask=bundle.bits;bounceVideo=video;
       window.PPK_PHOSPHOR.sample(video,rgb,true);
       const idle=[.49,.90,.84];
       const deltas=idle.map((v,i)=>rgb[i]*rgb[3]-v*2.35);
@@ -588,7 +591,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const bits=Number(stationLamp)|(lightBits&1?2:0)|(lightBits&4)|(curtainClosed?8:0);
     if(!bayCache.has(bits)){
       bayCache.set(bits,{bits, photo:loadAsset('env-evo-room-'+bits+'.webp'),
-        sprites:stationAtlas??=loadAsset('evo-atlas-28.webp')});
+        sprites:stationAtlas??=loadAsset('evo-atlas-29.webp')});
       if(bayCache.size>2)for(const k of bayCache.keys()){
         if(k!==bits && k!==lastBay?.bits){bayCache.delete(k);break;}
       }
@@ -615,15 +618,15 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     return poses?.[tiltIndex(id,poses.length)];
   }
   function bayHull(id){
-    return antennaPose(id)?.hull || (stationProgress>.52?bayLayout.acceptedHulls?.[id]:null) || bayLayout.hulls?.[id];
+    return antennaPose(id)?.hull || (stationProgress>.61?bayLayout.acceptedHulls?.[id]:null) || bayLayout.hulls?.[id];
   }
   function bayBox(id){
-    return antennaPose(id)?.rect || (stationProgress>.52 ? bayLayout?.acceptedObjects?.[id] : null) || bayLayout?.objects?.[id];
+    return antennaPose(id)?.rect || (stationProgress>.61 ? bayLayout?.acceptedObjects?.[id] : null) || bayLayout?.objects?.[id];
   }
   function bayAnchor(id){
     const r=bayBox(id);
     if(!r || !bayLayout)return null;
-    const a=antennaPose(id)?.anchor || (stationProgress>.52?bayLayout.acceptedAnchors?.[id]:null)||bayLayout.anchors?.[id];
+    const a=antennaPose(id)?.anchor || (stationProgress>.61?bayLayout.acceptedAnchors?.[id]:null)||bayLayout.anchors?.[id];
     return a||[r[0]+r[2]/2,r[1]+r[3]/2];
   }
   function setBay(open,instant=false){
@@ -669,7 +672,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const to=Number(value);
     if(instant||!effects||Math.abs(to-stationProgress)<.0001){
       stationProgress=to;stationMotion=null;
-    }else stationMotion={from:stationProgress,to,start:performance.now(),duration:Math.abs(to-stationProgress)*(window.PPK_EVO_TRAVEL_MS||2400)};
+    }else stationMotion={from:stationProgress,to,start:performance.now(),duration:Math.abs(to-stationProgress)*(window.PPK_EVO_TRAVEL_MS||4600)};
     refresh();
   }
   function drawTile(img,tile){
@@ -749,8 +752,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const shade=ctx.createRadialGradient(0,0,50,0,0,344);
     shade.addColorStop(0,'#000d');shade.addColorStop(.71,'#0009');shade.addColorStop(1,'#0000');
     ctx.fillStyle=shade;ctx.fillRect(-350,-350,700,700);ctx.restore();
-    const rotor=Math.round(clamp((p-.51)/.43,0,1)*(L.rotor.length-1));
-    const drive=clamp(p/.53,0,1)*(L.drive.length-1);
+    const rotor=Math.round(clamp((p-.62)/.345,0,1)*(L.rotor.length-1));
+    const drive=clamp(p/.626,0,1)*(L.drive.length-1);
     // Interpolate projected positions between baked poses. The cap comes
     // to rest before the plug reaches its socket, in both directions.
     function move(tiles,n){
@@ -775,9 +778,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     move(L.cap,Math.min(drive,L.cap.length-1));
     ctx.restore();
     drawEvoScreen(t);
-    if(p>.86){
+    if(p>.882){
       ctx.save();
-      const f=clamp((p-.86)/.14,0,1);
+      const f=clamp((p-.882)/.118,0,1);
       ctx.globalCompositeOperation='lighter';
       const beam=ctx.createLinearGradient(0,274,0,100);
       beam.addColorStop(0,'rgba(70,255,177,'+f*.23+')');beam.addColorStop(1,'rgba(30,217,155,0)');
@@ -874,35 +877,71 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       }
     }
   }
-  // The desk photograph predates the portable set. Project its shared
-  // faceplate onto the desk plane and shade it with the local lamp state.
+  // Project the same transport onto the bench in software mode. Hit
+  // testing and readout anchors use the exact affine map of this face.
+  const keyNames=['back','play','forward','pause','stop'];
+  const deckAreas={'deck-volume':[124,44,35,34],'deck-door':[54,10,67,40]};
+  keyNames.forEach((name,i)=>{deckAreas['deck-'+name]=[5+i*22.6,61,22.6,21];});
+  function deckBox(id){
+    const r=deckAreas[id];if(!r)return;
+    const [x,y,w,h]=r;
+    return [157+x+.092*y,524+y-.035*(x+w),w+.092*h,h+.035*w];
+  }
+  function deckHit(x,y,touch){
+    const v=(y-524+.035*(x-157))/(1+.035*.092),u=x-157-.092*v;
+    const pad=touch?4:0;
+    for(const [id,[l,t,w,h]] of Object.entries(deckAreas)){
+      if(u>=l&&u<=l+w&&v>=t-pad&&v<=t+h+pad)return id;
+    }
+    if(u>=0&&u<=181&&v>=-12&&v<=88 || u>=22&&u<=162&&v>=-24&&v<=-12)return 'radio';
+  }
   function drawRadio(){
     if(!onDesk(...objects.radio))return;
     radio.update();
-    ctx.save();
-    ctx.translate(157,524);
-    ctx.transform(1,-.035,.092,1,0,0);
-    const side=ctx.createLinearGradient(0,0,170,0);
-    side.addColorStop(0,'#2e3734');side.addColorStop(.83,displayBits&4?'#545346':'#36382e');
-    side.addColorStop(1,displayBits&1?'#c28345':'#5e5440');
-    // Soft contact shadow on the wooden work surface.
+    ctx.save();ctx.translate(157,524);ctx.transform(1,-.035,.092,1,0,0);
+    const lit=!!(displayBits&4),lamp=!!(displayBits&1);
+    const side=ctx.createLinearGradient(0,0,180,0);
+    side.addColorStop(0,lit?'#3c534e':'#101918');
+    side.addColorStop(.8,lit?'#515a50':'#272722');
+    side.addColorStop(1,lamp?'#c28345':'#50453b');
     ctx.save();ctx.translate(81,85);ctx.scale(1,.125);
     const sh=ctx.createRadialGradient(0,0,0,0,0,112);
     sh.addColorStop(0,'#020304fa');sh.addColorStop(.71,'#020304d1');sh.addColorStop(1,'#00000000');
     ctx.fillStyle=sh;ctx.fillRect(-112,-112,224,224);ctx.restore();
     ctx.fillStyle='#0f1110';ctx.fillRect(13,79,22,10);ctx.fillRect(138,79,22,10);
-    ctx.beginPath();ctx.moveTo(1,2);ctx.lineTo(13,-9);ctx.lineTo(175,-9);ctx.lineTo(165,2);ctx.closePath();
+    ctx.beginPath();ctx.moveTo(0,2);ctx.lineTo(17,-11);ctx.lineTo(180,-11);ctx.lineTo(165,2);ctx.closePath();
     ctx.fillStyle=side;ctx.fill();
-    ctx.beginPath();ctx.moveTo(165,0);ctx.lineTo(175,-9);ctx.lineTo(176,72);ctx.lineTo(163,84);ctx.closePath();
-    ctx.fillStyle=displayBits&1?'#6a4225':'#211f19';ctx.fill();
-    ctx.strokeStyle='#242824';ctx.lineWidth=5;ctx.lineJoin='round';
-    ctx.beginPath();ctx.moveTo(24,-3);ctx.lineTo(24,-18);ctx.lineTo(156,-18);ctx.lineTo(156,-3);ctx.stroke();
-    ctx.strokeStyle=displayBits&4?'#938662':'#535346';ctx.lineWidth=1;
-    ctx.beginPath();ctx.moveTo(23,-20);ctx.lineTo(157,-20);ctx.stroke();
-    ctx.drawImage(radio.canvas,0,0,165,84);
+    ctx.beginPath();ctx.moveTo(165,0);ctx.lineTo(180,-11);ctx.lineTo(181,70);ctx.lineTo(163,84);ctx.closePath();
+    ctx.fillStyle=lamp?'#91542c':'#211f19';ctx.fill();
+    ctx.fillStyle=lamp?'#3e2f20':'#0f1313';
+    ctx.save();ctx.translate(168,14);ctx.transform(1,-.73,0,1,0,0);
+    for(let i=0;i<13;i++)ctx.fillRect(0,i*3.6,10,2);
+    ctx.restore();
+    ctx.strokeStyle='#242824';ctx.lineWidth=6;ctx.lineJoin='round';
+    ctx.beginPath();ctx.moveTo(26,-2);ctx.lineTo(26,-19);ctx.lineTo(153,-19);ctx.lineTo(153,-2);ctx.stroke();
+    ctx.strokeStyle=lit?'#938662':'#535346';ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(23,-22);ctx.lineTo(156,-22);ctx.stroke();
+    const glass=radio.canvas;
+    function patch(u,v,w,h,x,y,a,b){
+      ctx.drawImage(glass,u/1000*glass.width,v/560*glass.height,w/1000*glass.width,h/560*glass.height,x,y,a,b);
+    }
+    ctx.drawImage(glass,0,0,165,84);
+    const door=window.PPKRadio.lid();
+    ctx.fillStyle='#0c100f';ctx.fillRect(55,11,65,39);
+    ctx.save();ctx.translate(55,49);ctx.transform(1,0,door*.33,1-.54*door,0,0);
+    patch(344,78,388,248,0,-38,65,38);ctx.restore();
+    // Raised keys and the extended shaft of the dial cast their own small shadows.
+    ctx.fillStyle='#080b0b';ctx.fillRect(4,63,117,16);
+    for(const [i,name] of keyNames.entries()){
+      const x=6+i*22.6,pressed=window.PPKRadio.pressedKey(name);
+      patch(44+i*137,pressed?438:425,134,86,x,pressed?65:62,22,13);
+    }
+    ctx.fillStyle='#090c0a';ctx.beginPath();ctx.arc(141,61,14,0,Math.PI*2);ctx.fill();
+    ctx.save();ctx.beginPath();ctx.arc(138,60,12,0,Math.PI*2);ctx.clip();
+    patch(779,326,152,152,126,48,24,24);ctx.restore();
     const shade=ctx.createLinearGradient(0,0,165,0);
-    shade.addColorStop(0,displayBits&4?'#0c161776':'#020608aa');
-    shade.addColorStop(1,displayBits&1?'#2a11022e':'#070a09b0');
+    shade.addColorStop(0,lit?'#0c16174c':'#0206089e');
+    shade.addColorStop(1,lamp?'#2a11021c':'#070a097a');
     ctx.fillStyle=shade;ctx.fillRect(0,0,165,84);
     ctx.restore();
   }
@@ -936,13 +975,14 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       const [x,y,w,h]=objects[id],p=window.PPKRadio.travel(id),recorded=id==='audio3';
       if(!recorded&&!p)continue;
       if(!recorded&&lastState)showWood(id,x,y,w,h,lastState.photo);
-      if(p>=1)continue;
+      if(p>=.86)continue;
       ctx.save();
-      const f=p*p*(3-2*p);
-      ctx.translate(x+w/2+(247-x-w/2)*f,y+h/2+(562-y-h/2)*f-52*Math.sin(f*Math.PI));
+      const t=Math.min(1,p/.66),f=t*t*(3-2*t);
+      const u=clamp((p-.66)/.2,0,1),slide=u*u*(3-2*u);
+      ctx.translate(x+w/2+(246-x-w/2)*f,y+h/2+(524-y-h/2)*f-40*Math.sin(f*Math.PI)+26*slide);
       ctx.rotate((recorded?-.048:.026)*(1-f));
       ctx.scale((w/94)*(1-.32*f),1+f*1.25);
-      ctx.globalAlpha=Math.min(1,(1-p)*9);
+      ctx.globalAlpha=clamp((.86-p)*14,0,1);
       ctx.fillStyle='#05050680';ctx.beginPath();ctx.ellipse(-4,8,50,7,0,0,Math.PI*2);ctx.fill();
       ctx.fillStyle='#090b0a';ctx.beginPath();ctx.moveTo(-47,1);ctx.lineTo(47,-11);ctx.lineTo(47,-3);
       ctx.lineTo(27,11);ctx.lineTo(-47,11);ctx.closePath();ctx.fill();
@@ -1001,6 +1041,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function homeBox(id){
     if(!id || id==='evo')return null;
+    if(deckAreas[id])return deckBox(id);
     return accepted && stationControls.includes(id)?layout.acceptedPartObjects?.[id]:objects[id];
   }
   function hit(e) {
@@ -1040,8 +1081,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       const [l,t,w,h]=objects[id];
       if(x>=l&&x<=l+w&&y>=t-4&&y<=t+h+5&&window.roomGame.canInteract(id))return id;
     }
-    const [rx,ry,rw,rh]=objects.radio;
-    if(x>=rx&&x<rx+rw&&y>=ry-6&&y<ry+rh)return 'radio';
+    const deck=deckHit(x,y,e.pointerType==='touch');
+    if(deck)return deck;
     const ix=Math.floor(x/2),iy=Math.floor(y/2);
     if(ix<0||iy<0||ix>=pickWidth||iy>=pickHeight)return null;
     const available=id=>id&&window.roomGame.canInteract(id)&&id!==inserted&&!travel.some(move=>id===move.id);
@@ -1084,7 +1125,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   window.PPK_BAY_CONTROLS?.(canvas,{
     inBay:()=>requestedBay, blocked:()=>blocked()||!!shot, move:open=>setBay(open),
     canSwipe:(opening,e)=>{
-      if(e && antennas.includes(hit(e)))return false;
+      if(e){const target=hit(e);if(antennas.includes(target)||target==='deck-volume')return false;}
       if(vw>=vh*.92)return true;
       if(opening)return panCenter<=vw/(overview.scale*2)+2;
       if(inBay||e.pointerType!=='touch')return true;
@@ -1097,6 +1138,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if (pointer === e.pointerId && pressOrigin) {
       const dx = e.clientX-pressOrigin.x, dy = e.clientY-pressOrigin.y;
       const slop=e.pointerType==='touch'?12:9;
+      if(pressOrigin.id==='deck-volume'){
+        if(!panning && Math.hypot(dx,dy)>slop){panning=true;window.roomGame.cancel();}
+        if(panning)window.roomGame.changeDeckVolume(pressOrigin.gain+(dx-dy)*.65,false);
+        return;
+      }
       if(antennas.includes(pressOrigin.id)){
         if(!panning && Math.hypot(dx,dy)>slop){
           panning=true;window.roomGame?.cancel();window.roomGame?.hover(null,e.clientX,e.clientY);
@@ -1133,6 +1179,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     panning = false;
     pointer = e.pointerId;
     pressOrigin = {x:e.clientX,y:e.clientY,id,center:inBay?bayPan:panCenter};
+    if(id==='deck-volume')pressOrigin.gain=window.PPKRadio.volume();
     if(antennas.includes(id)){
       pressOrigin.angle=antennaAngles[id];
       const height=(inBay?bayBox(id)[3]*bayFraming.scale:homeBox(id)[3]*view.scale);
@@ -1172,7 +1219,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   refresh();
   const mediaEvents = ['loadeddata','seeked','timeupdate','pause','ended','emptied'];
   canvas.addEventListener('wheel',e=>{
-    if(hit(e)==='volume'){e.preventDefault();window.roomGame?.changeVolume(e.deltaY<0?.08:-.08);}
+    if(blocked())return;
+    const id=hit(e);
+    if(id==='deck-volume'){e.preventDefault();window.roomGame.changeDeckVolume(window.PPKRadio.volume()+(e.deltaY<0?4:-4));}
+    if(id==='volume'){e.preventDefault();window.roomGame?.changeVolume(e.deltaY<0?.08:-.08);}
   },{passive:false});
   return {
     refreshRadio(){if(!inBay&&!cabinet.active())refresh();},
@@ -1229,6 +1279,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     },
     setVideo(element) {
       if(video===element)return;
+      bounceAt=-1;
       mediaEvents.forEach(name => video?.removeEventListener(name,refresh));
       if(tube)video?.removeEventListener('seeked',tube.invalidate);
       video = element;

@@ -472,7 +472,17 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   dataCup.userData.tooltipAnchor=vec(0,.264,.014);
   const plug=group(dataCup);
   const faceArt=texture(256,1024,(c,w,h)=>{
-    c.fillStyle='#698bdb';c.fillRect(0,0,w,h);
+    const enamel=c.createLinearGradient(0,0,w,0);
+    for(const [x,k] of [[0,'#254884'],[.11,'#4060af'],[.16,'#829dea'],[.22,'#6483da'],[.82,'#607bd0'],[.86,'#4966b2'],[1,'#2e5794']])enamel.addColorStop(x,k);
+    c.fillStyle=enamel;c.fillRect(0,0,w,h);
+    c.strokeStyle='#293e68';c.lineWidth=4;
+    for(const y of [125,911]){
+      c.beginPath();c.moveTo(0,y);c.lineTo(90,y);c.lineTo(105,y-14);c.lineTo(153,y-14);c.lineTo(168,y);c.lineTo(w,y);c.stroke();
+    }
+    for(let i=0;i<15;i++){
+      c.fillStyle=i%4?'#263864':'#a4baff';c.fillRect(54+i*3,821,2,i%3?16:21);
+    }
+    c.fillStyle='#cfebff';c.font='bold 22px monospace';c.fillText('ЧД',149,842);
     for(const x of [24,w-36]){
       c.fillStyle='#334d77';c.fillRect(x,182,13,143);
       c.fillStyle='#b6e775';c.fillRect(x+3,192,7,120);
@@ -487,7 +497,9 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     }
   });
   const cupFace=new T.MeshStandardMaterial({map:faceArt,roughness:.52,metalness:.13});
-  const cupEdge=coat(0x4789c4),cupSide=coat(0x385985),cupBack=coat(0x405c96);
+  const cupEdge=coat(0x68c8ef),cupSide=coat(0x366fb5),cupBack=coat(0x405c96);
+  cupEdge.emissive.setHex(0x0d293c);cupFace.emissive.setHex(0x0a1234);
+  const marker=new T.MeshBasicMaterial({color:0xc2fa76,toneMapped:false});
   // Each section is [axial position, half-width, half-thickness]. Sloping
   // shoulders and narrowed ends are facets of the same watertight shell.
   function sleeve(parent,sections,materials){
@@ -529,8 +541,10 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     [gold,gold,nickel,gold]);
   for(let i=0;i<5;i++)box(plug,-.016+i*.008,.012,.0069,.003,.014,.0012,graphite);
   const latch=cyl(plug,0,.051,.0118,.009,.010,.003,nickel,14);latch.rotation.x=Math.PI/2;
-  const eye=cyl(plug,0,.495,.014,.015,.015,.004,gold,8);eye.rotation.x=Math.PI/2;
-  const eyehole=cyl(plug,0,.495,.017,.010,.010,.003,rubber,12);eyehole.rotation.x=Math.PI/2;
+  // The brass eye sits in a countersunk octagonal surround.
+  const bezel=cyl(plug,0,.495,.014,.023,.024,.004,rubber,8);bezel.rotation.x=Math.PI/2;
+  const eye=cyl(plug,0,.495,.016,.018,.018,.005,gold,8);eye.rotation.x=Math.PI/2;
+  const eyehole=cyl(plug,0,.495,.019,.011,.011,.003,rubber,12);eyehole.rotation.x=Math.PI/2;
   // The tether changes plane as the stick rotates. Its anchors remain in
   // the eyelet and the sag is always towards the table.
   const tether=group(dataCup,0,.50,.017);
@@ -539,17 +553,30 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   mesh(tether,new T.TubeGeometry(cord,46,.0028,6,false),rubber);
   const ferrule=cyl(tether,.009,.032,.002,.006,.006,.036,nickel,10);ferrule.rotation.z=-.28;
   for(const side of [-1,1]){
-    box(plug,side*.038,.392,.0143,.004,.046,.0019,lime);
+    box(plug,side*.038,.393,.0147,.009,.071,.002,graphite);
+    box(plug,side*.038,.393,.016,.005,.056,.0016,marker);
+    box(plug,side*.052,.318,.001,.002,.276,.009,paleBlue);
+    box(plug,side*.023,.093,.017,.053,.012,.006,lime).rotation.z=-side*.52;
+    box(plug,side*.023,.088,.020,.052,.003,.0016,marker).rotation.z=-side*.52;
+    for(const y of [.13,.462]){
+      cyl(plug,side*.036,y,.015,.004,.004,.003,nickel,8).rotation.x=Math.PI/2;
+      box(plug,side*.036,y,.017,.005,.0015,.0009,graphite).rotation.z=.6;
+    }
     for(let i=0;i<5;i++)box(plug,side*.052,.131+i*.012,0,.002,.005,.012,cupBack);
     box(plug,side*.027,.049,.0117,.008,.009,.002,gold).rotation.z=.785;
   }
-  panel(plug,0,.103,.015,.014,.032,.006,.002,silver);
+  panel(plug,0,.117,.016,.018,.048,.005,.004,graphite);
+  panel(plug,0,.12,.02,.012,.027,.005,.003,silver);
+  for(let i=0;i<3;i++)box(plug,0,.115+i*.004,.023,.011,.001,.001,nickel);
   const cap=group(dataCup);
   // Hollow boot, open at the green collar. Gold pins sit inside it at rest.
   for(const side of [-1,1]){
     panel(cap,0,.032,side*.016,.088,.079,.006,.006,graphite);
     panel(cap,side*.044,.032,0,.009,.078,.032,.003,rubber);
-    box(cap,side*.037,.046,.019,.004,.026,.002,lime);
+    box(cap,side*.037,.04,.019,.006,.031,.002,rubber);
+    box(cap,side*.037,.04,.0203,.003,.021,.0016,marker);
+    box(cap,side*.008,.002,.0195,.02,.004,.002,gold).rotation.z=side*.51;
+    for(let i=0;i<4;i++)box(cap,side*.048,.008+i*.006,0,.003,.002,.021,nickel);
     box(cap,side*.022,.064,.021,.047,.007,.004,lime).rotation.z=-side*.33;
   }
   panel(cap,0,-.008,0,.086,.011,.033,.005,nickel);
@@ -599,10 +626,14 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   const rayMat=new T.MeshBasicMaterial({color:0x67ffb3,transparent:true,opacity:.031,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,toneMapped:false});
   const beamGeo=new T.CylinderGeometry(.32,.021,1,24,1,true);
   const beam=mesh(evo,beamGeo,rayMat);beam.userData.passthrough=true;beam.scale.z=.29;
-  const home=vec(-4.42,1.052,.736),rise=vec(-4.36,1.72,.80),approach=vec(-4.65+dockX,1.03+dockTop+.141,dockZ);
+  const home=vec(-4.42,1.054,.736),approach=vec(-4.65+dockX,1.03+dockTop+.141,dockZ);
+  const arc=new T.CubicBezierCurve3(home,vec(-4.355,1.86,.825),vec(-4.98,1.89,-.117),approach);
   const homeRotation=new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2,-1.34,0,'YXZ'));
   const insertedRotation=new T.Quaternion(),carryRotation=new T.Quaternion().setFromEuler(new T.Euler(-.39,-.45,.14,'YXZ'));
-  const capHome=vec(-4.72,1.053,.759),capHigh=vec(-4.69,1.285,.802);
+  const detached=vec(0,-.116,0).applyQuaternion(homeRotation).add(home);
+  const capHome=vec(-4.72,1.053,.759);
+  const capArc=new T.CubicBezierCurve3(detached,vec(-4.60,1.147,.79),vec(-4.7,1.155,.785),capHome);
+  const inverseCup=new T.Quaternion(),offset=vec(0,0,0);
   const capRest=new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2,-.91,0,'YXZ'));
   const up=vec(0,1,0);
   let last=-1,signal=0,previousTime=0;
@@ -611,16 +642,23 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   };
   function setProgress(value){
     const p=Math.max(0,Math.min(1,value));if(p===last)return;last=p;
-    const uncap=ease(p,.02,.15),lift=ease(p,.072,.272),across=ease(p,.202,.42),insert=ease(p,.41,.53);
-    dataCup.position.copy(home).lerp(rise,lift).lerp(approach,across);
-    dataCup.position.y+=.132*Math.sin(across*Math.PI)-insert*.169;
-    dataCup.quaternion.copy(homeRotation).slerp(carryRotation,lift).slerp(insertedRotation,across);
-    tether.rotation.x=-.14*lift+.10*across;
-    tether.rotation.z=-.28*lift+.22*across;
-    cap.position.copy(home).lerp(capHigh,uncap).lerp(capHome,ease(p,.15,.34));
-    cap.position.sub(dataCup.position).applyQuaternion(dataCup.quaternion.clone().invert());
-    cap.quaternion.copy(homeRotation).slerp(capRest,uncap).premultiply(dataCup.quaternion.clone().invert());
-    const extension=ease(p,.51,.744),unfold=ease(p,.677,.90),reveal=ease(p,.735,.94);
+    // Release along the plug axis first. Neither part turns until the
+    // contacts are free. The reverse sequence uses the very same path.
+    const release=ease(p,.018,.142),park=ease(p,.142,.344);
+    const flight=ease(p,.135,.501),pitch=ease(p,.148,.339),align=ease(p,.278,.475);
+    const insert=ease(p,.505,.626);
+    arc.getPoint(flight,dataCup.position);
+    dataCup.position.y-=.169*insert;
+    dataCup.quaternion.copy(homeRotation).slerp(carryRotation,pitch).slerp(insertedRotation,align);
+    const swing=ease(p,.181,.392),settle=ease(p,.336,.574);
+    tether.rotation.x=-.14*swing+.10*settle;
+    tether.rotation.z=-.29*swing+.23*settle+.033*Math.sin(Math.PI*insert);
+    if(p<.142)offset.copy(home).lerp(detached,release);
+    else capArc.getPoint(park,offset);
+    inverseCup.copy(dataCup.quaternion).invert();
+    cap.position.copy(offset).sub(dataCup.position).applyQuaternion(inverseCup);
+    cap.quaternion.copy(homeRotation).slerp(capRest,park).premultiply(inverseCup);
+    const extension=ease(p,.62,.802),unfold=ease(p,.742,.92),reveal=ease(p,.79,.965);
     collar.position.y=.343+.379*extension;
     platform.position.y=.082+.247*extension;
     const v=vec(0,collar.position.y-.134-platform.position.y-.052,-.09);
@@ -636,8 +674,8 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     aperture.position.y=.263-.155*unfold;aperture.visible=unfold<.45;
     optic.position.y=.047*reveal;
     head.rotation.x=-Math.PI*.5+1.14*reveal;
-    holo.visible=beam.visible=p>.846;
-    signal=ease(p,.846,1);
+    holo.visible=beam.visible=p>.882;
+    signal=ease(p,.882,1);
     holo.scale.set(.80+.20*signal,.045+.955*signal,1);
     update(0,false);
   }

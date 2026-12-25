@@ -1,4 +1,5 @@
-// Fixed coordinates per orientation. A drag moves exactly one node.
+// A saved anchor belongs to the player. Drift and the pointer field affect
+// only its screen projection, never the positions written back to storage.
 (() => {
   'use strict';
   const field=document.getElementById('nodes'), lines=document.getElementById('threads');
@@ -13,18 +14,22 @@
     [0x008,0x004,0x3fe,0x004,0x008,0x040,0x080,0x1ff,0x080,0x040],
     [0x0f0,0x1fe,0x102,0x102,0x10a,0x152,0x122,0x102,0x1fe,0x000]
   ];
-  let w=0,h=0,mode='',grab,dragged,running=false,raf=0,prev=-100,ctx,quiet=false,layout;
+  let w=0,h=0,mode='',grab,dragged,running=false,raf=0,prev=-100,ctx,quiet=false,layout,pointer=null;
   const clamp=(n,min,max)=>Math.max(min,Math.min(n,Math.max(min,max)));
   const key=()=>'ppk.evo.positions.v2.'+mode;
   function fitPoint(p){
     p.x=clamp(p.x,p.radius,w-p.radius);
     p.y=clamp(p.y,p.radius,h-p.radius-p.nameH-8);
     const shift=clamp(p.x,p.xpad,w-p.xpad)-p.x;
-    p.label.style.setProperty('--shift',shift+'px');p.offset=shift;
+    if(shift!==p.offset){p.label.style.setProperty('--shift',shift+'px');p.offset=shift;}
     p.node.style.transform='translate3d('+p.x+'px,'+p.y+'px,0) translate(-50%,-50%)';
   }
+  function pin(p){
+    fitPoint(p);
+    p.baseX=p.x;p.baseY=p.y;
+  }
   function save(){
-    layout=points.map(p=>[p.x/w,p.y/h]);
+    layout=points.map(p=>[p.baseX/w,p.baseY/h]);
     try{localStorage.setItem(key(),JSON.stringify(layout));}catch{}
     window.dispatchEvent(new Event('evo:layout'));
   }
@@ -46,7 +51,7 @@
       p.radius=p.node.offsetWidth/2+3;
       p.xpad=p.label.offsetWidth/2+2;p.nameH=p.label.offsetHeight;
       p.x=layout[p.i][0]*w;p.y=layout[p.i][1]*h;
-      fitPoint(p);
+      pin(p);
     }
     draw(performance.now());
   }
@@ -74,9 +79,39 @@
     }
     for(const p of points)ctx.clearRect(p.x+p.offset-p.xpad,p.y+p.radius,p.xpad*2,p.nameH+4);
   }
+  function drift(t){
+    const ease=1-Math.exp(-Math.min(t-prev,80)/230);
+    const amplitude=Math.min(11,Math.min(w,h)*.016);
+    for(const p of points){
+      if(grab?.p===p)continue;
+      const phase=t*.00058+p.i*3.71;
+      let dx=amplitude*(Math.sin(phase)+.28*Math.cos(phase*1.72));
+      let dy=amplitude*(Math.cos(phase*.82)+.23*Math.sin(phase*2.15));
+      if(pointer&&!grab){
+        const x=pointer.x-p.baseX,y=pointer.y-p.baseY;
+        const radius=Math.min(206,Math.max(112,p.radius*3.8));
+        const influence=Math.max(0,1-(x*x+y*y)/(radius*radius))**2;
+        dx=dx*(1-influence)+x*influence*.57;
+        dy=dy*(1-influence)+y*influence*.57;
+      }
+      p.x+=(p.baseX+dx-p.x)*ease;
+      p.y+=(p.baseY+dy-p.y)*ease;
+      fitPoint(p);
+    }
+  }
+  field.addEventListener('pointermove',e=>{
+    if(!running||quiet||grab||e.pointerType!=='mouse'||e.buttons)return;
+    const rect=field.getBoundingClientRect();
+    pointer={x:e.clientX-rect.left,y:e.clientY-rect.top};
+  },{passive:true});
+  for(const name of ['pointerleave','pointercancel'])field.addEventListener(name,()=>pointer=null);
+  window.addEventListener('blur',()=>pointer=null);
   function tick(t){
     raf=0;if(!running||document.hidden)return;
-    if(grab||quiet||t-prev>=36){draw(t);prev=t;}
+    if(grab||quiet||t-prev>=32){
+      if(!quiet&&!window.PPKMatrix?.moving)drift(t);
+      draw(t);prev=t;
+    }
     if(!quiet||grab)wake();
   }
   function wake(){if(!raf&&running)raf=requestAnimationFrame(tick);}
@@ -86,10 +121,11 @@
     const ink=icon.getContext('2d');ink.fillStyle=p.i<3?'#cff5ff':'#ffe6b5';
     glyphs[p.i].forEach((row,y)=>{for(let x=0;x<10;x++)if(row&(512>>x))ink.fillRect(x*4,y*4,3.55,3.55);});
     btn.querySelector('.core').append(icon);
-    btn.title='Открыть нажатием · Перетащить или Shift + стрелки';
+    btn.setAttribute('aria-description','Shift и стрелки перемещают узел. Shift и Home возвращают исходную схему.');
+    btn.setAttribute('aria-keyshortcuts','Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+Home');
     btn.addEventListener('pointerdown',e=>{
       if(grab||e.button!==0||!e.isPrimary)return;
-      dragged=null;
+      dragged=null;pointer=null;
       grab={p,id:e.pointerId,x:e.clientX,y:e.clientY,sx:p.x,sy:p.y};
       btn.setPointerCapture(e.pointerId);
     });
@@ -108,7 +144,7 @@
           p.x=near.x+(near.x<w/2?1:-1)*p.radius*1.65;
           fitPoint(p);
         }
-        save();
+        pin(p);save();
       }
       grab=null;btn.classList.remove('pulled');wake();
     };
@@ -118,17 +154,19 @@
       dragged=null;
     },true);
     btn.addEventListener('keydown',e=>{
+      if(e.key==='Home'&&e.shiftKey){
+        e.preventDefault();pointer=null;resize(true);save();wake();return;
+      }
       const dir={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
       if(!dir||!e.shiftKey)return;
-      e.preventDefault();p.x+=dir[0]*12;p.y+=dir[1]*12;fitPoint(p);save();wake();
+      e.preventDefault();pointer=null;p.x=p.baseX+dir[0]*12;p.y=p.baseY+dir[1]*12;pin(p);save();wake();
     });
   }
-  document.getElementById('realign').onclick=()=>{resize(true);save();wake();};
   new ResizeObserver(()=>resize()).observe(field);
   document.fonts.ready.then(()=>resize());
   document.addEventListener('visibilitychange',wake);
-  window.PPKGraph={resize,positions:()=>points.map(p=>[p.x/(w||1),p.y/(h||1)]),play(on,reduced){
-    running=on;quiet=reduced;
+  window.PPKGraph={resize,positions:()=>points.map(p=>[p.baseX/(w||1),p.baseY/(h||1)]),play(on,reduced){
+    running=on;quiet=reduced;pointer=null;
     if(on){resize();wake();}
     else{cancelAnimationFrame(raf);raf=0;grab=null;points.forEach(p=>p.node.classList.remove('pulled'));}
   }};

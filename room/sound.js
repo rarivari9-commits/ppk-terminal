@@ -426,14 +426,16 @@
       case 'evoInsert': case 'evoEject': {
         const insert=name==='evoInsert', travel=window.PPK_EVO_TRAVEL_MS/1000, pos=-.34;
         key(at,pos,.58);
-        const contact=at+travel*(insert?.46:.54);
+        const release=at+travel*(insert?.089:.91);
+        if(!foley('knob',release,.39,pos,1.08))grit(release,.042,2800,.81,.14,pos);
+        const contact=at+travel*(insert?.615:.394);
         if (!foley('metal',contact,.49,pos,insert?1:.87)) grit(contact,.056,2010,.93,.20,pos);
         pitch(contact+.018,.075,255,122,.058,'triangle',pos);
-        const motor=at+travel*(insert?.47:.14);
-        pitch(motor,travel*.36,insert?94:155,insert?147:86,.049,'triangle',pos);
-        grit(motor+.035,travel*.36,940,.74,.1,pos);
+        const motor=at+travel*(insert?.62:.038);
+        pitch(motor,travel*.332,insert?94:155,insert?147:86,.049,'triangle',pos);
+        grit(motor+.035,travel*.332,940,.74,.1,pos);
         if(insert){
-          const ready=at+travel*.88;
+          const ready=at+travel*.934;
           pitch(ready,.15,608,682,.043,'sine',pos);
           pitch(ready+.09,.22,912,1018,.030,'sine',pos);
         }else{

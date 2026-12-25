@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>EVO-5 · Сеть конвоиров</title>
   <link rel="preload" href="plex.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="evo-net.css?v=27">
+  <link rel="stylesheet" href="evo-net.css?v=29">
   <link rel="stylesheet" href="../evo/body.css?v=24">
   <link rel="stylesheet" href="../evo/inventory.css?v=26">
   <link rel="stylesheet" href="../evo/market.css?v=26">
@@ -19,10 +19,12 @@
   <script defer src="../evo/market.js?v=26"></script>
   <script defer src="../evo/inventory.js?v=26"></script>
   <script defer src="../evo/swipe.js?v=26"></script>
-  <script defer src="catalog.js?v=27"></script>
-  <script defer src="matrix.js?v=27"></script>
-  <script defer src="graph.js?v=27"></script>
-  <script defer src="evo-net.js?v=27"></script>
+  <script defer src="catalog.js?v=29"></script>
+  <script defer src="../hologram.js?v=29"></script>
+  <script defer src="pulse.js?v=29"></script>
+  <script defer src="matrix.js?v=29"></script>
+  <script defer src="graph.js?v=29"></script>
+  <script defer src="evo-net.js?v=29"></script>
 </head>
 <body>
   <div class="glass" aria-hidden="true"><canvas id="terrain"></canvas></div>
@@ -34,7 +36,14 @@
     </svg>
     <div id="route">Сеть конвоиров</div>
     <div class="radio-state"><svg id="pulse" viewBox="0 0 102 28" aria-hidden="true"><path d="M0 14H24L27 12L30 17L33 13L36 14H43L46 16L49 10L52 25L55 2L58 20L61 9L64 16L67 14H74Q78 8 82 14H102"/></svg><span id="status">Приём…</span></div>
-    <button id="hub" hidden aria-label="К узлам сети"><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M4 24L15 5L31 21Z" stroke="currentColor" fill="none" stroke-width="2"/><circle cx="4" cy="24" r="4"/><circle cx="15" cy="5" r="5"/><circle cx="31" cy="21" r="4"/></svg>Узлы</button>
+    <button id="hub" hidden aria-label="Вернуться к узлам сети" aria-keyshortcuts="Escape">
+      <svg viewBox="0 0 46 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path class="trail" d="M42 8 34 16 42 24M34 8 26 16 34 24M26 8 18 16 26 24"/>
+        <path d="M18 3H9L2 10V22L9 29H18M6 16H13"/>
+        <path stroke="none" fill="currentColor" d="M9 13H15V19H9Z"/>
+      </svg>
+      <span>К сети</span>
+    </button>
   </header>
   <main>
     <section id="nodes" aria-label="Сеть конвоиров">
@@ -44,15 +53,16 @@
       <button class="node" data-go="files"><span class="core"></span><strong>Архив</strong></button>
       <button class="node station" data-go="trade"><span class="core"></span><strong>Торговля</strong></button>
       <button class="node station" data-go="tasks"><span class="core"></span><strong>Задания</strong></button>
-      <span class="arrange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg>Перетаскивайте узлы</span>
-      <button id="realign" aria-label="Вернуть узлы на место" title="Вернуть узлы на место"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.8 7.5M3 4v7h7"/><circle cx="12" cy="12" r="2"/></svg>Сбросить схему</button>
     </section>
     <div id="page" hidden></div>
     <div id="alert" role="status" hidden></div>
   </main>
   <footer class="rail">
     <div id="telemetry" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b>ЧД</b></div>
-    <span id="training" hidden></span>
+    <button type="button" class="evo-guidance" id="training" aria-keyshortcuts="ArrowDown" hidden>
+      <kbd>↓</kbd>
+      <span><strong>Отодвинуться от EVO-5</strong><small>Экран сохранится</small></span>
+    </button>
     <span id="operator">Гость</span>
   </footer>
   <div class="raster" aria-hidden="true"></div>

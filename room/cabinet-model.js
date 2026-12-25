@@ -26,6 +26,12 @@ window.PPK_CABINET_SLOTS = [
   ...[.089,.362].map(x=>({bay:'vhs',x,y:2.064,z:.115,w:.207,h:.318,d:.051,tilt:-.12})),
   {bay:'vinyl',x:.215,y:1.363,z:.182,w:.425,h:.431,d:.016,tilt:-.12}
 ];
+// Edges and ceiling of each enclosed compartment in cabinet coordinates.
+// The photographic renderer projects these exact channels on the same rails.
+window.PPK_CABINET_PANELS=[
+  [-1.47,-.15,2.2485,1.8515],[-1.47,-.15,1.7885,1.4305],[-1.47,-.15,1.3695,1.0115],
+  [-.10,.53,2.2485,1.8515],[-.10,.53,1.7885,1.0115],[-1.47,.53,.9485,.6715]
+];
 window.PPK_CABINET_ART = function cabinetArt(item){
   const canvas=document.createElement('canvas'),kind=item.kind||'cassette';
   const c=canvas.getContext('2d'),accent=/^#[a-f\d]{6}$/i.test(item.color)?item.color:'#a87349';
@@ -73,7 +79,48 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
   const g=new T.Group();
   g.name='Стенд коллекционных находок';
   scene.add(g);g.position.set(5.20,-.268,2.38);g.rotation.y=-Math.PI/2;
-  const mat=(color,extra)=>new T.MeshStandardMaterial({color,roughness:.77,...extra});
+  // A diffuse strip lights the surfaces in its own wooden bay. Use one
+  // shared dimmer, not six new lights affecting the entire room. This
+  // material survives independent hover-material clones and static batching.
+  const power=env.shelfPower;
+  class ShelfMaterial extends T.MeshStandardMaterial {
+    onBeforeCompile(shader){
+      shader.uniforms.shelfPower=power;
+      shader.vertexShader='varying vec3 shelfP;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+        #include <project_vertex>
+        vec3 shelfWorld=(modelMatrix*vec4(transformed,1.)).xyz;
+        shelfP=vec3(shelfWorld.z-2.38,shelfWorld.y+.268,5.2-shelfWorld.x);
+      `);
+      shader.fragmentShader='varying vec3 shelfP; uniform float shelfPower;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`
+        #include <lights_fragment_end>
+        if(shelfPower>.001 && shelfP.x<.63 && shelfP.y>.57) {
+          float y=shelfP.y;
+          bool rightBay=shelfP.x>-.125;
+          bool noteBay=y<.99;
+          float leftEnd=rightBay && !noteBay ? -.10 : -1.47;
+          float rightEnd=rightBay || noteBay ? .53 : -.15;
+          float source=(y>1.4 || rightBay) ? 1.7885 : 1.3695;
+          if(y>1.82)source=2.2485;
+          if(noteBay)source=.9485;
+          float inset=min(shelfP.x-leftEnd,rightEnd-shelfP.x);
+          float dy=max(.015,source-.014-y);
+          vec3 N=inverseTransformDirection(normal,viewMatrix);
+          vec3 Nlocal=vec3(N.z,N.y,-N.x);
+          vec3 L=vec3(clamp(shelfP.x,leftEnd+.08,rightEnd-.08)-shelfP.x,dy,.264-shelfP.z);
+          float facing=max(0.,dot(Nlocal,normalize(L)));
+          float reach=1./(1.+6.*dot(L,L));
+          float edge=mix(.22,1.,smoothstep(-.04,.12,inset));
+          // A shallow reflector washes the printed tray names and top sign.
+          float front=smoothstep(.204,.25,shelfP.z);
+          float label=front*(y>2.28 ? .60 : (y<.65 ? .13 : .34));
+          float scatter=edge*reach*(.45+1.6*facing)*step(y,2.251);
+          reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.94,.985,1.)*
+            (label+scatter)*shelfPower*smoothstep(.57,.665,y);
+        }
+      `);
+    }
+  }
+  const mat=(color,extra)=>new ShelfMaterial({color,roughness:.77,...extra});
   const black=mat(0x20272a),brass=mat(0xa38750,{metalness:.52,roughness:.53}),iron=mat(0x485752,{metalness:.38}),deep=mat(0x32372c),cream=mat(0xc5bba3);
   const cube=new T.BoxGeometry();
   function box(x,y,z,w,h,d,m,parent=g){const o=new T.Mesh(cube,m);o.position.set(x,y,z);o.scale.set(w,h,d);o.castShadow=o.receiveShadow=true;parent.add(o);return o;}
@@ -83,7 +130,7 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
   let seed=19187;function rand(){return ((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);}
   const woodmap=texture(768,256,(c,w,h)=>{c.fillStyle='#987453';c.fillRect(0,0,w,h);for(let i=0;i<8500;i++){const x=rand()*w,y=rand()*h,l=2+rand()**3*210;c.strokeStyle=rand()>.47?`rgba(43,21,14,${rand()*.2})`:`rgba(232,190,113,${rand()*.24})`;c.lineWidth=rand()*1.2+.28;c.beginPath();c.moveTo(x,y);c.bezierCurveTo(x+l*.2,y+.6,x+l*.68,y+Math.sin(y*.05)*2.4,x+l,y+.1);c.stroke();}});
   const wood=mat(0xc59976,{map:woodmap,bumpMap:woodmap,bumpScale:.002}),edge=mat(0x966848,{map:woodmap}),inside=mat(0x856746,{map:woodmap}),honey=mat(0xebbe8b,{map:woodmap});
-  function panel(x,y,z,w,h,draw,parent=g,unlit=false){const map=texture(800,Math.max(80,Math.round(800*h/w)),draw),m=unlit?new T.MeshBasicMaterial({map}):mat(0xffffff,{map});const o=new T.Mesh(new T.PlaneGeometry(w,h),m);o.position.set(x,y,z);parent.add(o);return o;}
+  function panel(x,y,z,w,h,draw,parent=g,unlit=false){const map=texture(800,Math.max(80,Math.round(800*h/w)),draw),m=unlit?new T.MeshBasicMaterial({map}):mat(0xffffff,{map});const o=new T.Mesh(new T.PlaneGeometry(w,h),m);o.position.set(x,y,z);o.receiveShadow=!unlit;parent.add(o);return o;}
   function plaque(x,y,z,w,h,title,bg='#c5b286',fg='#332d22',parent=g){return panel(x,y,z,w,h,(c,W,H)=>{c.fillStyle=bg;c.fillRect(0,0,W,H);c.strokeStyle=fg;c.lineWidth=3;c.strokeRect(9,7,W-18,H-14);c.textAlign='center';c.textBaseline='middle';c.font=`bold ${Math.min(H*.69,W/(title.length*.65))}px monospace`;c.fillStyle=fg;c.fillText(title,W/2,H*.52);},parent);}
   function rivet(x,y,z,par=g){const o=new T.Mesh(new T.SphereGeometry(.012,8,5),brass);o.position.set(x,y,z);o.scale.z=.4;par.add(o);}
   const shelfX=-.47,left=-1.52,right=.58;
@@ -139,6 +186,20 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
     c.fillText('и рассмотреть вблизи.',54,220,w-96);
   },memo);
   box(-.84,.68,.161,.59,.032,.058,brass);
+  // Recessed aluminium channels. A milky diffuser wraps the lower edge
+  // so it can also be seen from below the upper tiers.
+  const diffuser=new T.MeshStandardMaterial({color:0x848887,emissive:0xe9f7ff,roughness:.42});
+  diffuser.onBeforeCompile=shader=>{
+    shader.uniforms.shelfPower=power;
+    shader.fragmentShader='uniform float shelfPower;\n'+shader.fragmentShader
+      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance*=2.6*shelfPower;');
+  };
+  for(const [x0,x1,y] of window.PPK_CABINET_PANELS){
+    const x=(x0+x1)/2,w=x1-x0-.14;
+    box(x,y-.009,.207,w+.014,.018,.065,iron);
+    box(x,y-.013,.228,w,.013,.028,diffuser).castShadow=false;
+    for(const s of [-1,1])box(x+s*(w*.5-.006),y-.012,.209,.013,.023,.067,black);
+  }
   // Blue-grey steel bedside cabinet. Sloped terminal, drawer pulls and enamel edges.
   const tx=1.32;for(const x of [tx-.49,tx+.49])for(const z of [-.119,.28])box(x,.08,z,.075,.16,.075,iron);
   box(tx,.548,.035,1.14,.846,.55,iron);box(tx,.98,.056,1.24,.067,.646,wood);box(tx,.934,.06,1.18,.035,.60,honey);
@@ -178,6 +239,7 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
     if(bay==='vinyl'){
       body=new T.Mesh(new T.CylinderGeometry(w*.46,w*.46,d*.36,64),shell);
       body.rotation.x=Math.PI/2;body.position.y=.039*h;
+      body.castShadow=body.receiveShadow=true;
       tape.add(body);box(0,-h*.20,0,w,h*.60,d,shell,tape);
     }else body=box(0,0,0,w,h,d,shell,tape);
     objects['cabinetTape'+i]=tape;
@@ -202,6 +264,7 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
       const art=new T.CanvasTexture(window.PPK_CABINET_ART(item));art.colorSpace=T.SRGBColorSpace;art.anisotropy=4;
       const {w,h,d,bay}=row.slot;
       row.face=new T.Mesh(new T.PlaneGeometry(w*.996,h*.996),mat(0xffffff,{map:art,alphaTest:bay==='vinyl'?.45:0}));
+      row.face.receiveShadow=true;
       row.face.position.z=d*.5+.0007;row.tape.add(row.face);
     });
     if(geometryChanged)g.updateWorldMatrix(true,true);

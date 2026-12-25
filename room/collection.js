@@ -28,13 +28,9 @@
     a.style.color = '#afe4cc';
     return a;
   }
-  const dialog = document.createElement('dialog');
-  dialog.className = 'collection-dialog';
-  dialog.setAttribute('aria-labelledby','collection-title');
-  dialog.innerHTML = `<article class="collection-frame">
-    <header><h2 id="collection-title" tabindex="-1"></h2><button class="collection-close" type="button" aria-label="Закрыть">×</button></header>
-    <div class="collection-body"></div></article>`;
-  document.body.append(dialog);
+  // The dialog is part of the room markup so it joins the same projection
+  // cycle as the tablet before any player data is loaded.
+  const dialog = document.getElementById('collection-panel');
   const head = dialog.querySelector('h2');
   const body = dialog.querySelector('.collection-body');
   const channel = !privateApi && canUseSession && 'BroadcastChannel' in window ?
@@ -76,26 +72,24 @@
     const old = audio;
     audio = null; old.pause(); old.removeAttribute('src'); old.load();
   }
-  let closingTimer = 0, dialogPress = null;
+  let dialogPress = null;
   function close(immediate) {
     if (!dialog.open) return;
-    clearTimeout(closingTimer); ++ticket; stopAudio();
-    if (immediate === true || matchMedia('(prefers-reduced-motion: reduce)').matches ||
-        document.body.classList.contains('reduced-effects')) {
-      dialog.close(); return;
-    }
-    dialog.classList.add('collection-leaving');
-    closingTimer = setTimeout(()=>dialog.close(),150);
+    ++ticket; stopAudio();
+    const done = window.roomProjection.hide(dialog,immediate === true);
+    if (immediate === true) dialog.close();
+    else done.then(closed => { if (closed && dialog.hidden && dialog.open) dialog.close(); });
   }
   function show(name, title, markup) {
-    clearTimeout(closingTimer); dialog.classList.remove('collection-leaving');
     body.ontouchstart = body.ontouchend = null;
     stopAudio(); page = name;
     dialog.dataset.page = name; head.textContent = title; body.innerHTML = markup;
     if (!dialog.open) {
       dialogPress = null;
+      dialog.hidden = false;
       dialog.showModal();
     }
+    window.roomProjection.show(dialog);
   }
   function plain(message) {
     const out = body.querySelector('[role=status]');
@@ -169,10 +163,10 @@
     if (user?.role === 'admin') {
       show('terminal','Терминал стенда','<p>Сейчас открыт сеанс администратора. Для личной коллекции войдите под именем игрока.</p><button class="collection-action" type="button" data-logout>Выйти из аккаунта</button>' + status);
     } else if (!user) {
-      show('terminal','Терминал стенда',`<p>Введите логин и пароль, которые вам выдал администратор.</p>
-        <form data-login><label>Логин<input type="text" name="login" autocomplete="username" maxlength="100" required></label>
+      show('terminal','Терминал стенда',`<p>Войдите в аккаунт, чтобы добавить находку по коду.</p>
+        <form data-login><label>Логин<input type="text" name="login" autocapitalize="none" spellcheck="false" autocomplete="username" maxlength="100" required></label>
         <label>Пароль<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
-        <button class="collection-action" type="submit">Войти</button></form>` + status);
+        <button class="collection-action" type="submit">Войти <svg aria-hidden="true"><use href="#ico-right"/></svg></button></form>` + status);
     } else {
       show('terminal','Терминал стенда',`<div class="collection-account"><span class="collection-user"></span><button type="button" data-logout>Выйти</button></div>
         <form data-redeem><label>Код находки<input type="text" name="code" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="128" required></label>

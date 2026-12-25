@@ -20,11 +20,17 @@
       <div class="radio-keys">${controls.map(([id,label])=>`<button type="button" aria-label="${label}" data-deck="${id}" title="${label}"></button>`).join('')}</div>
       <input id="radio-position" aria-label="Положение ленты" type="range" min="0" max="402.82" step="0.1" value="0">
       <input id="radio-volume" aria-label="Громкость магнитофона" type="range" min="0" max="100" step="1" value="85">
-      <button type="button" class="radio-retreat" aria-label="Отодвинуться от магнитофона"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8 8 8-8"/></svg></button>
       <button type="button" class="radio-door" aria-label="Выбрать кассету"></button>
       <div class="radio-caddy" aria-hidden="true" hidden><span></span></div>
     </div>
-    <div class="tape-picker">
+    <div class="tape-picker" hidden>
+      <div class="rack-header">
+        <span class="projection-emblem" aria-hidden="true"><svg><use href="#ico-tape"/></svg></span>
+        <strong>Аудиокассеты</strong>
+        <button type="button" class="radio-retreat" aria-label="Отодвинуться от магнитофона">
+          <span>Отодвинуться</span><kbd aria-hidden="true">↓</kbd>
+        </button>
+      </div>
       <div class="radio-stock" role="group" aria-label="Выбор кассеты"></div>
       <div class="radio-fault" role="status" hidden></div>
     </div>
@@ -47,7 +53,7 @@
   const two=n=>String(Math.floor(n)).padStart(2,'0');
   const clock=t=>two(t/60)+':'+two(t%60);
   const key='ppk.radio.01';
-  const stock=el('.radio-stock'),door=el('.radio-door'),caddy=el('.radio-caddy');
+  const strip=el('.tape-picker'),stock=el('.radio-stock'),door=el('.radio-door'),caddy=el('.radio-caddy');
   const tapes=[
     {id:'audio3',name:'Радиозапись 01',color:'#a74b30'},
     {id:'audio1',name:'Чистая 01',color:'#aa863d',blank:true},
@@ -212,6 +218,9 @@
     }
     return map;
   }
+  function pressedKey(id){
+    return held===id||(!held&&(id==='play'&&moving()||id==='pause'&&!moving()&&hub()>0&&!audio.ended));
+  }
   function makeFace(canvas){
     const c=canvas.getContext('2d');
     const scale=canvas.width/W,base=etch(scale);
@@ -272,7 +281,7 @@
       c.save();c.translate(855,402);c.rotate(4.5*(volume/100-.5));
       line(0,-65,0,-39,'#221e17',10);line(0,-65,0,-39,'#f4db9d',5.5);c.restore();
       for(const [i,[id,,name]] of controls.entries()){
-        const pressed=held===id||(!held&&(id==='play'&&playing||id==='pause'&&!playing&&seconds>0&&!audio.ended));
+        const pressed=pressedKey(id);
         const x=44+i*137,y=pressed?438:425,o=id==='play';
         rect(x,y,135,518-y,grad(x,y,x,519,'#736e60','#342e27','#161816'),5);
         rect(x+1,y+1,132,81,o?grad(x,y,x,507,'#f6b476','#ca683b','#95432b'):grad(x,y,x,510,'#d8d3bc','#adae9c','#7a7c73'),4,'#31372c',1);
@@ -297,7 +306,7 @@
   function face(){
     if(!desk){
       const canvas=document.createElement('canvas');
-      canvas.width=400;canvas.height=224;
+      canvas.width=600;canvas.height=336;
       const draw=makeFace(canvas);
       let version=-1;
       desk={canvas,update(){
@@ -377,6 +386,7 @@
   function fault(text){
     message.hidden=!text;
     message.textContent=text;
+    if(panel.hidden&&text&&!transfer)window.roomGame?.radioNotice?.(text,!!audio.error||text.startsWith('Не удалось'));
     sync(true);
   }
   let source,playTicket=0;
@@ -446,12 +456,10 @@
     }
     held='';sync(true);
   }
-  function windDown(e,id){
-    if(transfer||!tape||!loaded||e.button!==0||!e.isPrimary||wind)return;
-    const button=e.currentTarget;
-    button.setPointerCapture(e.pointerId);
+  function beginWind(id,pointer){
+    if(transfer||!tape||!loaded||wind)return;
     held=id;sync(true);
-    const w=wind={pointer:e.pointerId};
+    const w=wind={pointer};
     w.wait=setTimeout(()=>{
       if(w!==wind)return;
       const dir=id==='back'?-1:1;
@@ -473,7 +481,10 @@
     button.addEventListener('contextmenu',e=>e.preventDefault());
     button.onpointerdown=e=>{
       if(!e.isPrimary||e.button!==0)return;
-      if(scan)windDown(e,id);else{held=id;sync(true);}
+      if(scan){
+        button.setPointerCapture(e.pointerId);
+        beginWind(id,e.pointerId);
+      }else{held=id;sync(true);}
     };
     button.onpointerup=e=>{
       if(!e.isPrimary)return;
@@ -496,10 +507,49 @@
   position.onchange=()=>{noise('seek');checkpoint(true);};
   gain.oninput=()=>{volume=+gain.value;mix();sync(true);};
   gain.onchange=()=>{noise('knob');checkpoint(true);};
+  let saveTurn=0;
+  function turn(value,click=true){
+    const next=clamp(Math.round(value),0,100);
+    if(next===volume)return volume;
+    volume=next;
+    mix();sync(true);
+    // A dial drag can produce hundreds of pointer samples per second.
+    clearTimeout(saveTurn);
+    saveTurn=setTimeout(()=>checkpoint(true),160);
+    if(click)noise('knob');
+    return volume;
+  }
   gain.onwheel=e=>{
-    e.preventDefault();volume=clamp(volume+(e.deltaY>0?-4:4),0,100);
-    mix();sync(true);checkpoint(true);noise('knob');
+    e.preventDefault();turn(volume+(e.deltaY>0?-4:4));
   };
+  // Both the buttons in the photograph and the physical piano keys in
+  // the WebGL room drive this transport. Closing the close-up never
+  // transfers playback to another media element.
+  function deskPress(id){
+    if(transfer||!tape||tape.blank)return;
+    if(id==='back'||id==='forward')beginWind(id,'bench');
+    else if(controls.some(([k])=>k===id)){held=id;sync(true);}
+  }
+  function deskRelease(){
+    const scanned=wind?.pointer==='bench'&&!!wind.timer;
+    if(wind?.pointer==='bench')cancelWind();
+    if(held){held='';sync(true);}
+    return scanned;
+  }
+  function deskAction(id,focus){
+    if(transfer)return;
+    if(id==='door'){if(tape)load(null);return;}
+    if(!tape||tape.blank)return;
+    playFocus=focus;
+    perform(id);
+  }
+  function lid(){
+    if(!transfer)return 0;
+    const f=travel(transfer.entry.id);
+    // Raise the hatch, hold it during the slide, then seat the latch.
+    const u=clamp(Math.min(f/.24,(1-f)/.19),0,1);
+    return u*u*(3-2*u);
+  }
   panel.onkeydown=e=>{
     if(e.key==='Tab')panel.classList.add('radio-keyboard');
     if(e.target.matches('input')||e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
@@ -566,9 +616,9 @@
     return Number(tape?.id===id);
   }
   function move(entry,enter){
-    const ms=effects?(panel.hidden?755:425):1;
+    const ms=effects?(panel.hidden?950:490):1;
     transfer={entry,enter,since:performance.now(),ms};
-    rack();noise(enter?'audio1':'tape');
+    rack();noise(enter?'audio1':'tape');window.roomScene?.refreshRadio(true);
     if(!panel.hidden&&effects){
       caddy.hidden=false;caddy.style.setProperty('--label',entry.color);
       caddy.firstElementChild.textContent=entry.name;
@@ -656,16 +706,18 @@
     }
     panel.hidden=false;document.body.classList.add('radio-open');
     window.roomScene?.setSuspended(true);
+    window.roomProjection?.show(strip);
     rack();window.PPKCollection?.refresh();
     (tape&&!tape.blank?el('[data-deck="play"]'):stock.firstElementChild).focus({preventScroll:true});
     sync(true);motion(true);noise('tape');
   }
   async function hide(){
     cancelWind();checkpoint(true);window.roomProjection?.hide(how,true);
-    await motion(false);
+    await Promise.all([motion(false),window.roomProjection?.hide(strip)]);
     panel.hidden=true;document.body.classList.remove('radio-open');
     clearTimeout(repaint);subtitle();guide();
     window.roomScene?.setSuspended(false);
   }
-  window.PPKRadio={face,prefs,open,hide,pause,playing:moving,load,travel,busy:()=>!!transfer,current:()=>tape?.id};
+  window.PPKRadio={face,prefs,open,hide,pause,playing:moving,load,travel,busy:()=>!!transfer,current:()=>tape?.id,
+    deskPress,deskRelease,deskAction,lid,pressedKey,turn,volume:()=>volume,blank:()=>!!tape?.blank,title:()=>tape?.name};
 })();

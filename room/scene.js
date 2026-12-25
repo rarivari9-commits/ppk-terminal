@@ -597,6 +597,16 @@ function makeEnvironment(T, scene) {
     f.receiveShadow=heart.receiveShadow=false;
     const light=new T.PointLight(0xffa34c,2.95*s*s,range,2);
     light.position.set(x,base+.23*s,z+.025);scene.add(light);
+    if(id==='cabinetLamp'){
+      // The lantern is stationary. Bake its six small depth faces once,
+      // outside the glass chimney, then only modulate the wick intensity.
+      light.castShadow=true;
+      const shadow=light.shadow;
+      shadow.mapSize.set(192,192);
+      shadow.camera.near=.17;shadow.camera.far=range;shadow.camera.updateProjectionMatrix();
+      shadow.bias=-.0006;shadow.normalBias=.003;
+      shadow.autoUpdate=false;shadow.needsUpdate=true;
+    }
     const halo=glow(x,base+.21*s,z+.01,.99*s,0xffc67a,.54);
     lamps.push({id,light,peak:light.intensity,halo,fire,wick,wheel:movingWheel,target:1,level:1});
     batch(housing,g);
@@ -735,6 +745,7 @@ function makeEnvironment(T, scene) {
       return Math.abs(next-goal)<.001?goal:next;
     };
     ceilingLevel=age(ceilingLevel,ceilingTarget,ceilingTarget?15:22);
+    update.shelfPower.value=ceilingLevel;
     toggle.rotation.x=(ceilingLevel-.5)*1.34;
     pendant.intensity=36*ceilingLevel;
     warmBounce.intensity=4.6*ceilingLevel;
@@ -767,6 +778,7 @@ function makeEnvironment(T, scene) {
   const drapes=window.makeRoomCurtains?.(T,scene);
   if(drapes)roomControls.curtains=drapes.object;
   update.objects=roomControls;
+  update.shelfPower={value:ceilingLevel};
   update.batchStatic=group=>batch(group,group,true);
   update.curtains=drapes;
   update.setLighting=setLighting;
@@ -1234,22 +1246,119 @@ function makeProps(T, scene) {
     const trailingClearance=ease((offset+.412)/.09);
     return opening*trailingClearance;
   };
-  // Portable set between the raised EVO bench and the left oil lamp.
+  // Portable set with a steel liner, separately hinged door, spring keys,
+  // knurled dial and vented end caps. Static pieces join the normal batch.
   const radio=register('radio',-3.1,benchSurface,-.21,.35);
-  radio.userData.tooltipAnchor=new T.Vector3(0,.27,.174);
+  radio.userData.tooltipAnchor=new T.Vector3(-.26,.31,.211);
   const radioFace=window.PPKRadio.face(),deckMap=new T.CanvasTexture(radioFace.canvas);
   deckMap.colorSpace=T.SRGBColorSpace;
-  deckMap.anisotropy=2;
-  for(const x of [-.316,.316]){
-    body(radio,x,.015,0,.12,.03,.245,.01,rubber);
-    body(radio,x,.491,0,.027,.12,.046,.006,graphite);
-    body(radio,x,.471,0,.041,.045,.06,.008,metal);
+  deckMap.anisotropy=4;
+  const enamelCase=m(0x41554d,.7,.13),caseTrim=m(0x827f6b,.51,.34);
+  enamelCase.emissive.setHex(0x0c1817);
+  caseTrim.emissive.setHex(0x131614);
+  // Limit direct illumination of the ink. The oil lamp sits very close
+  // to the right of the machine, outside the lamp's TV shadow frustum.
+  const panel=new T.MeshStandardMaterial({map:deckMap,roughness:.96,emissiveMap:deckMap,
+    emissive:0x696b66,color:0x787777,metalness:0});
+  panel.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
+      'outgoingLight = min(outgoingLight, diffuseColor.rgb * 5.2 + vec3(.009));\n#include <opaque_fragment>');
+  };
+  // Crop the shared drawing in UV space. The door, speaker, VU meter and
+  // key tops use the same texture instance without extra uploads per frame.
+  const deckX=u=>.000798*(u-500),deckY=v=>.25+.000798*(280-v);
+  function facePatch(group,x,y,z,u,v,w,h,round=false){
+    const gw=w*.000798,gh=h*.000798;
+    const g=round?new T.CircleGeometry(gw/2,36):new T.PlaneGeometry(gw,gh);
+    const uv=g.attributes.uv;
+    for(let i=0;i<uv.count;i++){
+      uv.setXY(i,(u+w*uv.getX(i))/1000,1-(v+h*(1-uv.getY(i)))/560);
+    }
+    const p=mesh(group,g,panel,x,y,z);p.castShadow=false;return p;
   }
-  body(radio,0,.55,0,.655,.038,.049,.008,graphite);
-  body(radio,0,.25,0,.805,.45,.32,.022,dark);
-  body(radio,0,.25,.157,.801,.448,.025,.02,graphite);
-  const panel=new T.MeshStandardMaterial({map:deckMap,roughness:.72,emissiveMap:deckMap,emissive:0x555756,metalness:.04});
-  front(radio,0,.25,.17,.798,.447,panel);
+  function lettering(u,v,w,h,z){
+    return facePatch(radio,deckX(u+w/2),deckY(v+h/2),z,u,v,w,h);
+  }
+  body(radio,0,.25,-.049,.768,.416,.34,.036,dark);
+  body(radio,0,.25,-.026,.808,.448,.371,.032,enamelCase);
+  body(radio,0,.25,-.171,.811,.451,.013,.028,rubber);
+  body(radio,0,.25,.147,.809,.452,.018,.028,caseTrim);
+  body(radio,0,.25,.168,.806,.45,.028,.021,ink);
+  for(const side of [-1,1]){
+    const x=side*.406;
+    body(radio,x,.264,-.021,.014,.3,.241,.006,graphite);
+    for(let j=0;j<12;j++){
+      const y=.158+j*.017;
+      body(radio,x+side*.009,y,-.021,.004,.012,.197,0,rubber);
+      body(radio,x+side*.011,y+.005,-.021,.006,.003,.198,0,enamelCase);
+    }
+    for(const z of [-.112,.07]){
+      const screw=wheel(radio,x+side*.011,.389,z,.009,.006,metal);screw.rotation.y=side*Math.PI/2;
+    }
+    const a=side*.316;
+    body(radio,a,.014,0,.115,.028,.273,.009,rubber);
+    body(radio,a,.478,-.027,.058,.033,.074,.009,graphite);
+    body(radio,a,.516,-.027,.024,.094,.048,.006,enamelCase);
+    wheel(radio,a,.488,.003,.014,.018,caseTrim);
+    wheel(radio,a,.488,.014,.006,.006,ink);
+    for(let i=0;i<10;i++)body(radio,side*(.142+.013*i),.475,-.034,.006,.002,.138,0,ink);
+  }
+  body(radio,0,.56,-.027,.657,.029,.052,.008,caseTrim);
+  body(radio,0,.56,-.027,.466,.044,.069,.012,rubber);
+  for(let i=-10;i<=10;i++)body(radio,i*.02,.553,.007,.006,.024,.005,0,graphite);
+  // A real recess in the fascia beneath the cassette window.
+  lettering(0,0,1000,78,.183);lettering(0,78,344,248,.183);
+  lettering(732,78,268,248,.183);lettering(0,326,1000,234,.183);
+  body(radio,deckX(174),deckY(201),.192,.221,.204,.023,.009,ink);
+  lettering(40,78,269,246,.204);
+  for(let j=0;j<6;j++)body(radio,deckX(174),deckY(107+j*37),.205,.204,.0018,.003,0,graphite);
+  body(radio,deckX(854),deckY(116),.193,.172,.138,.024,.009,graphite);
+  lettering(751,35,206,163,.206);
+  body(radio,deckX(854),deckY(247),.188,.167,.058,.018,.006,ink);
+  lettering(751,214,206,66,.198);
+  body(radio,deckX(538),deckY(202),.185,.31,.196,.006,.01,rubber);
+  for(const x of [453,623]){
+    wheel(radio,deckX(x),deckY(211),.193,.015,.013,graphite);
+    wheel(radio,deckX(x),deckY(211),.202,.006,.009,metal);
+  }
+  const piano=['back','play','forward','pause','stop'],buttons=[];
+  body(radio,deckX(386),deckY(470),.184,.553,.081,.002,0,rubber);
+  let doorHinge;
+  function fitTransport(){
+    radio.userData.highlightMeshes=[];
+    radio.traverse(o=>{if(o.isMesh)radio.userData.highlightMeshes.push(o);});
+    function mount(id,x,y,z){
+      const o=new T.Group();o.name='deck-'+id;o.position.set(x,y,z);
+      radio.add(o);objects[o.name]=o;return o;
+    }
+    for(const [i,name] of piano.entries()){
+      const u=44+i*137;
+      const key=mount(name,deckX(u+67),deckY(470),.201);
+      const shell=name==='play'?m(0xb7562a,.61):aged;
+      body(key,0,0,0,.105,.069,.041,.007,shell);
+      const top=facePatch(key,0,0,.021,u,425,134,86);
+      key.userData.tooltipAnchor=new T.Vector3(0,0,.021);
+      buttons.push({key,uv:top.geometry.attributes.uv,pressed:false});
+    }
+    const knob=mount('volume',deckX(855),deckY(402),.184);
+    wheel(knob,0,0,.011,.068,.018,caseTrim);
+    wheel(knob,0,0,.037,.061,.055,ink);
+    for(let j=0;j<32;j++){
+      const a=j*Math.PI/16;
+      body(knob,.06*Math.sin(a),.06*Math.cos(a),.039,.006,.006,.046,0,graphite);
+    }
+    facePatch(knob,0,0,.066,779,326,152,152,true);
+    knob.userData.tooltipAnchor=new T.Vector3(0,0,.066);
+    doorHinge=mount('door',deckX(538),deckY(326),.205);
+    body(doorHinge,0,.099,.009,.312,.199,.018,.009,caseTrim);
+    facePatch(doorHinge,0,.099,.019,344,78,388,248);
+    for(const i of [-1,1]){
+      const hinge=wheel(doorHinge,i*.115,0,.01,.009,.047,ink);hinge.rotation.y=Math.PI/2;
+      body(doorHinge,i*.154,.05,-.015,.007,.098,.039,0,graphite);
+    }
+    doorHinge.userData.tooltipAnchor=new T.Vector3(0,.099,.02);
+    for(const group of [doorHinge,knob])batch(group);
+  }
   const tablet=register('tablet',2.36,1.074,.78,-.12);
   body(tablet,0,0,0,.64,.078,.396,.04,ink);body(tablet,0,.015,-.01,.617,.065,.362,.027,graphite);
   const tabTex=image(420,210,(c,w,h)=>{
@@ -1286,18 +1395,37 @@ function makeProps(T, scene) {
     const mesh=objects[id];
     return {id,mesh,pos:mesh.position.clone(),q:mesh.quaternion.clone(),last:0};
   });
-  const audioSlot=radio.localToWorld(new T.Vector3(.03,.31,.195));
-  const atDoor=radio.localToWorld(new T.Vector3(.03,.34,.48));
-  const mounted=radio.quaternion.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2));
+  // The door rotates about its lower edge. At full tilt, bring the
+  // cassette over the opening before lowering it into the guides.
+  const openAngle=.75;
+  const audioSlot=radio.localToWorld(new T.Vector3(.03,.307,.248));
+  const atDoor=radio.localToWorld(new T.Vector3(.03,.506,.396));
+  const mounted=radio.quaternion.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2+openAngle));
   function audioTransport(){
+    for(const [i,part] of buttons.entries()){
+      const {key,uv}=part;
+      const pressed=!!window.PPKRadio.pressedKey?.(piano[i]);
+      if(pressed!==part.pressed){
+        // The illustration moves its own legends 13 px as each key latches.
+        const dv=(pressed?-13:13)/560;
+        for(let j=0;j<uv.count;j++)uv.setY(j,uv.getY(j)+dv);
+        uv.needsUpdate=true;
+        part.pressed=pressed;
+      }
+      key.position.z=pressed?.186:.201;
+      key.rotation.x=pressed?.09:-.1;
+    }
+    doorHinge.rotation.x=openAngle*(window.PPKRadio.lid?.()||0);
     for(const c of cassettes){
       const f=window.PPKRadio.travel(c.id);if(f===c.last)continue;
-      c.last=f;c.mesh.visible=f<1;
-      const t=Math.min(1,f/.80),approach=t*t*(3-2*t);
+      c.last=f;c.mesh.visible=f<.84;
+      const t=Math.min(1,f/.64),approach=t*t*(3-2*t);
       c.mesh.position.copy(c.pos).lerp(atDoor,approach);
       c.mesh.position.y+=Math.sin(Math.PI*t)*.245;
       c.mesh.quaternion.copy(c.q).slerp(mounted,approach);
-      c.mesh.position.lerp(audioSlot,Math.max(0,(f-.8)*5));
+      c.mesh.scale.setScalar(1-.17*approach);
+      const slide=T.MathUtils.clamp((f-.64)/.2,0,1);
+      c.mesh.position.lerp(audioSlot,slide*slide*(3-2*slide));
     }
   }
   // Combine rigid parts sharing a finish into a single draw. Keep the video
@@ -1319,10 +1447,11 @@ function makeProps(T, scene) {
     }
   }
   for(const group of Object.values(objects))batch(group);
+  fitTransport();
   // Small phosphor spill bridges the self-lit glass and the metal beneath it.
   const spill=new T.PointLight(0xffffff,2.35,4.6,2);
   spill.color.setRGB(.49,.90,.84);spill.position.set(-.77,1.91,.63);scene.add(spill);
-  const phosphorSample=[.49,.90,.84,2.35];
+  const phosphorSample=[.49,.90,.84,2.35,0,0];
   const termSpill=new T.PointLight(0x8eb389,0,1.3,2);scene.add(termSpill);termSpill.position.set(1.16,1.57,.28);
   function update(time,effects=true,video=null){
     updateWindKeys(performance.now());
@@ -1340,6 +1469,7 @@ function makeProps(T, scene) {
     }
     window.PPK_PHOSPHOR?.sample(video,phosphorSample,effects);
     spill.color.setRGB(phosphorSample[0],phosphorSample[1],phosphorSample[2]);
+    spill.position.set(-.77+phosphorSample[4],1.91+phosphorSample[5],.63);
     spill.intensity=phosphorSample[3];
   }
   return {objects,screen,setBoot,terminalScreen,slot,transport,setWindKey,screenLight:spill,update};
@@ -1432,7 +1562,10 @@ function startInteractiveRoom() {
     function independent(mat) {
       if(!mat.emissive) return mat;
       if(materials.has(mat)) return materials.get(mat);
-      const copy=mat.clone(); materials.set(mat,copy);
+      const copy=mat.clone();
+      // Three's Material.clone() omits the ink shader on the face and key tops.
+      if(id==='radio'||id.startsWith('deck-'))copy.onBeforeCompile=mat.onBeforeCompile;
+      materials.set(mat,copy);
       highlight[id].push([copy,mat.emissive.clone(),mat.emissiveIntensity]);
       return copy;
     }
@@ -1525,7 +1658,7 @@ function startInteractiveRoom() {
   }
   function hoverAt(x,y,pointerType) {
     const id=getHit(x,y,pointerType);
-    canvas.style.cursor = isAntenna(id)?'ew-resize':id?'pointer':(down?'grabbing':'grab');
+    canvas.style.cursor = isAntenna(id)||id==='deck-volume'?'ew-resize':id?'pointer':(down?'grabbing':'grab');
     game.hover(id,x,y,pointerType);
     return id;
   }
@@ -1533,6 +1666,13 @@ function startInteractiveRoom() {
     if(down && down.pointer!==e.pointerId) return;
     changed=true;
     if(down && (down.drag || Math.hypot(e.clientX-down.x,e.clientY-down.y)>down.slop)) {
+      if(down.id==='deck-volume'){
+        if(!down.drag)game.cancel();
+        down.drag=true;
+        const drag=e.clientX-down.x+down.y-e.clientY;
+        game.changeDeckVolume(down.dial+drag*.65,false);
+        canvas.style.cursor='ew-resize';return;
+      }
       if(!down.drag) {game.cancel();game.hover(null,e.clientX,e.clientY);}
       down.drag=true;
       if(isAntenna(down.id)){
@@ -1559,6 +1699,7 @@ function startInteractiveRoom() {
     dropHover();
     const id=hoverAt(e.clientX,e.clientY,e.pointerType);
     down={x:e.clientX,y:e.clientY,id,pointer:e.pointerId,yaw,drag:false,slop:e.pointerType==='touch'?12:9};
+    if(id==='deck-volume')down.dial=window.PPKRadio.volume();
     if(isAntenna(id)){
       down.tilt=game.getAntenna(id);
       const [,top,,bottom]=bounds(id);
@@ -1584,7 +1725,9 @@ function startInteractiveRoom() {
     
   });
   canvas.addEventListener('wheel',e=>{
-    if(getHit(e.clientX,e.clientY)==='volume'){e.preventDefault();game.changeVolume(e.deltaY<0?.08:-.08);}
+    const id=getHit(e.clientX,e.clientY);
+    if(id==='deck-volume'){e.preventDefault();game.changeDeckVolume(window.PPKRadio.volume()+(e.deltaY<0?4:-4));}
+    if(id==='volume'){e.preventDefault();game.changeVolume(e.deltaY<0?.08:-.08);}
   },{passive:false});
   // Local bounds exclude cables running behind the equipment.
   const boxes={};
@@ -1884,7 +2027,7 @@ function startInteractiveRoom() {
   const disposeNavigation=window.PPK_BAY_CONTROLS(canvas,{
     inBay:()=>bayOpen, move:setBay, blocked:()=>autoFallback||game.blocked()||!!shot||!!bayMove||!!cabinetMove,
     canSwipe:(opening,e)=>{
-      if(isAntenna(down?.id))return false;
+      if(isAntenna(down?.id)||down?.id==='deck-volume')return false;
       if(bayOpen||camera.aspect>=.92)return true;
       if(opening)return yaw<=-.95;
       return e.pointerType!=='touch'||yaw>=1.55;
@@ -2039,7 +2182,7 @@ function startInteractiveRoom() {
     schedule();
     const moving=shot?.finish||bayMove||cabinetMove||evoMove||motorRunning||down||changed||window.PPKRadio.busy();
     if(now-lastDraw<(moving?14:31))return;
-    if(started&&!effects&&!changed&&!boot&&!shot?.finish&&!bayMove&&!cabinetMove&&evoProgress===Number(evoAccepted)&&!motorRunning&&(!video||video.paused))return;
+    if(started&&!effects&&!changed&&!window.PPKRadio.busy()&&!boot&&!shot?.finish&&!bayMove&&!cabinetMove&&evoProgress===Number(evoAccepted)&&!motorRunning&&(!video||video.paused))return;
     changed=false;lastDraw=now;
     const elapsed=prev?Math.min(.16,(now-prev)/1000):.033;
     const dt=elapsed;prev=now;time+=elapsed;clock.value=time;

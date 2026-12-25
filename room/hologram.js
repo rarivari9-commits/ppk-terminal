@@ -12,7 +12,7 @@
     field.append(canvas);
     return {canvas,ctx:canvas.getContext('2d'),lower,width:0,height:0};
   }
-  for(const target of document.querySelectorAll('.welcome-card,.device,#tooltip,#notice,.radio-how')){
+  for(const target of document.querySelectorAll('#collection-panel,.welcome-card,.device,.tape-picker,.evo-guidance,#tooltip,#notice,.radio-how')){
     const field=document.createElement('div');
     field.className='holo-field';
     field.setAttribute('aria-hidden','true');

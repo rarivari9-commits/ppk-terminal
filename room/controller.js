@@ -3,8 +3,8 @@
   const $ = (id) => document.getElementById(id);
   const key = 'ppk.archive.room.v1';
   const tapes = {
-    tape1: 'касета-1',
-    tape2: 'касета-2'
+    tape1: 'кассета-1',
+    tape2: 'кассета-2'
   };
   const lampDefaults = {lampLeft:true, lampRight:true, lampEvo:true, ceilingSwitch:true};
   const antennas = ['antennaLeft','antennaRight'];
@@ -133,8 +133,18 @@
     if (!node.hidden && !sameMessage) projection.hide(node).then(reveal);
     else reveal();
   }
+  const deckKey=id=>typeof id==='string'&&id.startsWith('deck-');
+  const deckScan=id=>id==='deck-back'||id==='deck-forward';
+  const emptyDeck=()=>!window.PPKRadio.current()?'Вставьте кассету в «Волну»':window.PPKRadio.blank()?'На этой ленте нет записи':'';
   const labels = {
     radio:['Магнитофон «Волна»','Нажмите',()=>window.PPKRadio.current()?'Открыть управление магнитофоном':'Выбрать кассету для пустого отсека'],
+    'deck-back':['«Волна» · Назад','Нажмите или удерживайте',()=>emptyDeck()||'На 10 секунд назад. Удерживайте для перемотки.'],
+    'deck-forward':['«Волна» · Вперёд','Нажмите или удерживайте',()=>emptyDeck()||'На 10 секунд вперёд. Удерживайте для перемотки.'],
+    'deck-play':['«Волна» · Пуск','Нажмите',()=>emptyDeck()||'Слушать «'+window.PPKRadio.title()+'»'],
+    'deck-pause':['«Волна» · Пауза','Нажмите',()=>emptyDeck()||(window.PPKRadio.playing()?'Приостановить запись':'Продолжить воспроизведение')],
+    'deck-stop':['«Волна» · Стоп','Нажмите',()=>emptyDeck()||'Остановить и вернуть ленту в начало'],
+    'deck-volume':['«Волна» · Громкость','Потяните или прокрутите',()=>window.PPKRadio.volume()+' %'],
+    'deck-door':['Кассетный отсек','Нажмите',()=>window.PPKRadio.current()?'Извлечь «'+window.PPKRadio.title()+'»':'Выбрать кассету'],
     audio3:['Радиозапись 01','Нажмите','Вставить кассету в «Волну»'],
     audio1:['Чистая кассета 01','Нажмите','Вставить в «Волну» · без записи'],
     audio2:['Чистая кассета 02','Нажмите','Вставить в «Волну» · без записи'],
@@ -153,7 +163,7 @@
     lampEvo:['Масляная лампа у EVO-5','Нажмите',()=>state.lampEvo?'Опустить фитиль и погасить лампу':'Поднять и зажечь фитиль'],
     lampLeft:['Левая масляная лампа','Нажмите',()=>state.lampLeft?'Опустить фитиль и погасить лампу':'Поднять и зажечь фитиль'],
     lampRight:['Правая масляная лампа','Нажмите',()=>state.lampRight?'Опустить фитиль и погасить лампу':'Поднять и зажечь фитиль'],
-    ceilingSwitch:['Настенный выключатель','Нажмите',()=>state.ceilingSwitch?'Выключить потолочную лампу':'Включить потолочную лампу'],
+    ceilingSwitch:['Настенный выключатель','Нажмите',()=>state.ceilingSwitch?'Выключить потолочную лампу и подсветку стенда':'Включить потолочную лампу и подсветку стенда'],
     curtains:['Шторы','Нажмите',()=>state.curtains?'Раздвинуть шторы':'Задёрнуть шторы и приглушить шум бури'],
     tape1:[tapes.tape1,'Нажмите','Вставить видеокассету в приёмник'],
     tape2:[tapes.tape2,'Нажмите','Вставить видеокассету в приёмник']
@@ -165,7 +175,7 @@
   function placeReadout(id, anchor, width, height) {
     const margin=12, gap=22;
     const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-    const bounds=scene('bounds',id) || [anchor[0]-8,anchor[1]-8,anchor[0]+8,anchor[1]+8];
+    const bounds=scene('bounds',deckKey(id)?'radio':id) || [anchor[0]-8,anchor[1]-8,anchor[0]+8,anchor[1]+8];
     const [left,top,right,bottom]=bounds;
     const ax=clamp(anchor[0],4,innerWidth-4), ay=clamp(anchor[1],4,innerHeight-4);
     if (Object.hasOwn(windDirections,id)) {
@@ -249,7 +259,7 @@
     const leader=$('tip-leader');
     // A quick tap acts immediately, without flashing the desktop tooltip.
     // Tape transport has its own long-press action and keeps its progress bar.
-    const transport=Object.hasOwn(windDirections,id)||(id==='vcr' && activeVideo);
+    const transport=Object.hasOwn(windDirections,id)||deckScan(id)||(id==='vcr' && activeVideo);
     if (!id || !state.training || frontKeys.includes(id) || (touchInput && !inspecting && !transport)) {
       tipRoute=null;
       if(!tip.hidden)projection.hide(tip);
@@ -291,6 +301,7 @@
   function cancel() {
     clearTimeout(holdTimer);
     if (frontKeys.includes(held)) liftKey(held);
+    if (deckKey(held)) window.PPKRadio.deskRelease();
     if (winding) finishWind();
     else if (Object.hasOwn(windDirections,held)) scene('setWindKey',0);
     held = null;
@@ -310,6 +321,7 @@
     hover(id,x,y);
     held = id;
     if (frontKeys.includes(id)) depressKey(id);
+    if (deckKey(id)) window.PPKRadio.deskPress(id.slice(5));
     if (Object.hasOwn(windDirections,id)) {
       scene('setWindKey',windDirections[id]);
       holdTimer=setTimeout(()=>{
@@ -325,7 +337,7 @@
       holdTimer = setTimeout(() => {
         if (held === id && !panel) { longDone = true; eject(); }
       },650);
-    } else if (touchInput && state.training && !Object.hasOwn(windDirections,id) && !frontKeys.includes(id)) {
+    } else if (touchInput && state.training && !Object.hasOwn(windDirections,id) && !deckScan(id) && !frontKeys.includes(id)) {
       holdTimer=setTimeout(()=>{
         if(held!==id || panel || journey)return;
         longDone=inspecting=true;
@@ -335,6 +347,11 @@
   }
   function release(id) {
     const use = held && id === held && !longDone;
+    if(deckKey(held)){
+      const scanned=window.PPKRadio.deskRelease();
+      held=null;
+      if(scanned){cancel();return;}
+    }
     cancel();
     if (!use || frontKeys.includes(id)) return;
     activate(id);
@@ -522,7 +539,7 @@
     if (!list.childElementCount) {const empty=document.createElement('p');empty.textContent='История просмотра пуста.';list.append(empty);}
   }
   function beginJourney(name) {
-    window.PPKRadio.pause();
+    if(name==='enter-tv')window.PPKRadio.pause();
     if (!panel) previousFocus=document.activeElement;
     hover(null);cancel();
     concealPanel();
@@ -638,8 +655,8 @@
       await wait(state.effects?1450:540);
     }
     if(serial!==journeySerial || !await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
-    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=27') :
-      (window.PPK_TERMINAL_URL||'terminal/index.html?v=24'),location.href);
+    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=29') :
+      (window.PPK_TERMINAL_URL||'terminal/index.html?v=29'),location.href);
     if(archiveId(id))target.hash=id;
     checkpoint(true);
     scene('setSuspended',true);
@@ -655,7 +672,7 @@
     if(evo)frame.dataset.evo='1';
     frame.hidden=false; frame.inert=false;
     frame.id='room-terminal-screen';
-    frame.title=evo?'EVO-5 · Сеть конвоиров':'Терминал Виадейла';
+    frame.title=evo?'EVO-5 · Сеть конвоиров':'Терминал Виадеила';
     if(!resume){frame.allow='autoplay'; frame.src=target.href;}
     terminalFrame=frame; terminalOrigin=target.origin; journey='terminal';
     if(!restoring) {
@@ -687,6 +704,12 @@
     if(!canInteract('evoScreen') || journey)return;
     sound('evoLink');
     return openTerminal('',false,true);
+  }
+  function changeDeckVolume(value,click=true) {
+    if(journey||panel||window.PPKRadio.busy())return;
+    const gain=window.PPKRadio.turn(value,click);
+    if(hovered==='deck-volume')hover(hovered);
+    else if(click)notice('Громкость · «Волна» · '+gain+'%');
   }
   function changeVolume(delta) {
     volume=Math.round(Math.max(0,Math.min(1,volume+delta))*100)/100;
@@ -871,7 +894,7 @@
   let evoBusyUntil=0, screenReadyAt=0, screenReadyTimer=0;
   function canInteract(id) {
     if(/^audio[123]$/.test(id))return !window.PPKRadio.busy()&&window.PPKRadio.current()!==id;
-    if(id==='radio')return !window.PPKRadio.busy();
+    if(id==='radio'||deckKey(id))return !window.PPKRadio.busy();
     if(isCabinetPart(id))return !!window.PPKCabinet?.isOpen() && !!window.PPKCabinet.label(id);
     return id!=='evoScreen' || (state.evoAccepted && performance.now()>=screenReadyAt);
   }
@@ -957,10 +980,15 @@
     else if (id==='volume') {changeVolume(volume>=1?-1:.2);}
     else if (/^audio[123]$/.test(id)) {
       window.PPKRadio.load(id).then(done=>{
-        if(done&&!panel&&!journey&&!scene('getBay')&&!window.PPKCabinet?.isOpen()&&!window.PPKCollection?.isOpen())showPanel('radio-panel');
+        if(done&&!panel&&!journey&&window.PPKRadio.current()===id&&!window.PPKRadio.blank())notice('Лента вставлена. Нажмите ▶ на магнитофоне.');
       });
     }
-    else if (id==='radio') {showPanel('radio-panel');}
+    else if (id==='radio'||(id==='deck-door'&&!window.PPKRadio.current())) {showPanel('radio-panel');}
+    else if (deckKey(id)) {
+      if(id==='deck-volume')changeDeckVolume(window.PPKRadio.volume()>=100?0:window.PPKRadio.volume()+10,true);
+      else if(id!=='deck-door'&&emptyDeck())notice(emptyDeck());
+      else window.PPKRadio.deskAction(id.slice(5),()=>video.pause());
+    }
     else if (id==='tv') {sound('tv');openMovie();}
     else if (id==='vcr') {
       if (!activeVideo) {sound('vcr');notice('Приёмник пуст');}
@@ -1212,6 +1240,6 @@
       finishDismissal();
     });
   }
-  window.roomGame={canInteract,hover,press,release,cancel,activate,eject,ready,changeVolume,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || window.PPKRadio.busy() || !!(panel || journey || window.PPKCollection?.isOpen())};
+  window.roomGame={canInteract,hover,press,release,cancel,activate,eject,ready,changeVolume,changeDeckVolume,radioNotice:notice,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || window.PPKRadio.busy() || !!(panel || journey || window.PPKCollection?.isOpen())};
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',bind,{once:true}); else bind();
 })();

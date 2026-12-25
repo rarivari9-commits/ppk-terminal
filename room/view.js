@@ -8,7 +8,7 @@ window.PPK_ROOM_VIEW = function roomView(aspect) {
   return {x, y, z:0, eyeX:x + .85, eyeY:2.72, eyeZ:7.05, fov};
 };
 
-window.PPK_EVO_TRAVEL_MS = 2400;
+window.PPK_EVO_TRAVEL_MS = 4600;
 
 // A second real camera position at the workbench. Back away on narrow screens
 // so the data cup, projector and the wick wheel remain in the same composition.

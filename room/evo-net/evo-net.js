@@ -138,7 +138,8 @@
     dirty=false;
     return true;
   }
-  function go(where,panel=0) {
+  let enteredFrom;
+  function go(where,panel=0,source=null) {
     if(!discard())return;
     if(sample){
       sample=false;data.character=null;setStatus();
@@ -146,10 +147,15 @@
     query='';activePanel=panel;
     previous=where==='files'&&section==='team'?'team':'home';
     if(where==='trade')shop.tab='catalog';
+    const back=where==='home';
+    const keyboard=document.activeElement?.matches?.(':focus-visible');
+    if(source)enteredFrom=source;
+    if(!reduced)window.EvoPulse?.(back);
     window.PPKMatrix.change(()=>{
       section=where;
       inform('');draw();page.scrollTop=0;
-    });
+      if(keyboard)(back?enteredFrom:$('hub'))?.focus({preventScroll:true});
+    },source,back);
     if(where!=='home'&&!controller)refresh(true);
   }
   function back() {
@@ -518,8 +524,8 @@
     flip(activePanel);
   }
   $('hub').addEventListener('click',()=>go('home'));
-  for(const node of document.querySelectorAll('[data-go]'))node.addEventListener('click',()=>go(node.dataset.go));
-  document.addEventListener('click',e=>{if(e.target.closest('button,summary'))audio?.play?.('evoKey');});
+  for(const node of document.querySelectorAll('[data-go]'))node.addEventListener('click',()=>go(node.dataset.go,0,node));
+  document.addEventListener('click',e=>{if(e.target.closest('button,summary')&&!e.target.closest('[data-go],#hub'))audio?.play?.('evoKey');});
   const modal=()=>document.querySelector('dialog[open]');
   function leanBack(){
     if(!paused&&room&&!modal()){
@@ -527,6 +533,7 @@
       session.leave();
     }
   }
+  $('training').addEventListener('click',leanBack);
   document.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||modal()||paused)return;
     if(e.key==='Escape'){back();return;}
@@ -550,23 +557,25 @@
   });
   lip.addEventListener('pointercancel',()=>touch=null);
   window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
+  let initial=true;
   function profile(p) {
     if(room&&!connected)operator=p.guest?'':p.name;
     reduced=!p.effects;
     training=!!(p.training&&room);
     $('training').hidden=!training;
-    $('training').textContent=matchMedia('(pointer:coarse)').matches?
-      'Смахните вниз от надписи EVO-5. Экран сохранится.':'↓  Отодвинуться от EVO-5. Экран сохранится.';
+    document.body.classList.toggle('reduced-effects',reduced);
     document.body.classList.toggle('quiet',reduced);
     const resume=paused;paused=false;
     window.PPKGraph.play(section==='home',reduced);
     window.PPKMatrix.state(section==='home',false,reduced);
     setStatus();
+    if((initial||resume)&&room&&!reduced&&section==='home')window.PPKMatrix.connect?.();
+    initial=false;
     if(resume)refresh();
   }
   window.addEventListener('message',e=>{
     if(e.source!==window.parent||e.origin!==location.origin||e.data?.type!=='ppk:evo:sleep')return;
-    paused=true;window.PPKGraph.play(false,true);window.PPKMatrix.state(false,true,true);
+    paused=true;$('training').hidden=true;window.PPKGraph.play(false,true);window.PPKMatrix.state(false,true,true);
     page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
     if(!saving){++rev;controller?.abort();controller=null;}
   });

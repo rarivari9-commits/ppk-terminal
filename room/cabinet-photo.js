@@ -15,7 +15,13 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
   function bundle() {
     const name=profile(),{bits,curtains}=lighting(),n=(content.lamp?1:0)+(bits&4?2:0)+(curtains?4:0),key=name+n;
     if(bundles.has(key))return bundles.get(key);
-    const b={name,key,still:load('env-cabinet-'+(name==='tall'?'border-':name==='mid'?'mid-':'')+n+'.webp'),track:null};
+    const prefix='env-cabinet-'+(name==='tall'?'border-':name==='mid'?'mid-':'');
+    const still=load(prefix+n+'.webp');
+    // Keep an unlit-lantern plate behind the wooden side panel. A second
+    // small still is enough, with no second camera track to decode.
+    const bay=(n&2)?2:(n&~1);
+    const shelf=n===bay?still:bundles.get(name+bay)?.still||load(prefix+bay+'.webp');
+    const b={name,key,still,shelf,power:!!(n&2),track:null};
     bundles.set(key,b);
     // A track decodes to several megapixels. Keep only the current pair of light
     // states so switching the lamp repeatedly doesn't accumulate GPU surfaces.
@@ -111,6 +117,91 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     return tabs[dir]=c;
   }
   const corners=[[0,0],[1,0],[1,1],[0,1]];
+  // The channels share the WebGL cabinet's local dimensions and dolly.
+  // Three's projection maths also works when GL itself is unavailable.
+  const camera=window.THREE?new THREE.PerspectiveCamera():null;
+  const point=camera&&new THREE.Vector3();
+  function project(l,fr,p){
+    if(camera){
+      const ratio=l.w/l.h;
+      const pose=window.PPK_CABINET_TRAVEL_VIEW(ratio,p);
+      camera.aspect=ratio;camera.fov=pose.fov;camera.updateProjectionMatrix();
+      camera.position.set(pose.eyeX,pose.eyeY,pose.eyeZ);
+      camera.lookAt(pose.x,pose.y,pose.z);camera.updateMatrixWorld(true);
+      return (x,y,z=.26)=>{
+        point.set(5.2-z,y-.268,2.38+x).project(camera);
+        return [fr.x+.5*fr.w*(1+point.x),fr.y+.5*fr.h*(1-point.y)];
+      };
+    }
+    const a=l.track[Math.round(p*(l.frames-1))];
+    return (x,y)=>{
+      const u=(x+1.5)/2.08,v=(2.2-y)/1.58;
+      const at=d=>(1-v)*((1-u)*a[0][d]+u*a[1][d])+v*((1-u)*a[3][d]+u*a[2][d]);
+      return [fr.x+fr.w*at(0),fr.y+fr.h*at(1)];
+    };
+  }
+  const ledCurve=[12,13,14,44,47,48,98,101,103,156,158,159,201,204,205,235,239,241];
+  function illuminate(c,l,fr,b,p,base){
+    const xy=project(l,fr,p);
+    function quad(x0,y0,x1,y1,z){
+      c.beginPath();c.moveTo(...xy(x0,y0,z));c.lineTo(...xy(x1,y0,z));
+      c.lineTo(...xy(x1,y1,z));c.lineTo(...xy(x0,y1,z));c.closePath();
+    }
+    c.save();
+    quad(-1.475,2.41,.532,.655);
+    c.clip();
+    if(base){
+      // Only the interior is restored. The metal terminal, lamp and
+      // external face of the stile keep their own photographed lighting.
+      if(b.power)c.filter='brightness(1.75) saturate(.68)';
+      c.drawImage(base,fr.x,fr.y,fr.w,fr.h);
+      c.filter='none';
+    }else if(content.lamp){
+      c.save();c.globalCompositeOperation='multiply';
+      const shield=c.createLinearGradient(...xy(-.6,1.3),...xy(.53,1.3));
+      shield.addColorStop(0,'#ffffff');shield.addColorStop(1,'#655955');
+      c.fillStyle=shield;c.fill();c.restore();
+    }
+    for(const [x0,x1,top,bottom] of window.PPK_CABINET_PANELS){
+      const x=(x0+x1)/2;
+      if(b.power){
+        c.save();quad(x0,top,x1,bottom);c.clip();
+        // Feather the reflected light at the ends and the felt-lined base.
+        const wash=c.createLinearGradient(...xy(x,top),...xy(x,bottom));
+        wash.addColorStop(0,'rgba(215,237,255,.32)');
+        wash.addColorStop(.21,'rgba(212,233,247,.16)');
+        wash.addColorStop(.72,'rgba(190,214,234,.068)');
+        wash.addColorStop(1,'rgba(155,190,224,.025)');
+        c.globalCompositeOperation='screen';c.fillStyle=wash;c.fill();
+        const edge=c.createLinearGradient(...xy(x0,top),...xy(x1,top));
+        edge.addColorStop(0,'#120d0b77');edge.addColorStop(.16,'#120d0b00');
+        edge.addColorStop(.84,'#120d0b00');edge.addColorStop(1,'#120d0b77');
+        c.globalCompositeOperation='source-over';c.fillStyle=edge;c.fill();c.restore();
+      }
+      c.fillStyle=b.power?'#465051':'#131514';quad(x0+.058,top,x1-.058,top-.021,.233);c.fill();
+      c.save();
+      if(b.power){
+        c.shadowBlur=Math.min(13,fr.w*.005);c.shadowColor='#cef2ff';
+      }
+      c.fillStyle=b.power?'#effbff':'#333633';quad(x0+.08,top-.006,x1-.08,top-.018,.24);c.fill();
+      c.restore();
+    }
+    c.restore();
+  }
+  let shelfPlate=null,shelfSource=null;
+  function paintShelves(b,l,fr){
+    if(!ready(b.shelf)){
+      illuminate(ctx,l,fr,b,1,null);
+      return;
+    }
+    if(shelfSource!==b.shelf){
+      shelfSource=b.shelf;
+      shelfPlate??=document.createElement('canvas');
+      const w=shelfPlate.width=b.shelf.naturalWidth,h=shelfPlate.height=b.shelf.naturalHeight;
+      illuminate(shelfPlate.getContext('2d'),l,{x:0,y:0,w,h},b,1,b.shelf);
+    }
+    ctx.drawImage(shelfPlate,fr.x,fr.y,fr.w,fr.h);
+  }
   function contents(l,fr,k,t,effects){
     const isEnd=progress>=.9999;
     if(progress<.30)return;
@@ -125,11 +216,12 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
         return [0,1].map(d=>at(planes[0],d)*(1-alpha)+at(planes[1],d)*alpha);
       });
     }
-    const light=l.itemLight?.[(content.lamp?1:0)+(lighting().bits&4?2:0)+(lighting().curtains?4:0)];
+    const {bits,curtains}=lighting();
+    const light=l.itemLight?.[curtains?4:0];
     content.items.forEach((item,i)=>{
       const slot=window.PPK_CABINET_SLOTS[i];if(!item||!slot)return;
       const quad=q('cabinetTape'+i,slot.x,slot.y,slot.w,slot.h);
-      drawSprite(artwork(item,light?.[i]),quad,fr,0);
+      drawSprite(artwork(item,bits&4?ledCurve:light?.[i]),quad,fr,0);
     });
     for(const [id,show,x] of [['cabinetPrev',content.page>0,-.11],['cabinetNext',content.page+1<content.pages,.28]]){
       if(show)drawSprite(tab(id),q(id,x,.763,.19,.093),fr,.12);
@@ -205,6 +297,11 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     }else if(previous&&ready(previous.still)&&previous.name===b.name&&t-blendSince<200&&effects){
       still(previous.still);still(b.still,(t-blendSince)/200);
     }else{previous=null;still(b.still);}
+    if(progress>=.9999)paintShelves(b,l,fr);
+    else if(progress>.22){
+      ctx.save();ctx.globalAlpha*=clamp((progress-.22)/.15,0,1);
+      illuminate(ctx,l,fr,b,progress,null);ctx.restore();
+    }
     contents(l,fr,k,t,effects);
     // The two workbench lanterns affect the turn as well as the home view.
     // Apply only the light lost from extinguished wicks, in camera coordinates.

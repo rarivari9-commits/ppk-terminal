@@ -11,7 +11,7 @@
 .radio-machine {
   position:relative;width:min(850px,93vw,119dvh);aspect-ratio:1000/560;
   background:#272926;
-  box-shadow:inset 0 -3px 4px #0e0e0c,0 6px #191a16,0 10px 0 #090a09,0 33px 52px #000b;
+  box-shadow:inset 0 -3px 4px #0e0e0c,0 1px #605c4b,0 4px #1e211e,0 7px #141612,0 10px #0a0b0a,0 33px 52px #000b;
   border-radius:3% / 5%;
 }
 .radio-machine canvas {display:block;width:100%;height:100%;position:relative;pointer-events:none}
@@ -37,18 +37,6 @@
 @media (hover:hover) {
   .radio-keys button:hover {box-shadow:inset 0 0 18px 5px #ffe4a339;background:#ffe4a318;border-radius:4px}
 }
-.radio-retreat {
-  position:absolute;right:0;bottom:calc(100% + 10px);width:44px;height:44px;
-  color:#e4dcc7;background:#141612ad;border-radius:50%;
-  display:grid;place-items:center;border:1px solid #c9c5b251;
-}
-.radio-retreat:hover {background:#292c23}
-.radio-how,.radio-fault {
-  position:absolute;left:2%;right:2%;top:calc(100% + 26px);
-  text-align:center;color:#e3ddca;text-shadow:1px 1px 3px #000;
-  font:500 clamp(12px,1.5vw,15px)/1.4 var(--mono);
-}
-.radio-fault {top:unset;bottom:calc(100% + 14%);color:#ffdaa4}
 #radio-captions {
   display:grid;position:fixed;z-index:12;left:3%;right:3%;pointer-events:none;
   bottom:max(5.5vh,env(safe-area-inset-bottom));justify-items:center;align-items:end;
@@ -68,32 +56,17 @@ body.reduced-effects #radio-captions span.outgoing {opacity:0}
 @keyframes radio-line-out {to {opacity:0;transform:translateY(-.15em)}}
 @media (pointer:coarse) and (hover:none) {
   body:not(.radio-open) #radio-captions {bottom:calc(70px + env(safe-area-inset-bottom))}
-  .radio-how {font-size:0}
-  .radio-how::before {content:'Удерживайте ◀◀ или ▶▶ для перемотки. Коснитесь фона, чтобы отодвинуться.';font-size:13px}
   .radio-keys button {min-height:40px}
   .room-touch-nav button {padding-inline:clamp(3px,1.8vw,11px);}
 }
-@media (max-height:600px){
-  .radio-machine {width:min(89vw,110dvh)}
-  .radio-machine .radio-how {display:none}
-  #radio-panel {padding:0 0 7vh}
-  #radio-captions {bottom:max(2vh,env(safe-area-inset-bottom));font-size:clamp(13px,3.8vh,19px)}
-  .radio-retreat {bottom:auto;top:2%;right:-57px}
-  .radio-fault {bottom:calc(100% + 1%);background:#161b16}
-}
-@media(max-height:600px) and (max-aspect-ratio:3/2){
-  .radio-machine {width:min(80vw,97dvh)}
-  .radio-retreat {right:0;top:auto;bottom:calc(100% + 4px)}
-}
-
 /* The tape window, moving cassette and keys use the drawing's 1000 × 560
    coordinate system. The tutorial is the same projection as the room tips. */
 #radio-panel{
-  grid-template-rows:auto minmax(0,auto) auto;
-  align-content:center;justify-items:center;gap:clamp(16px,3.8vh,46px);
+  grid-template-rows:auto auto auto;
+  align-content:safe center;justify-items:center;gap:clamp(22px,3.2vh,36px);
   padding:max(14px,env(safe-area-inset-top)) 0 max(55px,10dvh);overflow-y:auto
 }
-#radio-panel .radio-machine{grid-area:2/1;width:min(850px,91vw,92dvh)}
+#radio-panel .radio-machine{grid-area:2/1;width:min(850px,91vw,calc((100dvh - 315px) * 1.65));min-width:min(390px,85vw);margin-top:4.7dvh}
 #radio-panel .radio-how{
   grid-area:1/1;position:relative;inset:auto;display:grid;min-width:0;
   width:max-content;max-width:min(91vw,545px);padding:11px 18px;gap:4px;
@@ -115,48 +88,94 @@ body.reduced-effects #radio-captions span.outgoing {opacity:0}
   border-bottom:clamp(4px,1vw,12px) solid var(--label);text-align:center;overflow:hidden
 }
 .radio-caddy:after{content:'';position:absolute;inset:49% 13% 17%;border-radius:50px;background:radial-gradient(circle at 17% 50%,#131716 7%,#cac5ab 8% 12%,transparent 13%),radial-gradient(circle at 83% 50%,#131716 7%,#cac5ab 8% 12%,transparent 13%),#111719}
-.tape-picker{grid-area:3/1;display:grid;gap:5px;width:min(850px,94vw,106dvh);position:relative}
-.radio-stock{display:flex;gap:9px;overflow-x:auto;scrollbar-width:thin;padding:5px;max-width:100%;margin-inline:auto}
-.radio-stock button{
-  display:flex;align-items:center;flex:none;gap:10px;justify-content:center;position:relative;
-  border:1px solid #ccbb9252;border-radius:4px;box-shadow:0 3px 6px #0006;
-  background:#161917f7;color:#e5dfc9;padding:9px 13px;text-align:left;
-  min-height:46px;max-width:245px;overflow-wrap:anywhere;font:600 14px/1.2 var(--mono)
+/* The magazine belongs to the tutorial's glass layer. Keep it visible
+   and operable with guidance turned off and on narrow touch displays. */
+#radio-panel .tape-picker {
+  --holo-band:23px; --holo-outset:10px;
+  position:relative; isolation:isolate; grid-area:3/1;
+  width:min(94vw,630px);min-width:0;
+  display:grid;grid-template-columns:minmax(0,1fr);
+  padding:10px 23px 15px; color:#d5f3e8;
+  font:500 14px/1.35 var(--mono);text-shadow:0 1px 5px #06120d;
 }
+.rack-header {
+  display:flex;align-items:center;gap:8px;
+  background:linear-gradient(90deg,transparent 1%,#79dfc542 15%,#4fae9733 60%,transparent 99%) bottom/100% 1px no-repeat;
+  padding-bottom:6px; margin-bottom:5px;
+}
+.rack-header .projection-emblem {width:27px;height:27px}
+.rack-header .projection-emblem svg {width:17px;height:17px}
+.rack-header strong {font-size:15px;letter-spacing:-.03em;color:#e5fff8}
+.radio-retreat {
+  margin-left:auto;display:inline-flex;align-items:center;gap:9px;
+  padding:6px 9px;border:0;color:#a6e5d7;white-space:nowrap;font-size:13px;
+}
+.radio-retreat kbd {
+  display:grid;place-items:center;width:22px;height:20px;
+  border:1px solid #a2edce54; color:#c8fff3; border-radius:2px 6px 2px 2px;
+  background:#8beec013;box-shadow:0 2px #031512;
+}
+.radio-retreat:hover,.radio-retreat:focus-visible {color:#ebfff7;background:#8ef6c510}
+.radio-stock {
+  display:flex;min-width:0;gap:4px;padding:4px 3px;overflow-x:auto;
+  scrollbar-width:thin;scrollbar-color:#46695f transparent;overscroll-behavior:contain;
+}
+.radio-stock button {
+  position:relative;display:flex;align-items:center;justify-content:center;gap:10px;
+  flex:1 0 auto;padding:10px 13px;border:0;
+  color:#bed7d3;background:transparent;
+  min-height:46px;max-width:245px;overflow-wrap:anywhere;font:500 14px/1.25 var(--mono);
+  text-align:left;scroll-snap-align:start;
+}
+.radio-stock button+button {box-shadow:-1px 0 #99eacd21}
 .radio-stock button:before{
-  content:'';width:30px;height:20px;flex-shrink:0;border-radius:2px;
-  background:radial-gradient(circle at 24% 62%,#ddceb2 1.5px,transparent 2px),
-    radial-gradient(circle at 76% 62%,#ddceb2 1.5px,transparent 2px),
-    linear-gradient(#dfd2b7 24%,var(--label) 24% 44%,#121716 44% 80%,#605b4f 80%);
-  box-shadow:0 0 0 2px #4d4a3e
+  content:'';width:30px;height:19px;flex-shrink:0;border-radius:2px;
+  background:radial-gradient(circle at 23% 60%,#c2fff0 1.5px,transparent 2.4px),
+    radial-gradient(circle at 77% 60%,#c2fff0 1.5px,transparent 2.4px),
+    linear-gradient(#bbd9ce 18%,var(--label) 18% 40%,#0a1c1e 40% 81%,#69968c 81%);
+  box-shadow:0 0 0 1px #99eed682,0 0 8px #95d9cf25
 }
-.radio-stock button[aria-pressed=true]{color:#a7f6d5;border-color:#76ccac;background:#0a2321}
-.radio-stock button:hover{border-color:#f5e1b4}
+.radio-stock button[aria-pressed=true] {
+  color:#c5ffeb;background:linear-gradient(0deg,#85cbb526,transparent 76%)
+}
+.radio-stock button[aria-pressed=true]:after {
+  content:'';position:absolute;inset:auto 11px 1px;height:2px;
+  background:linear-gradient(90deg,transparent,#a4ffe2 12% 45%,transparent 45% 47%,#a4ffe2 47% 88%,transparent);
+  box-shadow:0 -4px 14px #83ffe936;
+}
+.radio-stock button:hover {color:#ecfff8;background-color:#82f6c615}
 .radio-stock button:disabled{opacity:.62;cursor:wait}
-#radio-panel .radio-fault{position:static;font-size:14px;min-height:1.35em}
-body.radio-open #radio-captions{bottom:max(2vh,env(safe-area-inset-bottom));font-size:clamp(13px,2.35vh,21px)}
+#radio-panel .radio-fault{text-align:center;color:#d8dac1;font-size:13px;min-height:1.35em;padding-top:4px}
+body.radio-open #radio-captions{bottom:max(2vh,env(safe-area-inset-bottom));font-size:clamp(13px,2.1vh,19px)}
 @media(max-width:650px){
- .radio-stock button{font-size:12px;min-width:90px;max-width:145px;flex-direction:column;gap:6px;padding:8px}
- .radio-stock{gap:5px}
+ .radio-stock button{font-size:12px;flex:1 0 29%;min-width:78px;flex-direction:column;gap:7px;padding:8px 6px;max-width:40vw}
+ .radio-stock{gap:4px;scroll-snap-type:x proximity}
  #radio-panel .radio-how{font-size:13px}
- #radio-panel{gap:34px}
+ #radio-panel{gap:24px}
+ #radio-panel .tape-picker{padding-inline:13px;max-width:96vw}
+ .rack-header strong,.radio-retreat{font-size:12px}
+ .radio-retreat{padding:4px;gap:6px;min-height:36px}
+ .rack-header{gap:4px;margin-bottom:1px;padding-bottom:3px}
 }
-@media(max-height:650px){
- #radio-panel{padding-block:12px max(34px,10dvh);gap:10px}
- #radio-panel .radio-machine{width:min(72vw,89dvh)}
+@media(max-height:700px){
+ #radio-panel{padding-block:12px max(34px,10dvh);gap:17px}
+ #radio-panel .radio-machine{width:min(75vw,calc((100dvh - 257px) * 1.65));min-width:min(295px,89vw);margin-top:3dvh}
  #radio-panel .radio-how{font-size:12px;gap:2px;max-width:94vw;padding:7px 12px}
  .radio-how strong,.deck-action{font-size:12px}
- .tape-picker{width:min(95vw,680px)}
+ #radio-panel .tape-picker{padding-block:5px 8px}
  .radio-stock button{font-size:12px;padding:5px 8px;min-height:37px;flex-direction:row}
+ .rack-header{padding-bottom:2px;margin-bottom:0}
  .radio-stock button:before{display:none}
 }
-@media(max-height:430px) and (orientation:landscape){
- #radio-panel{grid-template-columns:58% 36%;grid-template-rows:auto auto;gap:4px 2%;align-content:center}
- #radio-panel .radio-machine{grid-area:1/1/3/2;width:min(53vw,123dvh)}
- #radio-panel .radio-how{grid-area:1/2;width:95%;margin-bottom:9px}
- .radio-retreat{right:1%;top:-19%;width:32px;height:32px}
- .tape-picker{grid-area:2/2;width:100%}
- .radio-stock{display:grid;grid-template-columns:1fr 1fr;overflow:auto;max-height:35dvh}
- .radio-stock button{min-width:0}
+@media(max-height:505px) and (orientation:landscape){
+ #radio-panel{grid-template-columns:58% 36%;grid-template-rows:auto auto;gap:14px 2%;align-content:safe center}
+ #radio-panel .radio-machine{grid-area:1/1/3/2;width:min(53vw,123dvh);min-width:0}
+ #radio-panel .radio-how{grid-area:1/2;width:98%;margin-bottom:2px}
+ #radio-panel .tape-picker{grid-area:2/2;width:100%;min-width:0;padding-inline:12px}
+ .radio-stock{display:grid;grid-template-columns:1fr 1fr;overflow:auto;max-height:29dvh}
+ .radio-stock button{min-width:0;font-size:11px;padding:4px}
  #radio-panel .radio-fault{font-size:11px}
+ .rack-header strong,.radio-retreat{font-size:11px}
+ .rack-header .projection-emblem {display:none}
+ .radio-retreat{gap:4px;padding:4px}
 }
