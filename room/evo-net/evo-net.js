@@ -15,7 +15,7 @@
   const offline=room?!room.canUseSession:!api;
   let section='home', previous='home', data={roster:[],documents:[],character:null};
   let operator='', connected=null, dirty=false, saving=false, inv=null, rev=0, controller, alertTimer, activePanel=0,flip=null;
-  let query='', season='', formPending=false, sample=false, bioScreen=null;
+  let query='', season='', formPending=false, sample=false, bioScreen=null, registration=null;
   const selfLabel=document.querySelector('[data-go=self] strong');
   const stages={new:'Новое',active:'В работе',done:'Завершено'};
   // A standalone sheet may be opened from the admin panel in its own tab.
@@ -95,7 +95,7 @@
       if(!Array.isArray(next.roster)||!Array.isArray(next.documents))throw new Error('Неверный ответ станции.');
       const personal=['self','tasks','trade'].includes(section);
       const changed=personal?
-        (page.querySelector('.pending-link')||next.operator!==data.operator||
+        (page.querySelector('.pending-link')||next.operator!==data.operator||next.operatorId!==data.operatorId||
          next.character?.version!==data.character?.version||next.character?.accountId!==data.character?.accountId||
          (section==='tasks'&&JSON.stringify(next.tasks)!==JSON.stringify(data.tasks))):
         section==='team'?(!connected||JSON.stringify(next.roster)!==JSON.stringify(data.roster)):
@@ -133,7 +133,7 @@
     }
   }
   function discard() {
-    if(saving||formPending)return false;
+    if(saving||formPending||(registration&&!registration.discard()))return false;
     if(dirty&&!confirm('Выйти без сохранения раскладки вещей?'))return false;
     dirty=false;
     return true;
@@ -168,6 +168,7 @@
   }
   window.addEventListener('evo:layout',updateDisplay);
   function draw() {
+    registration?.destroy();registration=null;delete document.body.dataset.species;
     inv?.destroy(); inv=null; bioScreen?.destroy?.();bioScreen=null;flip=null;
     const home=section==='home';
     $('nodes').hidden=!home;page.hidden=home;
@@ -187,50 +188,34 @@
       else tasks();
     } else directory(section==='files');
   }
+  function enrollmentApi(){
+    if(offline)return null;
+    if(room?.enrollment)return room.enrollment;
+    if(!room)return api;
+    return window.PPKPrivateAPI?.forRole(room?.asGuest?.()?'guest':'player');
+  }
   function application() {
-    const paper=el('section','plate paper');
-    page.append(paper);
-    paper.append(el('p','folio','Программа «Объединение»'),title('Зарегистрировать конвоира','','h1'),
-      el('p','field-note','Здесь появится анкета конвоира. После одобрения мастером откроются состояние и инвентарь.'));
-    const draft=el('details','application-draft'),summary=el('summary','','Черновик анкеты');
-    const key='ppk.evo.draft.1.'+(data.operatorId||'guest');
-    let copy={};
-    try{copy=JSON.parse(sessionStorage.getItem(key))||{};}catch{}
-    draft.append(summary,el('p','muted-text','Черновик хранится только в этой вкладке. Отправка мастеру пока недоступна.'));
-    const inputs={};
-    for(const [id,text,max] of [['name','Имя',128],['callSign','Позывной',96],['bio','Откуда вы и чем занимались до первого рейса',6000]]){
-      const label=el('label','',text),input=el(id==='bio'?'textarea':'input');
-      input.value=typeof copy[id]==='string'?copy[id]:'';
-      input.maxLength=max;input.autocomplete='off';
-      if(id==='bio')input.rows=4;
-      label.append(input);inputs[id]=input;draft.append(label);
+    const preview=()=>{
+      ++rev;controller?.abort();controller=null;
+      sample=true;
+      data.character={version:1,profile:{name:'Ника Ветрова',callSign:'Иней',role:'Конвоир',race:'Человек',age:27,weight:63,height:171,
+        bio:'Ведёт колонны из Чайнотауна. В полевом журнале отмечает занесённые снегом участки дороги.'},
+        injuries:[{part:'leftForearm',kind:'cut',severity:2,note:'Старая повязка'},{part:'rightKnee',kind:'bruise',severity:1,note:''},
+          {part:'leftEar',kind:'hearing',severity:1,note:'Звон в ухе'}],inventory:window.PPKInventoryModel.demo()};
+      setStatus();draw();
+    };
+    if(!window.PPKRegistration){
+      // A stale or incomplete cache must not overwrite an existing local draft.
+      const paper=el('section','paper');
+      paper.append(title('Черновик анкеты'),el('p','field-note','Не все модули загружены. Обновите страницу.'),
+        button('Открыть образец листа',preview));
+      page.append(paper);return;
     }
-    const saveDraft=()=>{try{
-        sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]))));
-        inform('Черновик сохранён в этой вкладке.');
-      }catch{inform('В браузере недоступно сохранение черновика.');}};
-    draft.append(button('Сохранить черновик',saveDraft,'control accent'),button('Очистить',()=>{
-      if(!confirm('Очистить черновик в этой вкладке?'))return;
-      try{sessionStorage.removeItem(key);}catch{}
-      Object.values(inputs).forEach(n=>n.value='');
-    }));
-    paper.append(draft);
-    const preview=button('Открыть образец листа',()=>{
-          ++rev;controller?.abort();controller=null;
-          sample=true;
-          data.character={version:1,profile:{name:'Ника Ветрова',callSign:'Иней',role:'Конвоир',race:'Человек',age:27,weight:63,height:171,
-            bio:'Ведёт колонны из Чайнотауна. В полевом журнале отмечает занесённые снегом участки дороги.'},
-            injuries:[{part:'leftForearm',kind:'cut',severity:2,note:'Старая повязка'},{part:'rightKnee',kind:'bruise',severity:1,note:''},
-              {part:'leftEar',kind:'hearing',severity:1,note:'Звон в ухе'}],inventory:window.PPKInventoryModel.demo()};
-          setStatus();draw();
-        });
-    if(offline) {
-      paper.append(el('p','field-note','Для входа нужна сетевая версия комнаты.'),preview);
-      return;
-    }
-    if(operator)paper.append(el('p','folio','Учётная запись · '+operator),
-      el('p','muted-text','Принятого листа пока нет.'));
-    else paper.append(el('p','folio','Уже есть аккаунт?'));
+    registration=window.PPKRegistration.mount(page,{operatorId:data.operatorId,operator,
+      api:enrollmentApi(),signin:identityLogin,preview,refresh:()=>refresh(true)});
+  }
+  function identityLogin(paper){
+    if(offline){paper.append(el('p','en-danger','Для входа нужна сетевая версия комнаты.'));return;}
     const form=el('form'); form.id='identity-form';
     const name=el('input'),pass=el('input'),userLabel=el('label','','Логин конвоира'),passLabel=el('label','','Пароль');
     Object.assign(name,{required:true,autocomplete:'username',maxLength:64,name:'login',spellcheck:false});
@@ -238,15 +223,12 @@
     userLabel.append(name);passLabel.append(pass);
     const submit=el('button','control accent','Открыть личное дело');
     form.append(userLabel,passLabel,submit);
-    if(operator) {
-      const other=button('Войти под другим логином',()=>{other.remove();form.hidden=false;name.focus();});
-      form.hidden=true; paper.append(other);
-    }
-    paper.append(form,preview);
+    const failure=el('p','en-danger');failure.setAttribute('role','alert');
+    paper.append(form,failure);
     form.addEventListener('submit',async e=>{
       e.preventDefault();
       if(formPending)return;
-      formPending=true;submit.disabled=true;
+      formPending=true;submit.disabled=true;failure.textContent='';
       ++rev; controller?.abort();
       const request=new AbortController();
       const time=setTimeout(()=>request.abort(),14000);
@@ -257,9 +239,12 @@
             body:JSON.stringify({role:'player',login,password}),signal:request.signal})).user;
         operator=user.displayName||user.login;pass.value='';
         if(!room)try{sessionStorage.removeItem('ppk.room.guest.v1');}catch{}
-        formPending=false;setStatus();draw();
+        formPending=false;paper.close();setStatus();
         await refresh(true);
-      } catch(err) {inform(err.name==='AbortError'?'Время ожидания истекло.':err.message);}
+      } catch(err) {
+        const problem=err.name==='AbortError'?'Время ожидания истекло.':err.message;
+        if(paper.open)failure.textContent=problem;else inform(problem);
+      }
       finally {clearTimeout(time);submit.disabled=false;formPending=false;}
     });
   }
@@ -430,6 +415,7 @@
 
   function sheet(character) {
     const p=character.profile;
+    document.body.dataset.species=p.race||'';
     const spread=el('section','sheet');
     const bar=el('div','leaf');
     const medical=el('div','medical'),monitor=el('div','monitor'),info=el('div','person');
@@ -439,13 +425,28 @@
     left.setAttribute('aria-controls','medical');right.setAttribute('aria-controls','cargo');
     medical.id='medical';pack.id='cargo';
     tabs.append(left,right);
-    bar.append(tabs,el('span','slide-hint','←  Потяните в сторону  →'));
+    const range=el('input','leaf-range'),handle=el('div','slide-hint');
+    Object.assign(range,{type:'range',min:0,max:100,step:1,value:0,title:'Потяните между вкладками'});
+    range.setAttribute('aria-label','Перелистнуть между состоянием и инвентарём');
+    range.addEventListener('input',()=>{
+      if(!inv)mountInventory();
+      spread.classList.add('swiping');
+      position(Number(range.value)/100);
+    });
+    range.addEventListener('change',()=>{spread.classList.remove('swiping');flip(Number(range.value)>=50?1:0);});
+    range.addEventListener('pointercancel',()=>{spread.classList.remove('swiping');flip(activePanel);});
+    range.addEventListener('keydown',e=>{
+      if(!['ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Home','End'].includes(e.key))return;
+      e.preventDefault();flip(['ArrowRight','ArrowUp','End'].includes(e.key)?1:0);
+    });
+    handle.append(range);bar.append(tabs,handle);
     medical.append(monitor,info);pack.append(holder);
     track.append(medical,pack);clip.append(track);
     spread.append(bar,clip);page.append(spread);
     function position(fraction){
       spread.style.setProperty('--shift',-fraction*100+'%');
       tabs.style.setProperty('--cursor',fraction*100+'%');
+      range.value=Math.round(fraction*100);range.setAttribute('aria-valuetext',fraction>=.5?'Инвентарь':'Состояние');
     }
     flip=index=>{
       if(!spread.isConnected)return;
@@ -459,7 +460,7 @@
     };
     window.PPKSwipe.bind(spread,{read:()=>activePanel,select:flip,enabled:()=>!saving,
       preview:fraction=>{if(!inv)mountInventory();position(fraction);}});
-    bioScreen=window.PPKBody.mount(monitor,character.injuries,{race:p.race,editable:false});
+    bioScreen=window.PPKBody.mount(monitor,character.injuries,{race:p.race,editable:false,precise:sample||!!character.neuro});
     info.append(el('div','folio','Личное дело'+(character.accountId?' / '+String(character.accountId).padStart(4,'0'):'')),
       el('h1','',p.callSign||p.name));
     const details=el('dl','dossier');
@@ -469,6 +470,8 @@
       row.append(el('dt','',key),el('dd','',value==null||value===''?'—':String(value)+(unit?' '+unit:'')));
       details.append(row);
     }
+    info.append(el('div','diagnostic',sample||character.neuro?'НейроЧД · Точная диагностика':'Самочувствие · По ощущениям'));
+    if(!sample&&window.PPKRegistration)info.append(button('Анкета и оценка комиссии',()=>window.PPKRegistration.dossier(page,enrollmentApi()),'en-btn'));
     info.append(details);
     if(p.bio)info.append(el('p','field-note bio',p.bio));
     if(sample) info.append(el('p','muted-text','Пример для знакомства с EVO-5. Вещи и баланс сбросятся при выходе к узлам.'));
@@ -525,7 +528,7 @@
   }
   $('hub').addEventListener('click',()=>go('home'));
   for(const node of document.querySelectorAll('[data-go]'))node.addEventListener('click',()=>go(node.dataset.go,0,node));
-  document.addEventListener('click',e=>{if(e.target.closest('button,summary')&&!e.target.closest('[data-go],#hub'))audio?.play?.('evoKey');});
+  document.addEventListener('click',e=>{if(e.target.closest('button,summary')&&!e.target.closest('[data-go],#hub,.enroll'))audio?.play?.('evoKey');});
   const modal=()=>document.querySelector('dialog[open]');
   function leanBack(){
     if(!paused&&room&&!modal()){
@@ -556,7 +559,7 @@
     touch=null;
   });
   lip.addEventListener('pointercancel',()=>touch=null);
-  window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
+  window.addEventListener('beforeunload',event=>{if(dirty||registration?.unsaved()){event.preventDefault();event.returnValue='';}});
   let initial=true;
   function profile(p) {
     if(room&&!connected)operator=p.guest?'':p.name;
@@ -571,7 +574,7 @@
     setStatus();
     if((initial||resume)&&room&&!reduced&&section==='home')window.PPKMatrix.connect?.();
     initial=false;
-    if(resume)refresh();
+    if(resume){refresh();registration?.poll();}
   }
   window.addEventListener('message',e=>{
     if(e.source!==window.parent||e.origin!==location.origin||e.data?.type!=='ppk:evo:sleep')return;

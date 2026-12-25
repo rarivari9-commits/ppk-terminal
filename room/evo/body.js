@@ -260,12 +260,13 @@
 
   function mount(container,injuries=[],options={}){
     const {editable=false,race='Человек',onChange}=options;
+    const precise=editable||!!options.precise;
     const records=injuries.map(e=>({...e}));
     let current=sorted(records)[0];
     let picked=current?.part || 'chest', rear=rearOnly(base(picked));
     let removed=null, fresh=!current;
     const root=el('section','terminal');
-    root.dataset.edit=String(editable);
+    root.dataset.edit=String(editable);root.dataset.precise=String(precise);
     root.setAttribute('aria-label',editable?'Редактор состояния тела':'Состояние тела');
     const scene=el('div','scene'),panel=el('div','panel'),rail=el('div','rail');
     const pathBox=el('div','chart'),inner=el('div','inner'),caption=el('div','readout');
@@ -283,6 +284,7 @@
     scene.append(rail,pathBox,caption);
     if(editable) panel.append(tools);
     panel.append(legend,roll);
+    if(!editable)panel.append(el('p','source',precise?'НейроЧД · Доступна точная диагностика':'Без НейроЧД видны только внешние признаки и то, что вы чувствуете.'));
     inner.append(scene,panel);
     root.append(inner);
     container.replaceChildren(root);
@@ -327,7 +329,7 @@
       const labels=[],extras=[];
       function explain(id,entry){
         caption.replaceChildren(el('strong','selected',region(id)),
-          el('span','state',entry?(entry.severity?severity[entry.severity]+' повреждение':'Отметка'):'Без видимых повреждений'));
+          el('span','state',entry?(precise?(entry.severity?severity[entry.severity]+' повреждение':'Отметка'):title(entry)):'Без видимых повреждений'));
         tint(caption,entry?tone(entry):'#b6edff');
       }
       function shape(key,id,mirror=false){
@@ -420,9 +422,9 @@
     }
 
     function register(){
-      legend.replaceChildren(el('span',null,'Отметки'),el('span',null,String(records.length).padStart(2,'0')));
+      legend.replaceChildren(el('span',null,precise?'Отметки':'Самочувствие'),el('span',null,String(records.length).padStart(2,'0')));
       if(!records.length){
-        roll.replaceChildren(el('p','quiet',editable?'Выберите участок тела и добавьте запись.':'Повреждений нет.'));
+        roll.replaceChildren(el('p','quiet',editable?'Выберите участок тела и добавьте запись.':precise?'Повреждений нет.':'Явных признаков повреждений нет.'));
         return;
       }
       const buttons=sorted(records).map((e,i)=>{
@@ -437,7 +439,9 @@
         meter.title=meter.getAttribute('aria-label');
         if(e.severity)for(let k=1;k<=4;k++)meter.append(el('i',k<=e.severity?'on':'off'));
         else meter.textContent='◇';
-        b.append(el('span','id',number(i)),loc,meter,name);
+        b.append(el('span','id',number(i)),loc);
+        if(precise)b.append(meter);
+        b.append(name);
         if(e.note)b.append(el('span','note',e.note));
         return b;
       });
@@ -570,7 +574,11 @@
       desc.placeholder='Что видит или ощущает конвоир';
       desc.value=e.note || '';
       desc.addEventListener('input',()=>{e.note=desc.value;register();emit();});
-      form.append(top,chooseKind,field('Название',name),pair,field('Описание',desc));
+      const visibility=select('Без НейроЧД',{auto:'По виду травмы и степени',visible:'Видно с описанием',hidden:'Скрыто'},e.visibility||'auto',value=>{
+        if(value==='auto')delete e.visibility;else e.visibility=value;
+        emit();
+      });
+      form.append(top,chooseKind,field('Название',name),pair,field('Без НейроЧД',visibility),field('Описание',desc));
       tools.append(form);
     }
     function render(){

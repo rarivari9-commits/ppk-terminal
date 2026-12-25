@@ -4,7 +4,7 @@
   'use strict';
   const display=document.getElementById('terrain'),light=display.getContext('2d',{alpha:false});
   const fault=document.createElement('canvas');
-  fault.id='signal-break';fault.hidden=true;fault.setAttribute('aria-hidden','true');document.body.append(fault);
+  fault.id='signal-break';fault.hidden=true;fault.setAttribute('aria-hidden','true');(display.parentElement||document.body).append(fault);
   const ctx=fault.getContext('2d',{alpha:false});
   const type=document.createElement('canvas'),copy=document.createElement('canvas');
   type.id='signal-type';type.hidden=true;type.setAttribute('aria-hidden','true');document.body.append(type);
@@ -37,8 +37,13 @@
     rows=new Float32Array(h);cols=new Float32Array(w);
     paint(performance.now());
   }
+  // Nodes share the same animation clock. Pausing, changing pages and returning
+  // from a background tab never fast-forward the image under the transition.
+  let phase=0,stamp=0;
   function paint(time){
-    const t=time*.00044;
+    if(stamp&&!hidden&&!quiet&&!document.hidden)phase+=min(120,max(0,time-stamp))*(inside?.24:1);
+    stamp=time;
+    const t=phase*.00044;
     for(let i=0;i<w;i++)cols[i]=sin(i/w*10-t*.66);
     for(let j=0;j<h;j++)rows[j]=cos(j/h*8+t*.8);
     for(let j=0,k=0;j<h;j++){
@@ -61,20 +66,23 @@
     light.putImageData(frame,0,0);
   }
   function loop(now){
-    raf=0;if(quiet||hidden||inside||document.hidden)return;
-    if(!broken&&now-last>=(w*h>65000?49:39)){paint(now);last=now;}
+    raf=0;if(quiet||hidden||document.hidden)return;
+    if(!broken&&now-last>=(inside?84:w*h>65000?49:39)){paint(now);last=now;}
     raf=requestAnimationFrame(loop);
   }
-  function wake(){if(!raf&&!quiet&&!hidden&&!inside&&!document.hidden)raf=requestAnimationFrame(loop);}
+  function wake(){if(!raf&&!quiet&&!hidden&&!document.hidden)raf=requestAnimationFrame(loop);}
   function stopBreak(){
+    if(broken)stamp=0;
     cancelAnimationFrame(broken);broken=0;
     if(!type.hidden){
       trace.clearRect(0,0,tw,th);
       ink.setTransform(1,0,0,1,0,0);ink.clearRect(0,0,tw,th);
     }
+    document.body.style.setProperty('--dom-opacity','1');
     fault.hidden=type.hidden=true;
   }
   function state(home,paused,reduced){
+    if(hidden!==paused||quiet!==reduced)stamp=0;
     hidden=paused;quiet=reduced;inside=!home;
     if(hidden||quiet)stopBreak();
     wake();
@@ -299,11 +307,15 @@
           const sx=Math.round(cx+(x-cx)*stretch+tear);
           const sy=Math.round(cy+(y-cy)*stretch-zoom*burst[k]*h*.14);
           const k2=sx<0||sx>=w||sy<0||sy>=h?k:sy*w+sx;
-          const level=levels[k2]*strength*(1-.46*zoom);
+          const level=levels[k2]*(1-.46*zoom);
           const flux=ring*(58+grain[k]*.86);
           const spark=grain[k]>249&&abs(a)<.09&&p>.02?152:0;
           const brightness=min(255,(level+flux+spark)|0);
-          pixels[k]=amber&&flux+spark>17?copper[brightness]:palette[brightness];
+          // Dim in RGB space, exactly like #terrain composited on the glass.
+          const rgb=amber&&flux+spark>17?copper[brightness]:palette[brightness];
+          const mix=min(1,strength+(flux+spark)/70);
+          pixels[k]=mix>=1?rgb:0xff000000|(1+((rgb&255)-1)*mix)|
+            ((4+(((rgb>>8)&255)-4)*mix)<<8)|((14+(((rgb>>16)&255)-14)*mix)<<16);
         }
       }
       ctx.putImageData(buffer,0,0);
@@ -311,14 +323,16 @@
       if(first&&p<.62)project(first,p,false);
       if(second&&p>.299)project(second,p,true);
       trace.putImageData(typeBuffer,0,0);
-      fault.style.opacity=type.style.opacity=String(min(1,(1-p)*8));
+      const fade=min(1,(1-p)*8);
+      fault.style.opacity=type.style.opacity=String(fade);
+      document.body.style.setProperty('--dom-opacity',String(1-fade));
       fault.hidden=type.hidden=false;
       broken=requestAnimationFrame(sweep);
     };
     sweep(start);
   }
   fit();window.addEventListener('resize',fit);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopBreak();else wake();});
+  document.addEventListener('visibilitychange',()=>{stamp=0;if(document.hidden)stopBreak();else wake();});
   window.PPKMatrix={
     state,change,
     get moving(){return Boolean(broken);},

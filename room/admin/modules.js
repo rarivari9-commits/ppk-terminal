@@ -87,14 +87,15 @@
   });
 
   const kinds={account:'Аккаунты',item:'Находки',code:'Коды',archive:'Терминал',
-    character:'Листы EVO-5',document:'Прошлые сезоны',task:'Задания',session:'Входы'};
+    enrollment:'Анкеты',character:'Листы EVO-5',document:'Прошлые сезоны',task:'Задания',session:'Входы'};
   const names={enable:'Вход разрешён',disable:'Вход отключён',password:'Пароль заменён',login:'Вход в систему',
     issue:'Выдача кода',revoke:'Отзыв кода',redeem:'Активация кода',move:'Перемещение вещей',take:'Получение предмета',
+    submit:'Анкета отправлена',revision:'Возврат на доработку',config:'Настройки анкет',
     accept:'Анкета принята',unaccept:'Принятие отозвано',gear:'Инвентарь и торговля',health:'Изменение состояния',
     publish:'Публикация',hide:'Скрытие',draft:'Черновик сохранён',create:'Создание',delete:'Удаление',replace:'Новый лист',
     restore:'Восстановление',edit:'Изменение',undo:'Откат',redo:'Возврат действия',stage:'Смена этапа'};
   const fields={active:'доступ',display_name:'позывной',title:'название',color:'цвет',description:'описание',
-    accepted:'статус анкеты',profile:'анкета',injuries:'состояние',inventory:'инвентарь',body:'текст',
+    neuro:'НейроЧД',commission:'оценка комиссии',comment:'комментарий',accepted:'статус анкеты',profile:'анкета',injuries:'состояние',inventory:'инвентарь',body:'текст',
     hidden:'публикация',season:'сезон',stage:'этап',command:'команда',draft:'черновик',published:'текст в эфире'};
   const time=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   window.PPKAdminModules.register('history','Журнал',ctx=>{
@@ -140,7 +141,7 @@
       cap.append(el('small',kinds[row.kind]||row.kind,'kicker'),
         el('span',names[row.event]||row.event,row.event==='delete'?'danger':''));
       body.append(cap,el('strong',row.label));
-      const changes=row.changed.map(x=>fields[x]).filter(Boolean);
+      const changes=(row.changed||[]).map(x=>fields[x]).filter(Boolean);
       const extra=(row.undo_of?'Действие № '+row.undo_of:
         row.event!=='create'&&changes.length?'Изменено — '+changes.join(', '):'');
       body.append(el('small','№ '+row.id+(extra?' · '+extra:''),'muted'));
@@ -148,7 +149,7 @@
       if(row.available) {
         const cmd=bin||row.event==='delete'?'Восстановить':row.event==='undo'?'Вернуть действие':'Откатить';
         item.append(action(cmd,()=>undo(row),'small log-undo'));
-      } else item.append(el('span',['password','login'].includes(row.event)?'Только запись':
+      } else item.append(el('span',row.kind==='enrollment'||['password','login'].includes(row.event)?'Только запись':
         row.undo_of?'Записано':'В истории','log-static'));
       return item;
     }
@@ -157,7 +158,7 @@
       const seq=++rev;
       all.setAttribute('aria-pressed',String(!bin));deleted.setAttribute('aria-pressed',String(bin));
       hint.textContent=bin?'Здесь можно восстановить удалённые записи вместе с их данными.':
-        'Откатывайте изменения одной записи по порядку, начиная с последнего. Входы и смена пароля сохраняются только для просмотра.';
+        'Откатывайте изменения одной записи по порядку, начиная с последнего. Входы, смена пароля и события анкет сохраняются только для просмотра.';
       const params=new URLSearchParams({kind:kind.value,q:query.value.trim(),bin:bin?'1':'0'});
       if(append&&rows.length)params.set('before',rows.at(-1).id);
       else {rows=[];list.replaceChildren();}

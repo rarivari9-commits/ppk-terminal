@@ -1,0 +1,306 @@
+(() => {
+  'use strict';
+  const E=window.PPKEnrollment,Q=window.PPKQualifications,M=window.PPKInventoryModel;
+  const path='/api/admin/enrollment';
+  const statuses={pending:'На проверке',revision:'На доработке',accepted:'Принята'};
+  const yearForm=n=>n%100>=11&&n%100<=14?'лет':n%10===1?'год':n%10>=2&&n%10<=4?'года':'лет';
+  const date=t=>new Date(t).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'});
+  window.PPKAdminModules.register('applications','Анкеты',ctx=>{
+    const {root,el,request,action,open,form,field,secret,close,success,invalidate}=ctx;
+    const div=cls=>el('div',undefined,cls), note=text=>el('p',text,'muted');
+    const btn=(text,fn,cls='small')=>action(text,fn,cls);
+    const input=props=>Object.assign(el('input'),props);
+    const tab=document.getElementById('open-applications');
+    document.getElementById('open-tasks')?.before(tab);
+    const header=div('player-head'),tabs=div('ev-tabs'),error=el('p','','error');
+    const queue=btn('Заявки',()=>mode(false)),rules=btn('Правила и сценарии',()=>mode(true));
+    tabs.append(queue,rules);
+    error.setAttribute('role','alert');
+    const refresh=btn('Обновить',()=>{
+      if(dirty&&!confirm('Заменить несохранённые настройки текущей версией с сервера?'))return;
+      load(true);
+    });
+    header.append(tabs,refresh);
+    const panel=div('app-layout'),editor=div('app-settings'),side=el('aside'),list=div('app-list'),page=el('article');
+    const query=input({type:'search',placeholder:'Имя, Discord или логин'}),filter=el('select');
+    for(const [key,text] of Object.entries({...statuses,all:'Все анкеты'}))filter.add(new Option(text,key));
+    query.oninput=filter.onchange=()=>drawList();
+    side.append(field('Поиск',query),field('Статус',filter),list);
+    panel.append(side,page);
+    root.append(header,error,panel,editor);
+    const drafts=new Map();
+    let rows=[],chosen=null,config=null,settings=false,dirty=false,serial=0,detail=0,inventory=null;
+    function pending(n){
+      if(Number.isInteger(n))tab.textContent='Анкеты'+(n?' · '+n:'');
+    }
+    function mode(edit){
+      settings=edit;
+      queue.setAttribute('aria-pressed',String(!edit));
+      rules.setAttribute('aria-pressed',String(edit));
+      editor.hidden=!edit;panel.hidden=edit;
+    }
+    function clearPage(){
+      detail++;inventory?.destroy?.();inventory=null;page.replaceChildren();
+    }
+    async function load(force=false){
+      const token=++serial;
+      error.textContent='';refresh.disabled=true;
+      try{
+        const data=await request(path);
+        if(token!==serial)return;
+        rows=data.applications;
+        pending(rows.filter(r=>r.status==='pending').length);
+        if(!dirty||force){config=data.config;drawConfig();}
+        mode(settings);drawList(true);
+      }catch(e){if(token===serial)error.textContent=e.message;}
+      finally{if(token===serial)refresh.disabled=false;}
+    }
+    function drawList(reload=false){
+      const find=query.value.trim().toLowerCase();
+      const shown=rows.filter(r=>(filter.value==='all'||filter.value===r.status)&&
+        [r.name,r.discord,r.login].some(v=>String(v||'').toLowerCase().includes(find)));
+      list.replaceChildren();
+      if(!shown.length){
+        chosen=null;clearPage();
+        page.append(el('p',find?'По вашему запросу анкет нет.':'Здесь пока нет анкет.','empty'));
+        return;
+      }
+      const id=shown.some(r=>r.id===chosen)?chosen:shown[0].id;
+      if(id!==chosen||reload){chosen=id;read(id);}
+      for(const row of shown){
+        const button=btn('',()=>{
+          if(chosen!==row.id){chosen=row.id;drawList();read(row.id);}
+          if(matchMedia('(max-width: 760px)').matches)page.scrollIntoView({block:'start'});
+        },'app-row');
+        button.setAttribute('aria-pressed',String(row.id===chosen));
+        button.append(el('strong',row.name),el('span',row.discord+' · '+row.race),el('small',statuses[row.status]+' · '+date(row.updatedAt)));
+        list.append(button);
+      }
+    }
+    async function read(id){
+      clearPage();
+      const token=detail;
+      page.append(note('Загрузка анкеты…'));
+      try{
+        const {application:r}=await request(path+'?id='+encodeURIComponent(id));
+        if(token!==detail)return;
+        page.replaceChildren();review(r);
+      }catch(e){if(token===detail)page.replaceChildren(note(e.message),btn('Повторить',()=>read(id)));}
+    }
+    function art(src,title){
+      if(!src?.startsWith('data:image/webp;base64,'))return el('span');
+      const img=Object.assign(el('img'),{src,alt:title,loading:'lazy'});
+      const button=btn('',()=>{
+        open(title,'');
+        document.getElementById('dialog-body').append(Object.assign(el('img'),{src,alt:title,className:'app-preview'}));
+      },'app-art');
+      button.append(img);return button;
+    }
+    function contents(f){
+      const inv=f.inventory,items=inv.items;
+      const custom=items.filter(M.isCustom);
+      const grants=inv.wallet.filter(c=>c.amount).map(c=>c.name+' × '+c.amount);
+      const details=el('details'),caption=el('summary','Снаряжение · '+items.length+'  /  авторских · '+custom.length);
+      details.append(caption);
+      if(grants.length)page.append(note(grants.join('   ·   ')));
+      if(inv.locked)page.append(note('Инвентарь заблокирован по сценарию.'));
+      if(items.length){
+        const render=i=>{
+          const row=div('app-item'),info=div('');
+          const where=[M.labels[i.slot]||i.slot,M.equipLabels[i.equip],i.pockets?'Карманы × '+i.pockets:''].filter(Boolean).join(' · ');
+          info.append(el('strong',i.name+' × '+i.qty),note([M.mass(i)+' г',M.volume(i)+' мл',i.w+' × '+i.h,where].filter(Boolean).join(' · ')));
+          if(M.isCustom(i))info.prepend(el('span','Авторский предмет','kicker'));
+          if(i.note)info.append(el('p',i.note,'app-text'));
+          if(i.image)row.append(art(i.image,i.name));
+          row.append(info);details.append(row);
+        };
+        details.open=!!custom.length;
+        custom.forEach(render);items.filter(i=>!M.isCustom(i)).forEach(render);
+        const layout=el('details'),holder=div('app-gear');
+        layout.append(el('summary','Раскладка по ячейкам'),holder);
+        layout.ontoggle=()=>{
+          if(layout.open&&page.contains(layout)&&!inventory)inventory=window.PPKInventory.mount(holder,inv,{race:f.race,editable:false,canMove:false,application:true});
+        };
+        page.append(details,layout);
+      }else page.append(note('Без вещей'));
+      return custom.length;
+    }
+    function review(r){
+      const f=r.form,sc=r.scenario,checking=r.status==='pending';
+      const text=(title,body,count=false)=>{
+        if(body)page.append(el('h3',title+(count?' · '+E.count(body)+' зн.':'')),el('p',body,'app-text'));
+      };
+      const top=div('app-top'),identity=div(''),rating=div('');
+      identity.append(el('span',statuses[r.status]+' · версия '+r.version,'kicker'),el('h2',f.name||f.callSign),
+        el('strong','Discord · '+f.discord),note(r.login?'Логин · '+r.login:'Гостевая анкета'),
+        note('Получена '+date(r.createdAt)+' · Изменена '+date(r.updatedAt)));
+      identity.append(btn(checking?'К решению комиссии':'К оценкам',()=>rating.scrollIntoView({block:'start'})));
+      if(f.portrait)top.append(art(f.portrait,'Портрет'));
+      top.append(identity);page.append(top);
+      if(checking&&r.comment)text('Предыдущий комментарий комиссии',r.comment);
+      const facts=div('app-facts'),calculated=E.carry(f);
+      for(const [label,value] of [
+        ['Позывной',f.callSign||'—'],['Раса',[f.race,f.race==='Искусственный'?f.artificial:''].filter(Boolean).join(' · ')],['Возраст',f.age+' '+yearForm(f.age)],
+        ['Рост / вес',f.height+' см / '+f.weight+' кг'],['Телосложение',f.build],['Нагрузка',f.carry+' кг']
+      ]){
+        const cell=div('');cell.append(el('small',label),el('strong',value));facts.append(cell);
+      }
+      page.append(facts);
+      if(calculated!==f.carry)page.append(el('p','Расчётная нагрузка '+calculated+' кг. Игрок запросил '+f.carry+' кг.','ev-warning'));
+      text('Внешность',f.appearance);
+      text('Сценарий · '+sc.title,sc.description);
+      if(sc.bonus)page.append(note(sc.bonus));
+      text('Выбор конвоира',f.scenarioText);
+      text('Характер',f.character,true);
+      const skill=div('');Q.summary(skill,f.specialties);page.append(skill);
+      text('Биография',f.bio,true);
+      text('Дополнительно',f.extra);
+      if(f.images.length){
+        const gallery=div('app-gallery');
+        f.images.forEach((url,n)=>gallery.append(art(url,'Вложение '+(n+1))));page.append(gallery);
+      }
+      page.append(el('h3','Инвентарь'));
+      const custom=contents(f);
+      page.append(el('h3',checking?'Заключение комиссии программы «Объединение»':'Оценки'),rating);
+      if(!checking){
+        Q.compare(rating,f.assessment,r.commission);
+        text('Комментарий комиссии',r.comment);
+        return;
+      }
+      const key=r.id+'-'+r.version;
+      const draft=drafts.get(key)||{commission:Q.blank(),comment:''};
+      const perks=[...(sc.license?['driving','vehicle']:[]),...(sc.neuro?['implant']:[])];
+      if(perks.length){
+        const benefits=[sc.license?'права и транспорт':'',sc.neuro?'имплант НейроЧД':''].filter(Boolean);
+        rating.before(note('При принятии автоматически добавятся отметки за сценарий — '+benefits.join(', ')+'.'));
+      }
+      const warning=el('p','','error'),actions=div('actions');
+      Q.rating(rating,draft.commission,next=>{
+        warning.textContent='';draft.commission=next;drafts.set(key,draft);
+      },f.assessment);
+      const message=Object.assign(el('textarea'),{rows:4,maxLength:4000,placeholder:'Что нужно изменить? Ответ появится в EVO-5 игрока.',value:draft.comment});
+      message.oninput=()=>{warning.textContent='';draft.comment=message.value;drafts.set(key,draft);};
+      warning.setAttribute('role','alert');
+      function decide(accept){
+        const comment=draft.comment.trim();
+        warning.textContent='';
+        if(!accept&&!comment){warning.textContent='Объясните, что нужно доработать.';message.focus();return;}
+        if(accept&&!Q.complete(draft.commission)){
+          warning.textContent='Укажите все восемь оценок комиссии и точку на координатах взглядов.';return;
+        }
+        const payload={id:r.id,version:r.version,action:accept?'accept':'revision',comment,commission:null};
+        if(accept)payload.commission={...draft.commission,marks:[...new Set([...draft.commission.marks,...perks])]};
+        const fields=[],newUser=accept&&r.accountId==null;
+        open(accept?'Принять анкету?':'Вернуть на доработку?',accept?
+          'В лист «'+(f.name||f.callSign)+'» войдут все вещи. Авторских предметов — '+custom+'. Нагрузка — '+f.carry+' кг.':
+          'Игрок увидит ваш комментарий и сможет исправить анкету.');
+        if(comment)fields.push(el('p',comment,'app-text'));
+        if(newUser){
+          fields.push(field('Логин для '+f.discord,input({name:'login',required:true,minLength:2,maxLength:64,autocomplete:'off',spellcheck:false})),
+            note('Логин может содержать от 2 до 64 букв, цифр или знаков . _ -'),
+            note('Пароль появится один раз. Передайте его игроку лично в Discord.'));
+        }else if(accept)fields.push(note('Доступ получит аккаунт «'+r.login+'».'));
+        form(fields,accept?'Принять и выдать лист':'Отправить комментарий',async data=>{
+          if(newUser){
+            payload.login=data.get('login').trim().normalize('NFKC');
+            if(!/^[\p{L}\p{N}_.-]{2,64}$/u.test(payload.login))throw new Error('Проверьте длину и символы логина.');
+          }
+          const result=await request(path,payload);
+          drafts.delete(key);invalidate('character');
+          if(result.password)secret('Для '+f.discord,'Логин  '+result.login+'\nПароль  '+result.password);
+          else close();
+          success(accept?'Анкета принята. Лист открыт игроку.':'Анкета отправлена на доработку.');
+        });
+      }
+      actions.append(btn('К началу',()=>top.scrollIntoView({block:'start'})),btn('На доработку',()=>decide(false)),btn('Принять анкету',()=>decide(true),'primary'));
+      page.append(field('Комментарий игроку',message),warning,actions);
+    }
+
+    function drawConfig(){
+      dirty=false;editor.replaceChildren();
+      const formNode=el('form'),limits=div('app-grid'),routes=div('app-routes'),alert=el('p','','error');
+      const number=(value,max=1e9)=>input({type:'number',min:0,max,step:1,value,required:true});
+      const character=number(config.minCharacter,12000),bio=number(config.minBio,20000);
+      const lines=new Map(),wallet=window.PPKMarketModel.empty().wallet;
+      const save=el('button','Сохранить настройки','primary');
+      save.type='submit';save.disabled=true;
+      const changed=()=>{
+        dirty=true;save.disabled=false;alert.textContent='';
+      };
+      limits.append(field('Характер · минимум знаков',character),field('Биография · минимум знаков',bio));
+      function route(sc,isNew=false){
+        const row=el('details'),caption=el('summary'),status=el('span'),title=el('strong'),body=div('app-editor');
+        caption.append(title,status);row.append(caption,body);
+        const name=input({value:sc.title,required:true,minLength:3,maxLength:90});
+        const description=Object.assign(el('textarea'),{value:sc.description,rows:5,maxLength:3000,required:true});
+        const bonus=Object.assign(el('textarea'),{value:sc.bonus,rows:3,maxLength:1200});
+        const flags={},switches=div('app-grid'),amounts=new Map(),money=div('app-money');
+        for(const [key,text] of Object.entries({active:'Открыт для выбора',neuro:'НейроЧД',license:'Права и транспорт',locked:'Закрыть инвентарь'})){
+          const label=el('label',undefined,'ev-toggle');
+          flags[key]=input({type:'checkbox',checked:sc[key]});
+          label.append(flags[key],el('span',text));switches.append(label);
+        }
+        const update=()=>{
+          title.textContent=name.value.trim()||'Новый сценарий';
+          status.textContent=flags.active.checked?'Открыт':'Скрыт';
+          status.className='badge'+(flags.active.checked?'':' off');
+        };
+        name.oninput=flags.active.onchange=update;
+        update();
+        body.append(field('Название',name),field('Описание',description),field('Что получает конвоир',bonus),
+          switches,note('НейроЧД открывает точную диагностику. Права и транспорт будут отмечены в заключении комиссии. Остальные условия укажите в описании.'),
+          el('strong','Стартовый баланс'),money);
+        for(const coin of wallet){
+          const amount=number(sc.grants[coin.id]||0);
+          amounts.set(coin.id,amount);money.append(field(coin.name,amount));
+        }
+        lines.set(sc.id,()=>{
+          const grants={};
+          for(const [id,amount] of amounts)if(amount.valueAsNumber)grants[id]=amount.valueAsNumber;
+          return {id:sc.id,title:name.value.trim(),description:description.value.trim(),bonus:bonus.value.trim(),grants,
+            ...Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,v.checked]))};
+        });
+        routes.append(row);
+        if(isNew){
+          body.append(btn('Убрать новый сценарий',()=>{lines.delete(sc.id);row.remove();changed();}));
+          row.open=true;name.focus();changed();
+        }
+      }
+      config.scenarios.forEach(sc=>route(sc));
+      const add=btn('+ Добавить сценарий',()=>{
+        if(lines.size>=80){alert.textContent='Уже создано 80 сценариев.';return;}
+        route({id:'route-'+crypto.randomUUID(),title:'',description:'',bonus:'',grants:{},active:true,locked:false,license:false,neuro:false},true);
+      });
+      const toolbar=div('actions');toolbar.append(add,save);
+      formNode.append(el('h2','Условия приёма'),note('Новые условия действуют при отправке. Уже поданные анкеты сохранят условия своего сценария.'),
+        limits,el('h3','Начальные сценарии'),note('Скройте сценарий, чтобы временно убрать его из выбора. История заявок сохранится.'),routes,alert,toolbar);
+      formNode.oninput=changed;
+      formNode.addEventListener('invalid',e=>{const row=e.target.closest('details');if(row)row.open=true;},true);
+      formNode.onsubmit=e=>{
+        e.preventDefault();
+        const scenarios=[...lines.values()].map(read=>read());
+        const invalid=scenarios.findIndex(s=>s.title.length<3||!s.description);
+        if(invalid>=0){
+          const row=routes.children[invalid];row.open=true;
+          row.querySelector(scenarios[invalid].title.length<3?'input':'textarea').focus();
+          alert.textContent='Укажите название от трёх знаков и описание сценария.';return;
+        }
+        const payload={version:config.version,minCharacter:character.valueAsNumber,minBio:bio.valueAsNumber,scenarios};
+        if(!scenarios.some(s=>s.active)){alert.textContent='Оставьте доступным хотя бы один сценарий.';return;}
+        open('Обновить условия приёма?','Открытых сценариев — '+scenarios.filter(s=>s.active).length+
+          '. Минимум знаков для характера — '+payload.minCharacter+', для биографии — '+payload.minBio+'.');
+        form([],'Сохранить',async()=>{
+          config=await request(path+'/config',payload);drawConfig();
+          close();success('Условия приёма сохранены.');
+        });
+      };
+      editor.append(formNode);
+    }
+    function reset(){
+      serial++;rows=[];chosen=config=null;dirty=false;drafts.clear();clearPage();list.replaceChildren();editor.replaceChildren();
+      query.value='';filter.value='pending';error.textContent='';mode(false);pending(0);
+    }
+    mode(false);
+    return {open:load,reset,pending};
+  });
+})();

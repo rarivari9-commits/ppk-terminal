@@ -8,6 +8,24 @@
     audio.preload = 'auto';
     return audio;
   });
+  // Six short UI sounds from Kenney Interface Sounds, CC0. Load on first use.
+  const cues = {select:'click',next:'maximize',back:'minimize',save:'drop',submit:'confirmation',error:'error'};
+  const samples = new Map();
+  let volume = .8;
+  function play(clip) {
+    if (!enabled || document.hidden || !volume) return;
+    stop();
+    active = clip;
+    clip.currentTime = 0;
+    clip.play().catch(() => {});
+  }
+  window.EvoCue = kind => {
+    if (!Object.hasOwn(cues, kind) || !enabled || !volume || document.hidden) return;
+    if (!samples.has(kind)) samples.set(kind, new Audio('cues/' + cues[kind] + '_001.wav'));
+    const clip = samples.get(kind);
+    clip.volume = volume * .28;
+    play(clip);
+  };
   let active, enabled = window === window.parent;
   function stop() {
     active?.pause();
@@ -16,6 +34,8 @@
   function configure(profile) {
     enabled = profile.sound !== false;
     const gain = Number.isFinite(profile.volume) ? Math.min(1, Math.max(0, profile.volume)) : .8;
+    volume = gain;
+    for (const clip of samples.values()) clip.volume = volume * .28;
     for (const clip of clips) clip.volume = gain;
     if (!enabled || gain === 0) stop();
   }
@@ -28,11 +48,5 @@
     }
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
-  window.EvoPulse = back => {
-    if (!enabled || document.hidden) return;
-    stop();
-    active = clips[back ? 1 : 0];
-    active.currentTime = 0;
-    active.play().catch(() => {});
-  };
+  window.EvoPulse = back => play(clips[back ? 1 : 0]);
 })();

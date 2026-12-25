@@ -195,3 +195,43 @@
 .ev-market button,.ev-market label,.ev-market select,.ev-market input,.ev-market textarea{-webkit-tap-highlight-color:transparent}
 .ev-market button,.ev-market label span{-webkit-user-select:none;user-select:none}
 .ev-market input,.ev-market textarea{-webkit-user-select:text;user-select:text}
+
+/* At the desk, lots occupy the same number of squares as in the pack. */
+.ev-market {
+  --mk-light:var(--phosphor,#72dcff);
+  --mk-ink:color-mix(in srgb,var(--mk-light) 44%,white);
+  --mk-dim:color-mix(in srgb,var(--mk-light) 48%,#8798aa);
+  --mk-rule:color-mix(in srgb,var(--mk-light) 30%,transparent);
+}
+.ev-market .mk-symbol img{max-width:100%;max-height:100%;object-fit:contain;pointer-events:none}
+.ev-market .mk-offers:has(.mk-board){
+  scrollbar-color:var(--mk-dim) var(--mk-inset);scrollbar-width:auto;
+  padding-right:4px;gap:12px;overscroll-behavior:contain;
+}
+.ev-market .mk-board{
+  --cell-x:calc(100% / var(--columns));--cell-y:calc(100% / var(--rows));
+  margin-top:10px;display:grid;position:relative;
+  grid-template-columns:repeat(var(--columns),minmax(0,1fr));
+  grid-template-rows:repeat(var(--rows),minmax(0,1fr));
+  aspect-ratio:var(--columns) / var(--rows);width:100%;min-width:240px;
+  background:linear-gradient(to right,var(--mk-rule) 1px,transparent 1px) left top/var(--cell-x) 100%,
+    linear-gradient(var(--mk-rule) 1px,transparent 1px) left top/100% var(--cell-y),#061a2acc;
+  box-shadow:inset -1px -1px var(--mk-rule);
+}
+.ev-market .mk-board .mk-tile{
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  place-items:center;padding:1px;gap:0;min-height:0;border:1px solid var(--mk-rule);
+  background:linear-gradient(#1b4255,#102739);
+}
+.ev-market .mk-board .mk-barter{border-color:#efc37d99;background:linear-gradient(#554733,#29252a)}
+.ev-market .mk-board .mk-tile:is(:hover,:focus-visible){outline:1px solid var(--mk-light);z-index:1;outline-offset:-1px}
+.ev-market .mk-board .mk-symbol{display:flex;aspect-ratio:auto;align-items:center;justify-content:center;height:100%;width:100%;pointer-events:none;overflow:hidden}
+.ev-market .mk-board .mk-symbol :is(img,canvas){max-height:100%;max-width:100%;object-fit:contain}
+.ev-market .mk-board .mk-symbol::before,.ev-market .mk-board .mk-symbol::after{content:none}
+.ev-market .mk-remaining{position:absolute;right:0;bottom:0;padding:1px 3px;color:var(--mk-ink);background:#031321d0;font-size:10px}
+.ev-market .mk-focus{
+  position:sticky;bottom:0;left:0;min-height:62px;padding:8px;line-height:1.45;
+  border-top:1px solid var(--mk-rule);color:var(--mk-ink);background:#071929fa;
+  font-size:clamp(12px,4cqi,14px);
+}
+@media (pointer:coarse){.ev-market .mk-board{min-width:320px}}

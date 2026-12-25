@@ -26,7 +26,8 @@
     watchL:['Часы Л','watch'],watchR:['Часы П','watch'],charm:['Оберег','charm'],badge:['Значок','badge'],
     braceletL:['Браслет Л','bracelet'],braceletR:['Браслет П','bracelet'],ringL:['Кольцо Л','ring'],ringR:['Кольцо П','ring']
   };
-  const labels={main:'Поклажа',outer:'Боковые стропы',reserve:'Из старой укладки'};
+  const garments=['shirt','jacket','vest','belt','pants','inner'];
+  const labels={pocket:'Карман',main:'Поклажа',outer:'Боковые стропы',reserve:'Из старой укладки'};
   const equipLabels={};
   for(const [key,[name,kind]] of Object.entries(slotList)){
     labels[key]=name;
@@ -39,15 +40,49 @@
     ['Термос',1150,1440,1,3],['Фляга',850,960,1,2],['Сухой паёк',480,790,2,1],
     ['Фонарь',320,570,1,2,'hand'],['Полевой журнал',230,420,2,1],['Карандаш',8,14,1,1],
     ['Моток троса',1300,1750,2,2],['Спальный коврик',640,5100,6,2],['Ледоруб',1350,1200,6,1,'hand'],
-    ['Тёплая куртка',1100,2570,3,2,'jacket'],['Флисовая шапка',120,350,1,1,'hat'],['Защитные очки',160,740,2,1,'eye'],
+    ['Тёплая куртка',1100,2570,3,2,'jacket',2],['Флисовая шапка',120,350,1,1,'hat'],['Защитные очки',160,740,2,1,'eye'],
     ['Перчатка',90,250,1,1,'glove'],['Шерстяной носок',40,100,1,1,'sock'],['Ботинок',670,1400,2,2,'shoe'],
     ['Кулон',25,20,1,1,'pendant'],['Часы',70,75,1,1,'watch'],['Чокер',45,30,1,1,'collar'],
+    ['Штурмовая куртка',1540,3780,3,3,'jacket',4],['Пуховик',970,2920,3,2,'jacket',2],
+    ['Жилет почтальона',430,1350,2,2,'vest',4],['Монтажный жилет',760,1940,2,2,'vest',6],
+    ['Свитер из шерсти',480,1250,2,2,'shirt'],['Рубашка механика',260,730,2,1,'shirt',1],
+    ['Рабочие брюки',710,1300,2,2,'pants',2],['Полярные брюки',1040,2180,3,2,'pants',4],
+    ['Термобельё',320,900,2,1,'inner'],['Шарф',155,430,1,1,'scarf'],['Респиратор',210,430,1,1,'face'],
+    ['Пояс радиста',390,680,2,1,'belt',2],['Меховая шапка',290,780,2,1,'hat'],
+    ['КУС',360,310,1,1,'hand'],['Чашка данных',32,27,1,1],['Аккумулятор КУСа',110,95,1,1],
+    ['Ручная рация',280,460,1,1,'hand'],['Радиогарнитура',130,190,1,1,'ear'],
+    ['Антенна',210,420,1,2],['Катушка провода',340,420,1,1],['Тестер',180,320,1,1,'hand'],
+    ['Полевой паяльник',510,780,2,1],['Плавкий предохранитель',8,7,1,1],
+    ['Набор отвёрток',390,930,2,1],['Разводной ключ',560,830,2,1,'hand'],
+    ['Пассатижи',240,310,1,1,'hand'],['Молоток',610,960,2,1,'hand'],['Мультитул',215,190,1,1],
+    ['Швейный набор',84,190,1,1],['Изолента',42,95,1,1],['Складная лопата',1050,1870,2,2,'hand'],
+    ['Сигнальный фальшфейер',245,420,1,1],['Буксирный ремень',1200,1550,2,2],['Карабин монтажный',70,110,1,1],
+    ['Бинт',45,105,1,1],['Стерильные салфетки',18,36,1,1],['Грелка',135,160,1,1],
+    ['Перевязочный пакет',110,195,1,1],['Шина складная',390,1350,1,3],['Термопокрывало',65,180,1,1],
+    ['Тушёнка',380,420,1,1],['Сухари',120,350,1,1],['Галеты',145,300,1,1],['Плитка шоколада',90,110,1,1],
+    ['Пачка чая',110,210,1,1],['Пакет крупы',460,750,2,1],['Соль',80,72,1,1],
+    ['Походная кружка',140,430,1,1],['Ложка',42,35,1,1],['Котелок',640,2600,3,2],
+    ['Туристическая горелка',410,970,2,1],['Зажигалка',40,45,1,1],['Свеча',75,90,1,1],
+    ['Палатка на двоих',2900,7800,4,4],['Спальник',1570,4600,5,2],['Лыжи',3140,5800,6,2,'hand'],
+    ['Компас',90,65,1,1],['Карта острова',40,110,1,1],['Складной бинокль',420,720,2,1,'hand'],
+    ['Запечатанное письмо',21,9,1,1],['Путевой лист',8,6,1,1],['Фото семьи',3,2,1,1],
+    ['Значок конвоира',14,8,1,1,'badge'],['Кассета с записью',72,130,1,1],['Жетон аванпоста',30,20,1,1,'pendant'],
     ...Object.entries(bags).map(([id,[name,,,g,v,w,h]])=>[name,g,v,w,h,id])
-  ].map(([name,grams,ml,w,h,equip=''])=>({name,grams,ml,w,h,equip}));
+  ].map(([name,grams,ml,w,h,equip='',pockets=0])=>({name,grams,ml,w,h,equip,...(pockets?{pockets}:{})}));
+  const isCustom=i=>!!i.image||!!i.note||!templates.some(t=>['name','grams','ml','w','h','equip','pockets'].every(k=>(t[k]??0)===(i[k]??0)));
   const mass=i=>Math.round(i.grams*i.qty*100)/100;
   const volume=i=>Math.round(i.ml*i.qty*100)/100;
   const size=i=>i.rot?[i.h,i.w]:[i.w,i.h];
-  const empty=()=>({limit:22000,items:[],...globalThis.PPKMarketModel.empty()});
+  const start=(limit=22000,grants={},locked=false)=>({limit,items:[],...globalThis.PPKMarketModel.empty(grants),locked:!!locked});
+  const empty=()=>start();
+  function validateStart(inv,limit,grants={},locked=false){
+    const err=validate(inv);
+    if(err)return err;
+    const plan=start(limit,grants,locked);
+    if(inv.limit!==limit||inv.locked!==plan.locked||!same(inv.wallet,plan.wallet)||inv.gmRows!==plan.gmRows||
+      inv.offers.length||inv.items.some(i=>i.slot==='reserve'))return 'Сверьте начальный инвентарь с выбранным сценарием.';
+    return '';
+  }
   const bounded=(n,a,b)=>Number.isInteger(n)&&n>=a&&n<=b;
   const amount=n=>Number.isFinite(n)&&n>=.01&&n<=250000&&Math.abs(n*100-Math.round(n*100))<1e-6;
   function exact(o,fields){
@@ -55,6 +90,10 @@
   }
   const fields=['id','name','qty','ml','grams','w','h','slot','x','y','rot','equip','note'];
   function checkItem(i){
+    if(!i||typeof i!=='object')return 'Проверьте данные предмета.';
+    if(Object.hasOwn(i,'image')&&(typeof i.image!=='string'||i.image.length>6144||
+      !/^data:image\/webp;base64,UklGR[a-zA-Z0-9+/]{12,}={0,2}$/.test(i.image)))return 'Нужна миниатюра WebP.';
+    if(Object.hasOwn(i,'pockets')&&(!garments.includes(i.equip)||!bounded(i.pockets,1,8)))return 'На одежде может быть от 1 до 8 карманов.';
     if(!i||typeof i.name!=='string'||!i.name.trim()||i.name.length>70||/[\p{Cc}\p{Cf}]/u.test(i.name))return 'Введите название до 70 знаков.';
     if(!bounded(i.w,1,10)||!bounded(i.h,1,10)||!bounded(i.qty,1,9999)||!amount(i.grams)||!amount(i.ml))return 'Проверьте вес, объём, размер и количество.';
     if(typeof i.equip!=='string'||(i.equip!==''&&!Object.hasOwn(equipLabels,i.equip)))return 'Выберите тип снаряжения.';
@@ -63,9 +102,9 @@
     return '';
   }
   function itemError(i){
-    if(!exact(i,fields)||typeof i.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(i.id)||
+    if(!i||!exact(i,[...fields,...['image','pockets'].filter(k=>Object.hasOwn(i,k))])||typeof i.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(i.id)||
       typeof i.slot!=='string'||!Object.hasOwn(labels,i.slot)||typeof i.rot!=='boolean'||
-      !bounded(i.x,0,9)||!bounded(i.y,0,12))return 'Проверьте данные предмета.';
+      !bounded(i.x,0,i.slot==='pocket'?47:9)||!bounded(i.y,0,12))return 'Проверьте данные предмета.';
     return checkItem(i);
   }
   function canWear(i,slot){
@@ -74,12 +113,13 @@
     return i.qty===1&&((type==='hand'&&!bags[i.equip])||i.equip.split('.')[0]===type);
   }
   function measure(inv){
-    const equipped={},outer=[],packed=[],reserve=[];
+    const equipped={},outer=[],pockets=[],pocketOwners=[],packed=[],reserve=[];
     let total=0,count=8,hooks=0,ml=0;
     for(const i of inv.items){
       total+=mass(i);
       if(i.slot==='main'){packed.push(i);ml+=volume(i);}
       else if(i.slot==='outer')outer[i.x]=i;
+      else if(i.slot==='pocket')pockets[i.x]=i;
       else if(i.slot==='reserve')reserve.push(i);
       else {
         equipped[i.slot]=i;
@@ -87,8 +127,12 @@
         if(b&&canWear(i,i.slot)){count+=b[1];hooks+=b[2];}
       }
     }
+    for(const slot of garments){
+      const worn=equipped[slot];
+      if(worn?.pockets)for(let k=0;k<worn.pockets;k++)pocketOwners.push({id:worn.id,name:worn.name,number:k+1});
+    }
     const cols=count<=8?4:count<=24?6:count<=48?8:10;
-    return {equipped,outer,packed,reserve,total:Math.round(total*100)/100,count,hooks,ml,cols,rows:Math.ceil(count/cols)};
+    return {equipped,outer,pockets,pocketOwners,packed,reserve,total:Math.round(total*100)/100,count,hooks,ml,cols,rows:Math.ceil(count/cols)};
   }
   const collision='Место занято.';
   function positionError(stats,i,others){
@@ -110,8 +154,9 @@
     return '';
   }
   function validate(inv){
-    if(!exact(inv,['items','limit','wallet','offers'])||!Array.isArray(inv.items)||inv.items.length>maxItems)return 'Проверьте состав инвентаря.';
+    if(!exact(inv,['items','limit','wallet','offers','locked','gmRows'])||typeof inv.locked!=='boolean'||!Array.isArray(inv.items)||inv.items.length>maxItems)return 'Проверьте состав инвентаря.';
     if(!bounded(inv.limit,100,250000))return 'Предел веса от 0,1 до 250 кг.';
+    if(inv.locked&&inv.items.length)return 'Инвентарь заблокирован. Разблокировка доступна мастеру.';
     const ids=new Set(),worn=new Set();
     for(const i of inv.items){
       const err=itemError(i);
@@ -119,14 +164,19 @@
       if(ids.has(i.id))return 'Такой предмет уже есть.';
       ids.add(i.id);
       if(i.slot==='main')continue;
-      if(i.y||i.rot||(i.slot!=='outer'&&i.x))return 'Проверьте положение снаряжения.';
+      if(i.y||i.rot||(i.slot!=='outer'&&i.slot!=='pocket'&&i.x))return 'Проверьте положение снаряжения.';
       if(i.slot==='reserve')continue;
       const key=i.slot+i.x;
       if(worn.has(key))return collision;
       worn.add(key);
+      if(i.slot==='pocket'){
+        if(i.w!==1||i.h!==1||volume(i)>unit+.00001)return 'В карман помещается одна вещь 1×1 объёмом до 500 мл.';
+        continue;
+      }
       if(i.slot!=='outer'&&!canWear(i,i.slot))return 'Нельзя надеть «'+i.name+'» на это место.';
     }
     const s=measure(inv);
+    if(s.pockets.length>s.pocketOwners.length)return 'Выньте вещи из карманов перед снятием одежды.';
     if(s.total>inv.limit+.00001)return 'Превышен предел веса.';
     if(s.outer.length>s.hooks)return 'Для крепления нужен рюкзак с подходящими стропами.';
     for(const i of s.outer)if(i&&hookError(i))return hookError(i);
@@ -136,7 +186,10 @@
       if(err)return i.name+' · '+err;
       others.push(i);
     }
-    return globalThis.PPKMarketModel.validate(inv);
+    const marketError=globalThis.PPKMarketModel.validate(inv);
+    if(marketError)return marketError;
+    if([...inv.items,...inv.offers].reduce((sum,i)=>sum+(i.image?.length||0),0)>80*1024)return 'Общий размер миниатюр превысил 80 КБ. Удалите часть изображений.';
+    return '';
   }
   // SQL JSONB does not preserve key order. Item identity and financial data must
   // be compared independently of serialization order on the server and client.
@@ -149,13 +202,13 @@
     const error=validate(after);
     if(error)return error;
     const denied='Можно перемещать только выданные предметы.';
-    if(validate(before)||before.limit!==after.limit||before.items.length!==after.items.length||
+    if(validate(before)||before.limit!==after.limit||before.gmRows!==after.gmRows||before.locked!==after.locked||before.items.length!==after.items.length||
       !same(before.wallet,after.wallet)||!same(before.offers,after.offers))return denied;
     const original=new Map(before.items.map(i=>[i.id,i]));
     for(const i of after.items){
       const was=original.get(i.id);
       if(!was||(i.slot==='reserve'&&was.slot!=='reserve')||
-         ['name','grams','ml','qty','w','h','equip','note'].some(k=>i[k]!==was[k]))return denied;
+         ['name','grams','ml','qty','w','h','equip','note','pockets','image'].some(k=>i[k]!==was[k]))return denied;
     }
     return '';
   }
@@ -204,19 +257,32 @@
     return error?{error}:{inventory:next};
   }
   function place(inv,item,slot='main',pos=null){
+    if(inv.locked)return {error:'Инвентарь заблокирован.'};
     if(!Object.hasOwn(labels,slot)||slot==='reserve')return {error:'Выберите место.'};
     const was=inv.items.find(i=>i.id===item.id);
     let next={...inv,items:inv.items.filter(i=>i.id!==item.id)};
     let i={...item,slot,x:pos?.x??0,y:pos?.y??0,rot:slot==='main'&&!!item.rot};
     const bad=itemError(i);
     if(bad)return {error:bad};
-    if(slot!=='outer'&&slot!=='main'&&!canWear(i,slot))return {error:'Предмет не подходит для этого места.'};
+    if(slot!=='outer'&&slot!=='main'&&slot!=='pocket'&&!canWear(i,slot))return {error:'Предмет не подходит для этого места.'};
     const old=slot!=='main'&&next.items.find(o=>o.slot===slot&&o.x===i.x);
+    if(old&&slot==='pocket')return {error:'Карман уже занят.'};
     if(old){
       // A replacement is an exchange, not a deletion.
       next.items=next.items.filter(o=>o!==old);
       const swap=was&&was.slot!=='main'&&was.slot!=='reserve'&&(was.slot==='outer'||canWear(old,was.slot));
       next.items.push({...old,slot:swap?was.slot:'main',x:swap?was.x:0,y:0,rot:false});
+    }
+    // Keep occupied pockets attached to the same garment when another item
+    // of clothing is equipped or removed. Never spill contents into a pack.
+    if(i.pockets||was?.pockets||old?.pockets){
+      const before=measure(inv).pocketOwners,after=measure({...next,items:[...next.items,i]}).pocketOwners;
+      for(let n=0;n<next.items.length;n++)if(next.items[n].slot==='pocket'){
+        const p=before[next.items[n].x];
+        const dest=p&&after.findIndex(o=>o.id===p.id&&o.number===p.number);
+        if(dest==null||dest<0)return {error:'Сначала освободите карманы этой вещи.'};
+        next.items[n]={...next.items[n],x:dest};
+      }
     }
     const bagChange=!!(bags[i.equip]||bags[old?.equip]||bags[was?.equip]);
     if(slot==='main'&&!pos){
@@ -231,6 +297,17 @@
     if(old||(bagChange&&(!pos||slot!=='main')))return repack(next);
     return {error:err};
   }
+  function remove(inv,id) {
+    const next={...inv,items:inv.items.filter(i=>i.id!==id)};
+    const before=measure(inv).pocketOwners,after=measure(next).pocketOwners;
+    for(let n=0;n<next.items.length;n++)if(next.items[n].slot==='pocket'){
+      const p=before[next.items[n].x];
+      const x=after.findIndex(o=>o.id===p.id&&o.number===p.number);
+      if(x<0)return {error:'Сначала освободите карманы этой вещи.'};
+      next.items[n]={...next.items[n],x};
+    }
+    return validate(next)?repack(next):{inventory:next};
+  }
   function placeAuto(inv,item){
     const base={...item,x:0,y:0,slot:'main',rot:false};
     const err=itemError(base);
@@ -243,6 +320,13 @@
       if(!s.equipped[slot]&&canWear(base,slot)&&slotList[slot][1]===base.equip.split('.')[0]){
         const worn=place(inv,base,slot);
         if(!worn.error)return worn;
+      }
+    }
+    if(base.w===1&&base.h===1&&volume(base)<=unit){
+      const x=s.pocketOwners.findIndex((_,n)=>!s.pockets[n]);
+      if(x>=0){
+        const result=place(inv,base,'pocket',{x,y:0});
+        if(!result.error)return result;
       }
     }
     if(Math.max(base.w,base.h)>=4)for(let x=0;x<s.hooks;x++)if(!s.outer[x]){
@@ -302,6 +386,46 @@
     put('axe','Ледоруб','main',4,3);
     return {limit:22000,items,...globalThis.PPKMarketModel.demo()};
   }
-  globalThis.PPKInventoryModel={empty,demo,upgrade,validate,validateMove,measure,place,placeAuto,repack,
+  // One source of truth for the private GM chart and public observations.
+  // Hidden records and exact clinical data never leave the server on this path.
+  function visibleInjuries(injuries,precise=false) {
+    if(precise)return injuries;
+    const visible=new Set(['bruise','abrasion','cut','scratch','tear','puncture','burn','rash','blister','scar','bleeding','swelling','hematoma','amputation','tattoo','piercing','graft','mutation','vision','hearing','numb','pain','impaired']);
+    const zones={
+      head:/^(?:cranial|skull|brain|cortex|tooth|meninges|jaw|teeth|tongue|nose|lips|skinScalp|sinus|frontalBone|cerebellum|medulla|hypothalamus|pituitary|pineal|palate|throat|salivary|upperJaw|parietalBone|occipitalBone|temporalBone|cheeks|thalamus|processor|memory|sensors)|Eye|Ear|Retina|Cornea|Iris|Lens|Lid|Pupil|Cochlea|Vestibular|Horn|Optic/,
+      chest:/^(?:heart|valves|venaCava|myocardium|pericardium|bronchi|pleura|diaphragm|ribs|sternum|aorta|pulmonary|cardiacPlexus|thymus|coronary|intercostal|battery|core|powerUnit)|Lung|Clavicle|Breast|Rib/,
+      abdomen:/^(?:liver|bile|stomach|pancreas|intestines|smallIntestine|colon|appendix|abdominal|solar|portal|spleen|duodenum|peritoneum|mesenteric|pump|coolant)/,
+      neck:/^(?:larynx|vocal|trachea|esophagus|thyroid|paraThyroid|hyoid|cervical|vertebraC|rootC|phrenic)|Carotid|Jugular/,
+      lowerBack:/^(?:lumbar|vertebraL|rootL|cauda)|Kidney|Adrenal|Ureter/,
+      upperBack:/^(?:spine|discs|spinal|thoracic|vertebraTh|rootTh)|Scapula|Wing/,
+      pelvis:/^(?:sacrum|tailbone|ilium|bladder|urethra|genitals|prostate|sacral|pudendal|tail|pubis|ischium|rectum|uterus|pelvicFloor|vertebraS|rootS)|Ovary|Testis/
+    };
+    function region(id) {
+      const area=/^(head|neck|chest|abdomen|upperBack|lowerBack|pelvis|(?:left|right)(?:UpperArm|Forearm|Hand|Thigh|Shin|Foot))/.exec(id);
+      if(area)return area[1];
+      for(const [key,re] of Object.entries(zones))if(re.test(id))return key;
+      const side=/^(left|right)/.exec(id)?.[1];
+      if(!side)return '';
+      if(/Humerus|Shoulder|Brachial|Axillary|Deltoid|Bicep|Tricep|Rotator|Musculo/.test(id))return side+'UpperArm';
+      if(/Ulna|Elbow|Radius|Median|Radial/.test(id))return side+'Forearm';
+      if(/Femur|Hip|Sciatic|Quad|Hamstring|Femoral|Obturator|Adductor/.test(id))return side+'Thigh';
+      if(/Knee|Tibia|Fibula|Patella|Menisc|Calf|Cruciate|Peroneal/.test(id))return side+'Shin';
+      if(/Toe|Ankle|Heel|Tarsus|Achilles|Calcaneus|Talus|Metatarsus|Sole/.test(id))return side+'Foot';
+      if(/Wrist|Carpus|Finger|Palm|Thumb|Metacarp|Carpal|Index|Middle|Ring|Little/.test(id))return side+'Hand';
+      return '';
+    }
+    return injuries.flatMap(e=>{
+      if(e.visibility==='hidden')return [];
+      const manual=e.visibility==='visible';
+      if(!manual&&!visible.has(e.kind)&&e.severity<3)return [];
+      const part=region(e.part);
+      if(!part&&!manual)return [];
+      const kind=manual||visible.has(e.kind)?e.kind:'pain';
+      const plain={part:part||e.part,kind,severity:e.severity?1:0,note:manual?e.note:''};
+      if(manual&&e.label)plain.label=e.label;
+      return [plain];
+    });
+  }
+  globalThis.PPKInventoryModel={empty,demo,start,validateStart,garments,isCustom,visibleInjuries,upgrade,validate,validateMove,measure,place,placeAuto,remove,repack,
     size,mass,volume,canWear,labels,bags,equipLabels,slotList,templates,unit,checkItem};
 })();

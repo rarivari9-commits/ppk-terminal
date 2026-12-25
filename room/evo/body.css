@@ -237,3 +237,28 @@
   .bio5-terminal :is(button,input,select){min-height:42px}
 }
 @media(prefers-reduced-motion:reduce){.bio5-zone{transition:none}}
+
+/* Share the inventory's phosphor and engraved readouts. */
+.bio5-terminal{
+  --b5-hi:var(--phosphor,#79deff);
+  --b5-ice:color-mix(in srgb,var(--b5-hi) 46%,white);
+  --b5-low:color-mix(in srgb,var(--b5-hi) 46%,#8294a8);
+  --b5-line:color-mix(in srgb,var(--b5-hi) 30%,transparent);
+  --b5-stroke:color-mix(in srgb,var(--b5-hi) 65%,white);
+}
+.bio5-terminal .bio5-switch[aria-pressed=true]{
+  background:linear-gradient(transparent,color-mix(in srgb,var(--b5-hi) 16%,transparent));
+  border-bottom-width:2px;
+}
+.bio5-terminal .bio5-readout{
+  border-top:1px solid var(--b5-line);padding:7px 4px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--b5-hi) 6%,transparent),transparent);
+}
+.bio5-terminal .bio5-item[aria-pressed=true]{
+  background:linear-gradient(90deg,color-mix(in srgb,var(--pin) 9%,transparent),transparent);
+}
+.bio5-terminal .bio5-source{
+  margin:16px 0 4px;padding:10px 12px;color:var(--b5-ice);font-size:.87em;
+  background:color-mix(in srgb,var(--b5-hi) 9%,#061424ac);border-left:2px solid var(--b5-hi);
+}
+.bio5-terminal[data-precise=false] .bio5-item{grid-template-columns:auto minmax(0,1fr)}

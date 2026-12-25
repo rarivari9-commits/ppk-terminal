@@ -7,7 +7,7 @@
     root.addEventListener('pointerdown',e=>{
       blockClick=false;
       if(drag||!e.isPrimary||e.button!==0||!enabled()||
-        e.target.closest('input,textarea,select,dialog,summary,a,[data-item],.ld-cell,.ld-slot,[contenteditable=true]')||
+        e.target.closest('input,textarea,select,dialog,summary,a,[data-item],.ld-cell,.ld-slot,.mk-board,.ld-pockets,[contenteditable=true]')||
         (e.target.closest('button')&&!e.target.closest('.leaf,.ev-tabs')))return;
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:read(),time:e.timeStamp,width:Math.max(root.clientWidth,1)};
     });

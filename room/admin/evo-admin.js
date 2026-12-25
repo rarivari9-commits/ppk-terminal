@@ -198,6 +198,15 @@
         const toggle=el('label','ev-toggle');
         toggle.append(visible,el('span','',docs?'Опубликован':'Персонаж принят'));
         header.append(toggle);
+        if (!docs) {
+          const neuro=el('label','ev-toggle');
+          const enabled=el('input');
+          enabled.type='checkbox';
+          enabled.checked=!!current.neuro;
+          enabled.addEventListener('change',()=>{current.neuro=enabled.checked;mark();});
+          neuro.append(enabled,el('span','','НейроЧД · точная диагностика'));
+          header.append(neuro);
+        }
         const content=el('div','ev-content');
         const notice=status();
         const reload=button('Загрузить сохранённую версию',reloadOne,'small ev-reload');
@@ -282,7 +291,7 @@
           fields.append(bind('name','ФИО',128),bind('callSign','Позывной',96),bind('race','Раса',0,'race'),bind('role','Занятие',100));
           const sizes=el('div','ev-grid ev-sizes');
           sizes.append(bind('age','Возраст, лет',2000,'number'),bind('height','Рост, см',2000,'number'),bind('weight','Вес, кг',2000,'number'));
-          data.append(fields,sizes,bind('bio','Биография',6000,'text',5));
+          data.append(fields,sizes,bind('bio','Биография',20000,'text',5));
           const body=el('div','ev-body');
           inventory=el('div','ev-load');
           const panes={profile:data,body,inventory};
@@ -365,7 +374,7 @@
             if (error) {choosePane('inventory');return notice.set(error,true);}
           }
           const {accountId,version,accepted,profile,injuries,inventory:gear}=current;
-          const payload=docs?{...current}:{accountId,version,accepted,profile,injuries,inventory:gear,removedVersion:current.removedVersion};
+          const payload=docs?{...current}:{accountId,version,accepted,neuro:!!current.neuro,profile,injuries,inventory:gear,removedVersion:current.removedVersion};
           run(async()=>{
             notice.set('Сохранение…');
             const result=await request(base+(docs?'/document':'/character'),payload);

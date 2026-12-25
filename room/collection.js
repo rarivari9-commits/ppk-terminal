@@ -403,5 +403,15 @@
     if(guestMode||!items.some(n=>n.id===id))throw Error('Кассета недоступна.');
     return src;
   }
-  window.PPKCollection = {cassetteSource,evo,evoTake,canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
+  // The room may have a memory-only session when browser storage is disabled.
+  // Limit this bridge to the registration endpoints and the normal room API.
+  const enrollment=Object.freeze({
+    async request(path,options={}) {
+      const read=path==='enrollment/config'||path==='enrollment/mine';
+      const post=path==='enrollment/submit'||path==='enrollment/status';
+      if(!read&&!post)throw Error('Неизвестный раздел регистрации.');
+      return api(path,read?undefined:JSON.parse(options.body),options.signal);
+    }
+  });
+  window.PPKCollection = {cassetteSource,evo,evoTake,enrollment,canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
 })();

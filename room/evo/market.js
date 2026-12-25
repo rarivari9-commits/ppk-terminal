@@ -110,7 +110,7 @@
     };
   }
   function commit(ui,inv,options) {
-    const error=market.validate(inv);
+    const error=window.PPKInventoryModel.validate(inv);
     if (error) return ui.error(error);
     ui.box.close();
     ui.box.remove();
@@ -139,10 +139,10 @@
       row.append(color,name,amount);
       const entry={id:c.id,color,name,amount};
       rows.push(entry);
-      if (c.id==='talon'||c.id==='credits') {
+      if (market.basic(c.id)) {
         const marker=el('span','mk-marker');
-        marker.title=c.id==='talon'?'Основные талоны':'Кредиты ББМ';
-        marker.append(glyph(c.id));
+        marker.title=c.id==='credits'?'Кредиты ББМ':'Основные талоны';
+        marker.append(glyph(c.id==='credits'?'credits':'talon'));
         row.append(marker);
       } else {
         const remove=iconButton('erase','Удалить '+(c.name||'новые талоны'),()=>{
@@ -173,7 +173,7 @@
     ui.show();
   }
 
-  function editOffer(root,inv,options,existing) {
+  function editOffer(root,inv,options,existing,position) {
     const model=window.PPKInventoryModel;
     const source=existing || {id:freshId(),name:'',grams:100,ml:100,w:1,h:1,qty:1,equip:'',note:'',currency:'talon',stock:1,price:0};
     const ui=modal(root,existing?'Изменить лот':'Выложить на поле',existing?'Применить':'Выложить');
@@ -190,6 +190,7 @@
     const grams=number(source.grams,.01,250000,.01),ml=number(source.ml,.01,250000,.01);
     const w=number(source.w,1,10),h=number(source.h,1,10),qty=number(source.qty,1,9999);
     const stock=number(source.stock,1,limits.stock),price=number(source.price,0,limits.money);
+    const picture=window.PPKInventory.imageField(source.image),pockets=number(source.pockets||0,0,8);
     const currency=el('select');
     inv.wallet.forEach(c=>currency.append(new Option(c.name,c.id)));
     currency.value=source.currency;
@@ -197,6 +198,7 @@
     Object.assign(note,{rows:2,maxLength:450,value:source.note,placeholder:'Что видно при осмотре'});
     const summary=el('div','mk-caption mk-col4');
     const update=()=>{
+      pockets.disabled=!model.garments.includes(equip.value);
       if (equip.value) qty.value='1';
       qty.disabled=Boolean(equip.value);
       currency.disabled=!price.valueAsNumber;
@@ -216,17 +218,17 @@
       const template=model.templates[Number(preset.value)];
       for (const [key,field] of Object.entries({name,grams,ml,w,h,equip})) field.value=template[key]??'';
       qty.value=1;
-      note.value=template.note||'';
+      note.value=template.note||'';pockets.value=template.pockets||0;
       update();
     });
     grid.addEventListener('input',update);
     update();
     grid.append(field('Шаблон',preset,2),field('Слот',equip,2),field('Название',name,4),
       field('Вес, г/шт.',grams),field('Объём, мл/шт.',ml),field('Ширина',w),field('Высота',h),
-      field('Штук в лоте',qty,2),field('Лотов в наличии',stock,2),summary,
+      field('Штук в лоте',qty,2),field('Лотов в наличии',stock,2),field('Карманы на одежде',pockets,2),summary,
       field('Цена за лот · 0 для добычи',price,2),field('Валюта',currency,2),
       field('Описание',note,4));
-    ui.content.append(grid);
+    ui.content.append(grid,picture.node);
     if (existing) {
       const remove=button('Удалить лот',()=>{
         if (remove.dataset.confirm!=='yes') {
@@ -243,7 +245,18 @@
       const offer={id:source.id,name:name.value.trim(),qty:qty.valueAsNumber,equip:equip.value,
         grams:grams.valueAsNumber,ml:ml.valueAsNumber,w:w.valueAsNumber,h:h.valueAsNumber,note:note.value.trim(),
         price:price.valueAsNumber,currency:price.valueAsNumber?currency.value:'talon',stock:stock.valueAsNumber};
-      const offers=existing?inv.offers.map(o=>o.id===existing.id?offer:o):[...inv.offers,offer];
+      if(picture.busy())return ui.error('Изображение ещё обрабатывается.');
+      if(picture.value())offer.image=picture.value();
+      if(!pockets.disabled&&pockets.valueAsNumber)offer.pockets=pockets.valueAsNumber;
+      const at=existing||position;
+      if(at)Object.assign(offer,{gx:at.gx,gy:at.gy});
+      const lots=existing?inv.offers.map(o=>o.id===existing.id?offer:o):[...inv.offers,offer];
+      let offers=market.pack(lots,inv.gmRows);
+      if(!offers&&at){
+        delete offer.gx;delete offer.gy;
+        offers=market.pack(lots,inv.gmRows);
+      }
+      if(!offers)return ui.error('Для лота нет места. Переместите вещи или добавьте ряды в настройках поля.');
       commit(ui,{...inv,offers},options);
     });
     ui.show();
@@ -273,9 +286,9 @@
         ui.content.append(remainder);
       }
     }
-    if (!options.onTake) {
+    if (inv.locked||!options.onTake) {
       ui.apply.disabled=true;
-      ui.error('Получение предметов недоступно.');
+      ui.error(inv.locked?'Инвентарь заблокирован.':'Получение предметов недоступно.');
     }
     ui.form.addEventListener('submit',async()=>{
       if (ui.apply.disabled) return;
@@ -294,12 +307,83 @@
     ui.show();
   }
   function details(item) {
-    return [item.w+'×'+item.h,mass(item.grams*item.qty),volume(item.ml*item.qty),item.qty>1?item.qty+' шт.':''].filter(Boolean).join(' · ');
+    return [item.w+'×'+item.h,mass(item.grams*item.qty),volume(item.ml*item.qty),item.qty>1?item.qty+' шт.':'',item.pockets?'карманы ×'+item.pockets:''].filter(Boolean).join(' · ');
   }
   function symbol(options,item) {
     const area=el('span','mk-symbol');
-    area.append(options.pictogram?.(item.name,item.equip)||glyph('box'));
+    area.append(options.pictogram?.(item.name,item.equip,item.image)||glyph('box'));
     return area;
+  }
+  function boardSettings(root,inv,options){
+    const ui=modal(root,'Поле мастера','Применить');
+    const height=number(inv.gmRows,1,800);
+    const lock=el('select');
+    lock.append(new Option('Открыт','open'),new Option('Заблокирован','locked'));
+    lock.value=inv.locked?'locked':'open';
+    lock.disabled=!!inv.items.length;
+    const rearrange=el('select');
+    rearrange.append(new Option('Сохранить расположение','keep'),new Option('Уложить заново','pack'));
+    ui.content.append(field('Рядов по '+market.columns+' ячеек',height),field('Раскладка',rearrange),
+      field('Инвентарь конвоира',lock),el('span','mk-caption','Блокировка доступна только для пустого инвентаря. Пока он закрыт, забирать предметы с поля нельзя.'));
+    ui.form.addEventListener('submit',()=>{
+      const gmRows=height.valueAsNumber;
+      const offers=market.pack(inv.offers,gmRows,rearrange.value==='keep');
+      if(!offers)return ui.error('Не все предметы помещаются. Добавьте ряды или выберите «Уложить заново».');
+      commit(ui,{...inv,offers,gmRows,locked:lock.value==='locked'},options);
+    });
+    ui.show();
+  }
+  function board(root,inv,options,offers){
+    const grid=el('div','mk-board'),info=el('div','mk-focus');
+    const {editable}=options;
+    const cols=market.columns,rows=inv.gmRows;
+    grid.style.setProperty('--columns',cols);grid.style.setProperty('--rows',rows);
+    grid.setAttribute('aria-label','Поле мастера · '+cols+'×'+rows);
+    const hint=editable?'Нажмите на ячейку, чтобы выложить вещь. Перетаскивайте лоты по полю.':inv.offers.length?'Выберите предмет для осмотра.':'Предметов нет.';
+    info.textContent=hint;
+    const target=e=>{
+      const r=grid.getBoundingClientRect();
+      return {gx:Math.floor((e.clientX-r.left)*cols/r.width),gy:Math.floor((e.clientY-r.top)*rows/r.height)};
+    };
+    let drag;
+    if(editable){
+      grid.addEventListener('click',e=>{
+        if(e.target===grid&&inv.offers.length<limits.offers)editOffer(root,inv,options,null,target(e));
+      });
+      grid.addEventListener('dragover',e=>{if(drag)e.preventDefault();});
+      grid.addEventListener('drop',e=>{
+        if(!drag)return;
+        e.preventDefault();
+        const p=target(e);
+        const placed=inv.offers.map(o=>o.id===drag.id?{...o,gx:p.gx-drag.x,gy:p.gy-drag.y}:o);
+        const packed=market.pack(placed,rows);
+        if(!packed){info.textContent='Предмет не помещается на выбранное место.';return;}
+        options.onChange({...inv,offers:packed});
+      });
+    }
+    for(const item of market.pack(inv.offers,rows)){
+      const currency=inv.wallet.find(c=>c.id===item.currency);
+      const tile=button('',()=>editable?editOffer(root,inv,options,item):inspect(root,inv,options,item,currency),'mk-offer mk-tile');
+      tile.style.gridArea=(item.gy+1)+'/'+(item.gx+1)+'/span '+item.h+'/span '+item.w;
+      const cost=item.price?fmt(item.price)+' · '+currency.name:'Без оплаты';
+      const text=item.name+' · '+details(item)+' · '+cost+(item.stock>1?' · остаток '+item.stock:'');
+      tile.setAttribute('aria-label',text);
+      tile.setAttribute('aria-haspopup','dialog');tile.title=text;
+      tile.append(symbol(options,item));
+      tile.classList.toggle('mk-barter',!!item.price);
+      if(item.stock>1)tile.append(el('span','mk-remaining','×'+item.stock));
+      for(const type of ['focus','pointerenter'])tile.addEventListener(type,()=>{info.textContent=text;});
+      if(editable){
+        tile.draggable=true;
+        tile.addEventListener('dragstart',e=>{
+          const p=target(e);drag={id:item.id,x:p.gx-item.gx,y:p.gy-item.gy};
+          e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',item.name);
+        });
+        tile.addEventListener('dragend',()=>{drag=null;});
+      }
+      grid.append(tile);
+    }
+    offers.append(grid,info);
   }
   function mount(holder,inv,options={}) {
     const root=el('div','ev-market');
@@ -354,40 +438,44 @@
     heading.append(glyph('board'),el('strong','',options.boardTitle||'Поле мастера'),el('span','mk-count',numberOf(inv.offers.length)));
     const offers=el('div','mk-offers');
     if (editable) {
+      heading.append(iconButton('edit','Настроить поле и доступ к инвентарю',()=>boardSettings(root,inv,options)));
       const add=button('Выложить предмет',()=>editOffer(root,inv,options),'mk-new');
       add.prepend(glyph('add'));
       add.disabled=inv.offers.length>=limits.offers;
       if (add.disabled) add.title='Достигнут лимит в '+limits.offers+' предложений';
       offers.append(add);
     }
-    if (!inv.offers.length) {
-      const empty=el('div','mk-empty');
-      empty.append(glyph('box'),el('span','','Предметов нет'));
-      offers.append(empty);
-    }
-    for (const paid of [false,true]) {
-      const group=inv.offers.filter(item=>(item.price>0)===paid);
-      if (!group.length) continue;
-      const label=el('div','mk-section',paid?'Магазин':'Добыча');
-      offers.append(label);
-      for (const item of group) {
-        const currency=inv.wallet.find(c=>c.id===item.currency);
-        const row=button('',()=>editable?editOffer(root,inv,options,item):inspect(root,inv,options,item,currency),'mk-offer');
-        const text=el('span','mk-item'),name=el('strong','',item.name);
-        if (item.qty>1) name.append(el('span','mk-qty',' ×'+item.qty));
-        text.append(name);
-        const sub=el('span','mk-sub');
-        if (paid) {
-          const price=tint(el('span','mk-price',fmt(item.price)+' · '+currency.name),currency);
-          if (!editable && currency.amount<item.price) price.classList.add('mk-bad');
-          sub.append(price);
-        } else sub.append(el('span','mk-free',editable?'Без оплаты':'Забрать'));
-        if (item.stock>1) sub.append(el('span','mk-stock','Осталось '+item.stock));
-        text.append(sub);
-        row.append(symbol(options,item),text,glyph(editable?'edit':paid?'next':'receive'));
-        row.title=details(item);
-        row.setAttribute('aria-haspopup','dialog');
-        offers.append(row);
+    if(!options.boardTitle)board(root,inv,options,offers);
+    else{
+      if (!inv.offers.length) {
+        const empty=el('div','mk-empty');
+        empty.append(glyph('box'),el('span','','Предметов нет'));
+        offers.append(empty);
+      }
+      for (const paid of [false,true]) {
+        const group=inv.offers.filter(item=>(item.price>0)===paid);
+        if (!group.length) continue;
+        const label=el('div','mk-section',paid?'Магазин':'Добыча');
+        offers.append(label);
+        for (const item of group) {
+          const currency=inv.wallet.find(c=>c.id===item.currency);
+          const row=button('',()=>editable?editOffer(root,inv,options,item):inspect(root,inv,options,item,currency),'mk-offer');
+          const text=el('span','mk-item'),name=el('strong','',item.name);
+          if (item.qty>1) name.append(el('span','mk-qty',' ×'+item.qty));
+          text.append(name);
+          const sub=el('span','mk-sub');
+          if (paid) {
+            const price=tint(el('span','mk-price',fmt(item.price)+' · '+currency.name),currency);
+            if (!editable && currency.amount<item.price) price.classList.add('mk-bad');
+            sub.append(price);
+          } else sub.append(el('span','mk-free',editable?'Без оплаты':'Забрать'));
+          if (item.stock>1) sub.append(el('span','mk-stock','Осталось '+item.stock));
+          text.append(sub);
+          row.append(symbol(options,item),text,glyph(editable?'edit':paid?'next':'receive'));
+          row.title=details(item);
+          row.setAttribute('aria-haspopup','dialog');
+          offers.append(row);
+        }
       }
     }
     root.append(account,heading,offers);

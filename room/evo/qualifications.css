@@ -1,0 +1,92 @@
+/* A single set of controls for the plate reader and the paper archive. */
+.q-box,.q-identity {
+  --qi:var(--q-accent,var(--signal,#215e46));
+  --qf:color-mix(in srgb,var(--qi) 9%,transparent);
+  --ql:color-mix(in srgb,var(--qi) 32%,transparent);
+  --qm:var(--q-compare,#ffd690);
+  --qtype:var(--code,var(--mono,monospace));
+  font:inherit;line-height:1.45;overflow-wrap:anywhere;min-width:0;
+}
+.q-box [hidden]{display:none!important}
+.q-box{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);container-type:inline-size}
+.q-identity{display:grid;grid-template-columns:clamp(64px,12%,105px) minmax(0,1fr);align-items:center;gap:clamp(12px,2.4vw,25px);padding:14px 0;border-block:1px solid var(--ql)}
+.q-identity .q-crest{color:var(--qi);width:100%;filter:drop-shadow(0 0 6px var(--ql));align-self:start}
+.q-title{display:block;color:var(--qi);font:600 clamp(18px,2vw,25px)/1.23 var(--display,system-ui);margin-bottom:5px}
+.q-detail{font-size:.89em;line-height:1.48;opacity:.85}
+.q-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.q-desc .q-row{margin-top:10px}
+.q-box button.q-filter,.q-selected,.q-box button.q-selected,.q-box button.q-zero,.q-box .q-choice{
+  min-height:34px;padding:5px 9px;margin:0;
+  background:none;color:inherit;font:inherit;font-size:.88em;
+  border:1px solid var(--ql);border-radius:3px;letter-spacing:normal;line-height:1.3;text-transform:none
+}
+.q-box button.q-selected,.q-selected,.q-box .q-filter[aria-pressed=true],.q-box .q-choice[aria-pressed=true]{
+  background:var(--qf);color:var(--qi);border-color:var(--qi)
+}
+.q-box .q-choice[aria-pressed=true]{box-shadow:inset 4px 0 var(--qi)}
+.q-box button:not(:disabled):hover{background:var(--qf);border-color:var(--qi)}
+.q-box button:disabled{opacity:.55}
+.q-box .q-search{display:block;width:min(100%,400px);padding:9px 11px;background:var(--qf);color:inherit;border:1px solid var(--ql);border-bottom-color:var(--qi);font:inherit;font-size:.9em;margin:0 0 10px}
+.q-box .q-search::placeholder{color:currentColor;opacity:.68}
+.q-grid,.q-marks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:8px}
+.q-box button.q-choice{display:grid;grid-template-columns:26px minmax(0,1fr);align-content:start;align-items:center;gap:6px 9px;text-align:left;padding:13px;font-size:.96em;line-height:1.36}
+.q-icon{width:26px;height:26px;color:var(--qi)}
+.q-choice .q-detail{grid-column:1/-1}
+.q-number{font:600 .85em var(--qtype);color:var(--qi);margin-left:auto}
+.q-box .q-section{font:600 1em var(--qtype);letter-spacing:.045em;text-transform:uppercase;display:block;padding-top:16px;border-top:1px solid var(--ql)}
+.q-box .q-head .q-section{border:none;padding-top:0}
+.q-box .q-head{gap:7px 12px}
+.q-aes .q-detail.q-row{font-family:var(--qtype);gap:8px 18px;opacity:1}
+.q-scales{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px}
+.q-endpoints{display:grid;grid-template-columns:1fr auto 1fr;gap:4px;align-items:center;line-height:1.3;font-size:.85em}
+.q-endpoints>span:last-child{text-align:right}
+.q-values{display:flex;gap:4px 9px;flex-wrap:wrap;font:600 1em var(--qtype);justify-content:center}
+.q-self{color:var(--qi)}
+.q-gm{color:var(--qm)}
+.q-track{display:flex;gap:12px;align-items:center;min-height:32px}
+.q-rail{position:relative;flex:1;height:14px;margin-inline:8px;
+  background:linear-gradient(var(--qi),var(--qi)) center / 1px 100% no-repeat,
+    linear-gradient(var(--ql),var(--ql)) center / 100% 1px no-repeat,
+    repeating-linear-gradient(90deg,var(--ql) 0 1px,transparent 1px 5%) left center/100% 50% no-repeat}
+.q-box .q-rail input[type=range]{position:absolute;inset:-9px -8px;display:block;width:calc(100% + 16px);min-height:0;
+  height:32px;margin:0;cursor:pointer;opacity:0;padding:0;border:0;touch-action:pan-y;z-index:1}
+.q-rail:has(:focus-visible){outline:2px solid var(--qi);outline-offset:5px}
+.q-spot,.q-reference{position:absolute;top:50%;width:11px;height:11px;transform:translate(-50%,-50%);border-radius:50%;
+  display:block;background:var(--qi);pointer-events:none;box-shadow:0 0 9px var(--ql)}
+.q-reference{border:2px solid var(--qi);width:16px;height:16px;background:none}
+.q-paired .q-spot{width:9px;height:9px;background:var(--qm);border-radius:1px;transform:translate(-50%,-50%) rotate(45deg)}
+.q-box button.q-zero{padding:1px;width:30px;min-height:27px;font:500 .9em var(--qtype)}
+.q-views{display:grid;grid-template-columns:minmax(230px,1fr) minmax(0,1fr);align-items:center;gap:20px}
+.q-frame{width:min(100%,325px);justify-self:center;display:grid;grid-template-columns:18px minmax(0,1fr) 18px;align-items:center;justify-items:center;gap:8px;font-size:.8em}
+.q-top,.q-bottom{grid-column:1/-1}
+.q-left,.q-right{writing-mode:vertical-rl}
+.q-left{transform:rotate(180deg)}
+.q-map{position:relative;width:100%;aspect-ratio:1;border:1px solid var(--ql);background-color:var(--qf);
+  background-image:linear-gradient(var(--qi),var(--qi)),linear-gradient(var(--qi),var(--qi)),linear-gradient(90deg,var(--ql) 0 1px,transparent 1px),linear-gradient(0deg,var(--ql) 0 1px,transparent 1px);
+  background-size:1px 100%,100% 1px,5% 5%,5% 5%;background-position:center,center,0 0,0 0;background-repeat:no-repeat,no-repeat,repeat,repeat}
+.q-interactive{touch-action:none;cursor:crosshair}
+.q-axes .q-scale{margin-bottom:10px}
+.q-axes .q-filter+.q-filter{margin-left:8px}
+.q-box .q-flag,.q-tag{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--ql);border-radius:3px;font-size:.88em;color:inherit}
+.q-box .q-flag{cursor:pointer;font-weight:inherit}
+.q-box .q-flag:has(:checked){background:var(--qf);border-color:var(--qi)}
+.q-box .q-flag input[type=checkbox]{width:17px!important;height:17px;min-height:0;flex:none;margin:0;padding:0;accent-color:var(--qi);appearance:auto;cursor:pointer}
+.q-box .q-flag .q-self{margin-left:auto;font-size:1.2em;line-height:1}
+.q-tag{flex-wrap:wrap;gap:4px 8px}
+.q-tag span:first-child{width:100%}
+.q-tag :is(.q-gm,.q-self){font-size:.9em}
+@container(max-width:700px){
+  .q-scales,.q-views{grid-template-columns:1fr}
+  .q-scales{gap:8px}
+}
+@container(max-width:355px){
+  .q-box .q-choice{padding:10px}
+  .q-identity{grid-template-columns:1fr}
+  .q-identity .q-crest{width:72px;margin:auto}
+  .q-endpoints{font-size:.82em}
+  .q-values{max-width:45px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .q-crest g{animation:q-stamp .52s ease-out both}
+ @keyframes q-stamp{from{opacity:0;filter:blur(4px)}to{opacity:1;filter:none}}
+}

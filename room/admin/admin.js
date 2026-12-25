@@ -26,7 +26,7 @@
   const archiveEditor = window.PPKArchiveEditor(request);
   const evoEditor = window.PPKEvoEditor(request,remove);
   const modules=window.PPKAdminModules.mount({request,state,el,field,action,navigate,open,form,remove,
-    invalidate,success,close:()=>modal.close()});
+    invalidate,success,secret,close:()=>modal.close()});
   const sections=['players','library','terminal','evo',...modules.keys()];
   let flashTimer;
   function success(text){
@@ -216,6 +216,7 @@
     if (!state.user || refreshVersion !== version) return;
     state.users = data.users;
     state.items = data.items;
+    modules.get('applications')?.pending(data.enrollmentPending);
     byId('user-count').textContent = state.users.length;
     byId('item-count').textContent = state.items.length;
     selectTab(state.section);

@@ -119,11 +119,6 @@ main{position:relative;min-width:0;min-height:0}
 }
 body.quiet *,body.quiet :after,body.quiet :before,body.quiet .raster:after{animation:none!important;transition:none!important}
 .cargo.changed>div:first-child{height:calc(100% - 55px)}
-.application-draft{margin:20px auto 28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.application-draft summary{font-family:var(--display);font-size:1.28em;color:var(--signal)}
-.application-draft label{display:block;color:var(--signal)}
-.application-draft textarea{display:block;width:100%;margin:7px 0 18px;padding:10px;border:1px solid var(--line);background:#061527a8;resize:vertical}
-.application-draft button{margin:0 10px 18px 0}
 .orders .order summary{font:600 clamp(17px,2.6vmin,24px)/1.3 var(--display)}
 .orders .order summary span{font:14px var(--code);color:#ffd697;text-transform:uppercase}
 .trading{margin:0 auto;width:min(100%,1080px);height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
@@ -138,7 +133,7 @@ body.quiet *,body.quiet :after,body.quiet :before,body.quiet .raster:after{anima
 .exchange .mk-balances{padding-block:0}
 .sheet{min-width:0;grid-template-columns:minmax(0,1fr);touch-action:pan-y pinch-zoom}
 .leaf-window{overflow:clip;min-height:0;min-width:0}
-.leaf-track{height:100%;width:100%;display:flex;transform:translate3d(var(--shift,0%),0,0);transition:transform .32s cubic-bezier(.22,.74,.24,1)}
+.leaf-track{height:100%;width:100%;display:flex;transform:translate3d(var(--shift,0%),0,0);transition:transform .52s cubic-bezier(.25,.68,.19,1)}
 .leaf-track>.medical,.leaf-track>.cargo{flex:0 0 100%;min-width:0;height:100%}
 .leaf{border-top:0;cursor:grab;user-select:none;touch-action:pan-y pinch-zoom}
 .leaf-tabs{position:relative;display:grid;grid-template-columns:1fr 1fr}
@@ -319,3 +314,30 @@ footer:has(#training:not([hidden])){min-height:max(59px,7vh)}
   #training small{display:none}
   .holo-field{inset:-6px 0}
 }
+/* The range shares its position with the swipe gesture and the two tabs. */
+.slide-hint{display:flex;gap:11px;align-items:center;color:var(--signal);padding-right:7px}
+.slide-hint:before,.slide-hint:after{content:'';display:block;width:6px;height:6px;border:1px solid currentColor;border-width:1px 1px 0 0;transform:rotate(45deg);pointer-events:none}
+.slide-hint:before{transform:rotate(-135deg)}
+.leaf-range{appearance:none;display:block;background:linear-gradient(var(--line),var(--line)) center/100% 2px no-repeat,repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 9px) center/100% 4px no-repeat;width:clamp(90px,15vw,248px);height:34px;margin:0;padding:0;color:var(--signal);cursor:ew-resize;touch-action:none}
+.leaf-range::-webkit-slider-thumb{appearance:none;width:29px;height:12px;border:2px solid var(--signal);background:var(--ink);box-shadow:inset 0 0 6px var(--signal),0 0 10px var(--line)}
+.leaf-range::-moz-range-thumb{width:25px;height:8px;border:2px solid var(--signal);border-radius:0;background:var(--ink);box-shadow:inset 0 0 6px var(--signal),0 0 10px var(--line)}
+.leaf-tabs .switch-leaf[aria-pressed=true]{background:linear-gradient(transparent,color-mix(in srgb,var(--signal) 13%,transparent))}
+.leaf-tabs:after{box-shadow:0 0 10px var(--signal)}
+.sheet .person h1,.sheet .field-note{color:var(--ice)}
+.sheet .dossier dt,.sheet .diagnostic{color:var(--dim)}
+.sheet .dossier div{border-color:var(--line)}
+.sheet .diagnostic{margin-bottom:14px;font-size:clamp(13px,1.15vw,18px)}
+@media(max-width:720px){
+ .sheet .leaf-tabs{width:auto;flex:1}
+ .slide-hint{gap:4px;padding-right:2px}
+ .leaf-range{width:clamp(43px,16vw,86px)}
+ .leaf-range::-webkit-slider-thumb{width:19px}
+ .leaf-range::-moz-range-thumb{width:15px}
+}
+@media(max-width:380px){.slide-hint:before,.slide-hint:after{display:none}}
+
+/* The transition passes through the same apertures and colour filter as the live image. */
+.glass #signal-break{z-index:0;pointer-events:none}
+.glass::after{z-index:1;transition:background-color .72s ease}
+body>:is(.rail,main,.sight){opacity:var(--dom-opacity,1)}
+@media(prefers-reduced-motion:reduce){.glass::after{transition:none}}

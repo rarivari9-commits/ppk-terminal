@@ -35,7 +35,48 @@
     return field;
   }
   // Instrument-style inventory pictograms share one 48-unit drawing space.
-  function pictogram(name,equip='') {
+  function imageField(initial='',onChange) {
+    const node=el('div','ld-image'),input=el('input'),status=el('span'),preview=el('img');
+    let value=initial,busy=false;
+    const clear=action('Убрать',()=>{value='';input.value='';display();onChange?.();});
+    input.type='file';input.accept='image/png,image/jpeg,image/webp';
+    preview.alt='';
+    node.append(preview,option('Картинка предмета',input),clear,status);
+    function display(error=''){
+      clear.hidden=preview.hidden=!value;
+      if(value)preview.src=value;else preview.removeAttribute('src');
+      clear.disabled=input.disabled=busy;
+      status.textContent=error||(busy?'Подготовка миниатюры…':'');
+    }
+    input.onchange=async()=>{
+      const file=input.files[0];if(!file)return;
+      busy=true;display();
+      let bitmap,error='';
+      try{
+        if(file.size>10*1024*1024||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error();
+        bitmap=await createImageBitmap(file);
+        const canvas=el('canvas'),ctx=canvas.getContext('2d');
+        for(const edge of [128,96,72,48]){
+          const scale=Math.min(1,edge/Math.max(bitmap.width,bitmap.height));
+          canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+          canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+          ctx.imageSmoothingQuality='high';
+          ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+          const thumb=canvas.toDataURL('image/webp',.78);
+          if(thumb.startsWith('data:image/webp;')&&thumb.length<=6144){value=thumb;return;}
+        }
+        throw Error();
+      }catch{input.value='';error='Выберите другое изображение PNG, JPEG или WebP до 10 МБ.';}
+      finally{bitmap?.close();busy=false;display(error);if(!error)onChange?.();}
+    };
+    display();
+    return {node,value:()=>value,busy:()=>busy};
+  }
+  function pictogram(name,equip='',image='') {
+    if(image.startsWith('data:image/webp;base64,')){
+      const icon=el('img','ld-symbol');icon.alt='';icon.src=image;
+      return icon;
+    }
     const canvas=el('canvas','ld-symbol');
     canvas.width=144; canvas.height=144;
     canvas.setAttribute('aria-hidden','true');
@@ -91,7 +132,7 @@
     } else if (equip==='glove') {
       path('M15 42L6 24Q7 19 11 22L17 26L14 8Q16 4 19 8L22 20L22 5Q25 2 27 5V20L30 7Q33 4 35 8L33 22L38 14Q41 13 42 17L35 42Z','#35556e');
       path('M14 34H36 M15 38H35',null,brass);
-    } else if (/аптеч|медик|бинт/i.test(name)) {
+    } else if (/аптеч|медик|бинт|перевяз|стерильн|грелка|шина складная|термопокрывало/i.test(name)) {
       box(15,6,18,8,2,ink);
       box(3,11,42,30,5,'#345671');
       path('M7 17H41 M7 35H41 M11 12V40 M37 12V40',null,'#699ab9');
@@ -112,7 +153,7 @@
       box(4,11,39,26,8,'#4a697c');
       box(10,10,5,28,2,ink); box(29,10,5,28,2,ink);
       path('M36 13Q44 21 38 31 M39 19Q35 28 40 26',null,trim);
-    } else if (/куртк|пальто|одежд/i.test(name)) {
+    } else if (['jacket','inner','shirt'].includes(equip)||/куртк|пальто|одежд/i.test(name)) {
       path('M18 7L13 10L8 13L3 34L10 36L14 23L13 42H35L34 23L38 36L45 34L40 13L30 7Z','#325f7b');
       path('M17 8L24 15L31 8L29 5H19Z',ink);
       path('M24 15V41 M16 31L21 29 M28 29L32 31 M14 19H34',null,'#87cfee');
@@ -120,7 +161,7 @@
       path('M12 5H36V13L31 20V43H17V20L12 13Z','#2e607f');
       path('M12 10H36 M16 18H32 M17 23H31 M17 39H31 M21 26V36 M26 26V36');
       box(13,5,22,4,1,brass,brass);
-    } else if (/сухой|паёк|консерв/i.test(name)) {
+    } else if (/сухой|паёк|консерв|сухар|крупы|галет|чая|соль|шоколад/i.test(name)) {
       path('M10 6H38L36 18L38 42H10L12 19Z','#5d5552','#e6c593');
       path('M11 11H37 M11 37H37 M15 17H33V30H15Z',ink,'#d7c096');
       path('M19 21H29 M19 25H25',null,brass);
@@ -131,6 +172,50 @@
     } else if (/спичк|карандаш/i.test(name)) {
       path('M9 39L35 8L39 11L13 42Z','#e7d2a4',brass);
       box(32,6,8,9,3,'#a96452','#cb9177');
+    } else if (equip==='pants') {
+      path('M10 6H38L40 42H28L24 22L20 42H8Z','#395673');
+      path('M10 12H38 M20 6V12 M28 6V12 M10 22H19V30H10 M38 22H29V30H38',null,brass);
+    } else if (equip==='vest') {
+      path('M9 5H18L24 15L30 5H39V16L43 24V42H5V24L9 16Z','#325878');
+      path('M24 15V41 M11 7V22 M37 7V22 M9 26H20V36H9Z M28 26H39V36H28Z',null,brass);
+    } else if (equip==='belt'||/ремень|изолента|катушка/i.test(name)) {
+      box(5,11,38,26,12,'#345e76');box(5,19,38,24,12,'#264456');box(11,24,26,14,7,ink);
+      path('M22 19V11 M29 19V11 M12 35H6V42',null,brass);
+    } else if (equip==='face') {
+      path('M10 12Q24 5 38 12L33 32L24 40L15 32Z','#395673');
+      box(4,20,12,14,4,ink);box(32,20,12,14,4,ink);box(20,25,8,7,3,brass);
+      path('M10 18H38 M20 15L23 10',null,trim);
+    } else if (equip==='ear') {
+      path('M8 28V18Q9 4 24 4Q39 4 40 18V28 M40 29Q39 42 23 42',null,trim);
+      box(4,18,12,18,4,ink);box(32,18,12,18,4,ink);box(16,39,11,4,2,brass);
+    } else if (/рация|^кус$|тестер/i.test(name)) {
+      box(9,12,30,31,4,'#335c78');box(29,3,4,9,1,ink);box(13,16,22,10,1,ink);
+      path('M16 22H20L22 18L25 24L27 20H32 M14 32H25 M14 37H25',null,trim);
+      box(29,32,5,5,2,brass,brass);
+    } else if (/чашка данных|аккумулятор|предохранител/i.test(name)) {
+      path('M16 9L20 5H28L32 9V35H16Z','#3176a5');
+      box(19,35,10,8,1,ink,brass);
+      path('M18 14V23 M30 14V23 M16 32H32',null,'#b4e690');
+      path('M21 39V42 M24 39V42 M27 39V42',null,brass);
+    } else if (/отвёрток|пассатижи|мультитул|разводной|паяльник|молоток/i.test(name)) {
+      path('M10 43L5 38L23 20Q20 5 35 5L29 13L35 19L43 13Q43 27 28 25Z','#565f65');
+      path('M12 36L24 24 M31 22L25 16',null,brass);
+    } else if (/тушёнка|кружка|котелок|горелка/i.test(name)) {
+      box(8,9,32,31,6,'#52657c');
+      path('M8 14H40 M8 35H40 M18 10V14 M11 20H37V29H11Z',ink,brass);
+    } else if (/компас/i.test(name)) {
+      box(5,5,38,38,19,ink);box(9,9,30,30,15,'#2d5366',brass);
+      path('M24 10V14 M24 34V38 M10 24H14 M34 24H38',null,trim);
+      path('M17 33L22 21L31 15L26 27Z','#cb876e',brass);
+    } else if (/кассета/i.test(name)) {
+      box(3,10,42,29,3,'#305577');box(8,14,32,17,2,ink);box(11,18,9,9,5,'#5d6771');box(28,18,9,9,5,'#5d6771');
+      path('M10 39L13 34H35L38 39 M21 22H27',null,brass);
+    } else if (/карта острова|письмо|путевой|фото семьи/i.test(name)) {
+      path('M4 13L18 8L31 13L44 8V35L31 40L18 35L4 40Z','#776951',brass);
+      path('M18 8V35 M31 13V40 M8 21L22 15L27 29L39 26',null,'#ffe0ab');
+    } else if (/палатк/i.test(name)) {
+      path('M3 38L16 10H33L45 38H3Z','#325878');
+      path('M16 10L28 38 M9 38L16 21L22 38Z',ink,brass);
     } else if (/ключ/i.test(name)) {
       path('M7 37L24 20A10 10 0 1 1 29 25L24 30H19V35H14V40H7Z','#70684f',brass);
       box(29,12,6,6,3,ink,brass);
@@ -169,9 +254,10 @@
     return art;
   }
   function mount(container,value,options={}){
-    const editable=!!options.editable,canMove=editable||!!options.canMove;
+    const editable=!!options.editable,canMove=editable||!!options.canMove,application=!!options.application;
     const state=el('div','ppk-load ld24'+(editable?' ld-admin':''));
     const layout=el('div','ld-layout'),left=el('div','ld-rig'),center=el('div','ld-hold'),shop=el('div','ld-shop');
+    state.classList.toggle('ld-application',application);
     const notice=el('div','ld-alert');
     notice.setAttribute('role','status');
     layout.append(left,center,shop);
@@ -182,17 +268,75 @@
     const current=()=>inv.items.find(i=>i.id===selected);
     function report(text,error=true){
       clearTimeout(timeout);
+      if(application&&editable&&error)window.EvoCue?.('error');
       notice.textContent=text;
       notice.classList.toggle('ld-error',error);
       timeout=setTimeout(()=>notice.textContent='',error?4600:2100);
     }
+    const allowance=inv.limit;
+    // Keep an overweight draft editable if the player changes their build.
+    const snapshot=()=>structuredClone(application?{...inv,limit:allowance}:inv);
+    function adjust(value){
+      if(application&&Array.isArray(value.items))value.limit=Math.max(allowance,Math.ceil(model.measure(value).total));
+    }
+    if(application&&model.validate(inv)==='Превышен предел веса.')adjust(inv);
     const error=model.validate(inv);
     if(error){
       notice.textContent=error;
-      return {getValue:()=>structuredClone(inv),destroy:()=>state.remove()};
+      return {getValue:snapshot,destroy:()=>state.remove()};
     }
     stats=model.measure(inv);
+    const draftKey=application&&editable&&options.draftKey?'ppk.item.'+options.draftKey:'';
+    const editing=()=>!!layout.querySelector('.ld-edit');
+    function clearDraft(){
+      if(draftKey)try{localStorage.removeItem(draftKey);}catch{}
+    }
+    let catalogQuery='',scroll=0;
+    function addTemplate(t){
+      const item={...t,id:crypto.randomUUID(),qty:1,note:'',rot:false};
+      const slot=t.equip&&t.equip!=='hand'&&equipSlot(item);
+      const put=slot&&!stats.equipped[slot]?model.place(inv,item,slot):model.placeAuto(inv,item);
+      if(put.inventory&&put.inventory.items.at(-1)?.slot===slot)layer=layers.findIndex(([,keys])=>keys.includes(slot));
+      change(put,'',t.name+' · добавлено');
+    }
+    function catalog(){
+      if(shop.querySelector('.ld-catalog'))return;
+      const grants=inv.wallet.filter(c=>c.amount).map(c=>c.name+' ×'+c.amount).join(' · ');
+      const header=el('div','ld-caption');
+      header.append(el('strong','',editable?'Снарядиться':'Опись'));
+      if(editable&&!inv.locked)header.append(action('+ Свой предмет',()=>itemEditor(null),'ld-apply'));
+      shop.replaceChildren(header);
+      if(grants)shop.append(el('div','ld-grants',grants));
+      if(inv.locked)return;
+      const list=el('div','ld-catalog'),search=el('input','ld-choice');
+      search.type='search';search.placeholder='Поиск по названию';search.setAttribute('aria-label','Поиск по названию');
+      search.value=catalogQuery;
+      const templates=editable?[...model.templates].sort((a,b)=>Number(!!bags[b.equip])-Number(!!bags[a.equip])):inv.items;
+      const cache=new Map();
+      function filter(){
+        catalogQuery=search.value;
+        const matches=templates.filter(t=>t.name.toLowerCase().includes(catalogQuery.trim().toLowerCase()));
+        list.replaceChildren();
+        for(const t of matches){
+          if(cache.has(t)){list.append(cache.get(t));continue;}
+          const entry=button('',()=>editable?addTemplate(t):choose(t),'ld-entry');
+          const line=el('span'),bag=bags[t.equip];
+          const extra=bag?' · +'+bag[1]+' яч.':t.pockets?' · карманы ×'+t.pockets:'';
+          const note=!editable&&model.isCustom(t)?' · свой':'';
+          line.append(el('strong','',title(t)+note),el('small','',weightText(t.grams*(t.qty||1))+' · '+t.w+'×'+t.h+extra));
+          entry.append(pictogram(t.name,t.equip,t.image),line,el('span','',editable?'+':'›'));
+          entry.title=(editable?'Добавить · ':'')+t.name+' · '+volumeText(t.ml*(t.qty||1));
+          cache.set(t,entry);list.append(entry);
+        }
+        if(!matches.length)list.append(el('div','ld-meta',templates.length?'Совпадений нет.':'Инвентарь пуст.'));
+        list.scrollTop=scroll;
+      }
+      search.oninput=()=>{scroll=0;filter();};
+      list.onscroll=()=>{scroll=list.scrollTop;};
+      shop.append(search,list);filter();
+    }
     function drawShop(){
+      if(application)return catalog();
       market?.destroy?.();
       market=window.PPKMarket?.mount(shop,inv,{editable,canMove,pictogram,onTake:options.onTake,
         onChange:next=>change({inventory:next},selected,'',true)});
@@ -200,6 +344,7 @@
     function change(out,id='',message='',marketEdit=false){
       if(!marketEdit&&shop.querySelector('.load-fields'))return report('Сначала завершите изменения на поле мастера.');
       if(!out.inventory)return report(out.error);
+      adjust(out.inventory);
       const issue=model.validate(out.inventory);
       if(issue)return report(issue);
       inv=out.inventory;
@@ -210,13 +355,14 @@
       draw();
       drawShop();
       if(message)report(message,false);
-      options.onChange?.(structuredClone(inv));
+      if(application&&editable)window.EvoCue?.('select');
+      options.onChange?.(snapshot());
     }
     function move(i,slot,pos=null,rot=i.rot){
       if(!canMove)return;
       const out=model.place(inv,{...i,rot},slot,pos);
-      if(out.inventory&&slot!=='main'&&slot!=='outer')layer=layers.findIndex(([,keys])=>keys.includes(slot));
-      change(out,i.id);
+      if(out.inventory&&slotList[slot])layer=layers.findIndex(([,keys])=>keys.includes(slot));
+      change(out);
     }
     function revealInfo(){
       if(state.clientWidth<=660){
@@ -235,7 +381,7 @@
       const next=model.place(inv,{...i,rot:!i.rot},'main',{x:i.x,y:i.y});
       if(!next.inventory){
         selected=i.id;rotate=!i.rot;draw();report('Выберите свободное место для поворота.',false);
-      }else change(next,i.id);
+      }else change(next);
     }
     function equipSlot(i){
       const type=i.equip?.split('.')[0]||'hand';
@@ -251,6 +397,7 @@
       ['Моток троса','Трос'],['Сухой паёк','Паёк'],['Флисовая шапка','Флисовая'],['Защитные очки','Защитные']
     ]);
     function slotTitle(key,x){
+      if(key==='pocket')return stats.pocketOwners[x].name+' · карман '+stats.pocketOwners[x].number;
       if(key!=='outer')return labels[key];
       return 'Стропа '+(x%2===0?'П':'Л')+(stats.hooks>2?' '+(Math.floor(x/2)+1):'');
     }
@@ -283,7 +430,7 @@
         !model.place(inv,i,p.slot,{x:p.x,y:p.y}).inventory;
       const cls=blocked?'ld-blocked':'ld-over';
       if(p.slot!=='main'){
-        left.querySelector('[data-dest="'+p.slot+'"][data-x="'+p.x+'"]')?.classList.add(cls);return;
+        layout.querySelector('[data-dest="'+p.slot+'"][data-x="'+p.x+'"]')?.classList.add(cls);return;
       }
       for(let y=p.y;y<p.y+h;y++)for(let x=p.x;x<p.x+w;x++){
         center.querySelector('.ld-cell[data-x="'+x+'"][data-y="'+y+'"]')?.classList.add(cls);
@@ -317,7 +464,7 @@
       if(!drag.ghost){
         if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
         const ghost=drag.ghost=el('div','ld-ghost');
-        ghost.append(pictogram(drag.i.name,drag.i.equip),el('span','',drag.i.name));
+        ghost.append(pictogram(drag.i.name,drag.i.equip,drag.i.image),el('span','',drag.i.name));
         state.append(ghost);drag.node.classList.add('ld-drag');
       }
       const bounds=state.getBoundingClientRect();
@@ -421,10 +568,12 @@
     function meter(){
       const bar=el('div','ld-meter');
       const weight=el('div','ld-weight');
-      weight.append(el('span','',kg(stats.total)),el('span','',' / '+kg(inv.limit)));
+      const limit=application?allowance:inv.limit;
+      weight.append(el('span','',kg(stats.total)),el('span','',' / '+kg(limit)));
+      if(stats.total>limit)weight.append(el('strong','ld-excess',' Перегруз'));
       const fill=el('div','ld-scale');
-      fill.style.setProperty('--pct',Math.min(stats.total/inv.limit*100,100)+'%');
-      if(stats.total>inv.limit*.85)fill.classList.add('ld-heavy');
+      fill.style.setProperty('--pct',Math.min(stats.total/limit*100,100)+'%');
+      if(stats.total>limit*.85)fill.classList.add('ld-heavy');
       const tally=el('div','ld-count');
       const used=new Set();
       for(const i of stats.packed){
@@ -479,7 +628,7 @@
         tile.setAttribute('aria-label',tile.title);
         tile.classList.toggle('ld-stack',group.length>1);
         if(h===1&&w>=4)tile.classList.add('ld-long');
-        const icon=pictogram(i.name,i.equip);
+        const icon=pictogram(i.name,i.equip,i.image);
         if(i.rot&&!tile.classList.contains('ld-long'))icon.classList.add('ld-turned');
         tile.append(icon);
         if(h>1&&w>1||h===1&&w>=4){
@@ -498,6 +647,29 @@
       panel.append(board);
       return panel;
     }
+    function pocketTray(){
+      const tray=el('div','ld-pockets');
+      tray.append(el('span','ld-meta','Карманы · 1×1 · до 500 мл'));
+      let row;
+      stats.pocketOwners.forEach(({name,number},x)=>{
+        if(number===1){
+          row=el('div','ld-pocket-row');row.append(el('span','',name));tray.append(row);
+        }
+        const item=stats.pockets[x];
+        const node=button('',()=>{
+          if(item)return choose(item);
+          if(current()&&canMove)return move(current(),'pocket',{x,y:0});
+          target=target==='pocket:'+x?'':'pocket:'+x;draw();
+        },'ld-pocket');
+        node.title=slotTitle('pocket',x)+(item?' · '+title(item):'');
+        node.setAttribute('aria-label',node.title);
+        setDrop(node,'pocket',x);
+        if(item){node.append(pictogram(item.name,item.equip,item.image));wire(node,item);}
+        else{node.textContent=number;node.classList.toggle('ld-selected',target==='pocket:'+x);}
+        row.append(node);
+      });
+      return tray;
+    }
     function readout(i=current(),hover=false){
       const read=center.querySelector('.ld-readout');
       if(!read)return;
@@ -505,15 +677,15 @@
       const bar=el('div','ld-actions');
       if(!i&&target){
         const [key,x]=target.split(':');
-        const possible=stats.packed.filter(o=>key==='outer'||model.canWear(o,key));
+        const possible=stats.packed.filter(o=>key==='pocket'?o.w*o.h===1&&volume(o)<=model.unit:key==='outer'||model.canWear(o,key));
         read.append(el('strong','',slotTitle(key,+x)));
-        if(possible.length){
+        if(possible.length&&canMove){
           const list=el('select','ld-choice');
           for(const o of possible)list.add(new Option(title(o),o.id));
-          bar.append(list,action('Надеть',()=>move(possible.find(o=>o.id===list.value),key,{x:+x,y:0}),'ld-apply'));
+          bar.append(list,action(key==='pocket'?'Положить':'Надеть',()=>move(possible.find(o=>o.id===list.value),key,{x:+x,y:0}),'ld-apply'));
         }else read.append(el('span','ld-meta','Подходящих вещей нет.'));
-        if(editable)bar.append(action('Выдать',()=>itemEditor(null,key,+x)));
-        bar.append(action('Отмена',()=>{target='';draw();}));
+        if(editable)bar.append(action(application?'Добавить':'Выдать',()=>itemEditor(null,key,+x)));
+
         read.append(bar);return;
       }
       if(!i){
@@ -529,11 +701,12 @@
           bar.append(el('span','','Старая укладка'),missing,action('Открыть',()=>choose(stats.reserve.find(k=>k.id===missing.value))));
         }
         if(canMove)bar.append(action('Уложить',()=>change(model.repack(inv),'','Вещи уложены.')));
-        if(editable)bar.append(action('Предел веса',limitEditor),action('+ Выдать',()=>itemEditor(null),'ld-apply'));
+        if(editable&&!application)bar.append(action('Предел веса',limitEditor),action('+ Выдать',()=>itemEditor(null),'ld-apply'));
         if(bar.childElementCount)read.append(bar);
         return;
       }
       const top=el('div','ld-caption'),name=el('strong','',title(i));
+      if(i.image)top.append(pictogram(i.name,i.equip,i.image));
       top.append(name);
       const bag=bags[i.equip];
       if(bag)top.append(el('span','ld-meta','+'+bag[1]+' яч.'+(bag[2]?' · '+bag[2]+' стр.':'')));
@@ -549,6 +722,10 @@
       if(i.note)read.append(el('div','ld-note',i.note));
       if(hover)return;
       if(canMove){
+        if(i.slot!=='pocket'&&i.w*i.h===1&&volume(i)<=model.unit){
+          const x=stats.pocketOwners.findIndex((_,n)=>!stats.pockets[n]);
+          if(x>=0)bar.append(action('В карман',()=>move(i,'pocket',{x,y:0})));
+        }
         if(i.slot==='main'){
           const slot=equipSlot(i);
           if(slot)bar.append(action(i.equip&&i.equip!=='hand'?'Надеть':'В руку',()=>move(i,slot),'ld-apply'));
@@ -561,12 +738,11 @@
         if(editable)bar.append(action('Изменить',()=>itemEditor(i)),action('Удалить',()=>{
           bar.replaceChildren(el('span','','Убрать «'+i.name+'»?'),
             action('Да',()=>{
-              const next={...inv,items:inv.items.filter(j=>j.id!==i.id)};
-              change(model.validate(next)?model.repack(next):{inventory:next});
+              change(model.remove(inv,i.id));
             },'ld-danger'),action('Нет',()=>readout()));
         },'ld-danger'));
       }
-      bar.append(action('Сбросить выбор',()=>choose(i),'ld-clear'));
+
       read.append(bar);
     }
     function openEditor(heading){
@@ -588,8 +764,8 @@
       edit.append(option('Вес, кг',limit),el('div','ld-meta','Сейчас '+kg(stats.total)),controls);
       limit.focus();
     }
-    function itemEditor(i,slot='',x=0){
-      const edit=openEditor(i?'Редактирование вещи':'Выдача вещи');
+    function itemEditor(i,slot='',x=0,draft=null){
+      const edit=openEditor(i?'Редактирование вещи':application?'Свой предмет':'Выдача вещи');
       if(!edit)return;
       const place=el('select');
       const presets=el('select');
@@ -602,7 +778,18 @@
       Object.assign(note,{rows:2,maxLength:450,value:i?.note||''});
       const qty=number(i?.qty??1,1,9999),grams=number(i?.grams??100,.01,250000,.01);
       const ml=number(i?.ml??100,.01,250000,.01),w=number(i?.w??1,1,10),h=number(i?.h??1,1,10);
-      let destination=slot?slot+':'+x:i&&i.slot!=='reserve'?i.slot+':'+(i.slot==='outer'?i.x:0):'main:0';
+      const restored=typeof draft?.image==='string'&&(!draft.image||draft.image.startsWith('data:image/webp;base64,'))?draft.image:i?.image;
+      const picture=imageField(restored,remember),pockets=number(i?.pockets??0,0,8);
+      const inputs={presets,name,type,qty,grams,ml,w,h,pockets,note};
+      function remember(){
+        if(!draftKey||!edit.isConnected)return;
+        const values=Object.fromEntries(Object.entries(inputs).map(([k,field])=>[k,field.value]));
+        const copy={id:i?.id||'',image:picture.value(),place:place.value,values};
+        try{localStorage.setItem(draftKey,JSON.stringify(copy));}
+        catch{report('Не удалось сохранить черновик предмета на этом устройстве.');}
+      }
+      for(const event of ['change','input'])edit.addEventListener(event,remember);
+      let destination=slot?slot+':'+x:i&&i.slot!=='reserve'?i.slot+':'+(i.slot==='outer'||i.slot==='pocket'?i.x:0):'main:0';
       type.value=i?.equip||'';
       if(slotList[slot]){
         const kind=slotList[slot][1];
@@ -610,7 +797,7 @@
       }
       const summary=el('div','ld-meta');
       function sample(p){
-        name.value=p.name;grams.value=p.grams;ml.value=p.ml;w.value=p.w;h.value=p.h;qty.value=1;type.value=p.equip;
+        name.value=p.name;grams.value=p.grams;ml.value=p.ml;w.value=p.w;h.value=p.h;qty.value=1;type.value=p.equip;pockets.value=p.pockets||0;
       }
       function refresh(){
         place.replaceChildren(new Option('В сетке','main:0'));
@@ -622,6 +809,12 @@
           place.add(new Option(labels[key]+(used&&used!==i?' · заменить':'') ,key+':0'));
         }
         for(let n=0;n<stats.hooks;n++)place.add(new Option(slotTitle('outer',n)+(stats.outer[n]&&stats.outer[n]!==i?' · заменить':''),'outer:'+n));
+        pockets.disabled=!model.garments.includes(type.value);
+        if(w.valueAsNumber*h.valueAsNumber===1&&ml.valueAsNumber*qty.valueAsNumber<=model.unit){
+          stats.pocketOwners.forEach((_,n)=>{
+            if(!stats.pockets[n]||stats.pockets[n]===i)place.add(new Option(slotTitle('pocket',n),'pocket:'+n));
+          });
+        }
         place.value=destination;
         if(!place.value)place.value='main:0';
         const g=grams.valueAsNumber*qty.valueAsNumber,v=ml.valueAsNumber*qty.valueAsNumber;
@@ -638,49 +831,70 @@
         if(!name.value.trim()&&bags[type.value])sample(model.templates.find(p=>p.equip===type.value));
         refresh();
       });
-      for(const input of [qty,ml,grams])input.addEventListener('input',refresh);
+      for(const input of [qty,ml,grams,w,h])input.addEventListener('input',refresh);
       if(!i&&slot&&type.value){
         const p=model.templates.find(t=>t.equip===type.value);
         if(p)sample(p);
+      }
+      if(draft?.values){
+        for(const [k,field] of Object.entries(inputs))if(typeof draft.values[k]==='string')field.value=draft.values[k];
+        destination=draft.place||'main:0';
+        edit.append(el('span','ld-meta','Восстановлен черновик предмета. Сохраните изменения или нажмите «Отмена».'));
       }
       refresh();
       const fields=el('div','ld-fields');
       fields.append(option('Шаблон',presets),option('Название',name),
         option('Тип экипировки',type),option('Положение',place),option('Вес штуки, г',grams),
-        option('Объём штуки, мл',ml),option('Ширина',w),option('Высота',h),option('Количество',qty),summary);
+        option('Объём штуки, мл',ml),option('Ширина',w),option('Высота',h),option('Количество',qty),option('Карманы на одежде',pockets),summary);
       const actions=el('div','ld-actions');
       function save(){
-        for(const field of [name,grams,ml,qty,w,h])if(!field.reportValidity())return;
+        if(picture.busy())return report('Изображение ещё обрабатывается.');
+        for(const field of [name,grams,ml,qty,w,h,pockets])if(!field.reportValidity())return;
         const [where,index]=place.value.split(':');
         const item={id:i?.id||crypto.randomUUID(),name:name.value.trim(),qty:qty.valueAsNumber,equip:type.value,
           note:note.value.trim(),w:w.valueAsNumber,h:h.valueAsNumber,grams:grams.valueAsNumber,ml:ml.valueAsNumber,rot:i?.rot||false};
+        if(!pockets.disabled&&pockets.valueAsNumber)item.pockets=pockets.valueAsNumber;
+        if(picture.value())item.image=picture.value();
         let result=where==='main'&&i?.slot==='main'?model.place(inv,item,'main',{x:i.x,y:i.y}):null;
         if(!result?.inventory)result=model.place(inv,item,where,where==='main'?null:{x:+index,y:0});
-        if(result.inventory&&where!=='main'&&where!=='outer')layer=layers.findIndex(([,keys])=>keys.includes(where));
-        change(result,'',i?'Вещь изменена.':'Вещь выдана.');
+        if(result.inventory&&slotList[where])layer=layers.findIndex(([,keys])=>keys.includes(where));
+        if(result.inventory)clearDraft();
+        change(result,'',i?'Вещь изменена.':'Вещь добавлена.');
       }
-      actions.append(action(i?'Применить':'Выдать',save,'ld-apply'),action('Отмена',draw));
-      edit.append(fields,option('Описание',note),actions);
-      name.focus({preventScroll:true});
-      edit.scrollIntoView({block:'nearest'});
+      actions.append(action(i?'Применить':application?'Добавить':'Выдать',save,'ld-apply'),action('Отмена',()=>{clearDraft();draw();}));
+      edit.append(fields,option('Описание',note),picture.node,actions);
+      if(!draft){name.focus({preventScroll:true});edit.scrollIntoView({block:'nearest'});}
     }
     function draw(){
       endDrag();
       layout.querySelector('.ld-edit')?.remove();
       left.hidden=center.hidden=shop.inert=false;
       clearTimeout(timeout);notice.textContent='';
+      layout.classList.toggle('ld-block',inv.locked);
+      if(inv.locked){
+        left.hidden=true;
+        center.replaceChildren(el('strong','','Инвентарь заблокирован'),el('span','ld-meta','Мастер откроет доступ по ходу игры.'));
+        return;
+      }
       body();
-      center.replaceChildren(meter(),grid(),el('div','ld-readout'));
+      center.replaceChildren(meter(),grid());
+      if(stats.pocketOwners.length)center.append(pocketTray());
+      center.append(el('div','ld-readout'));
       readout();
     }
     state.addEventListener('keydown',e=>{
       if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault();
-      if(e.target.matches('input,textarea,select'))return;
+      if(editing()||e.target.matches('input,textarea,select'))return;
       if(e.code==='KeyR'&&current())rotateItem(current());
       if(e.key==='Escape'&&(selected||target)){selected=target='';draw();e.stopPropagation();}
     });
     draw();drawShop();
-    return {getValue:()=>structuredClone(inv),destroy:()=>{observer?.disconnect();endDrag();clearTimeout(timeout);market?.destroy?.();state.remove();}};
+    if(draftKey&&!inv.locked){
+      let draft;
+      try{draft=JSON.parse(localStorage.getItem(draftKey));}catch{}
+      if(draft?.values)itemEditor(inv.items.find(i=>i.id===draft.id)||null,'',0,draft);
+    }
+    return {editing,getValue:snapshot,destroy:()=>{observer?.disconnect();endDrag();clearTimeout(timeout);market?.destroy?.();state.remove();}};
   }
-  window.PPKInventory={mount,pictogram,empty:model.empty,demo:model.demo,validate:model.validate};
+  window.PPKInventory={mount,pictogram,imageField,empty:model.empty,demo:model.demo,validate:model.validate};
 })();
