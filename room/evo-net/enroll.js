@@ -475,11 +475,12 @@
         const initial=custom||(!f.artificial&&book.otherType)?'Другое':f.artificial;
         zone.append(el('strong','','Тип создания'),options);fields.append(zone);
         const other=field(zone,'artificial','Ваш вариант',80,{value:custom?f.artificial:'',hint:'Кем вас создали?'});
-        other.parentNode.hidden=initial!=='Другое';
+        const otherField=other.parentNode.parentNode;
+        otherField.hidden=initial!=='Другое';
         const picks=[];
         M.types.forEach((value,i)=>{
           const type=button(value==='Биооружие'?'Био-оружие':value,()=>{
-            book.otherType=value==='Другое';other.parentNode.hidden=!book.otherType;
+            book.otherType=value==='Другое';otherField.hidden=!book.otherType;
             f.artificial=book.otherType?other.value:value;
             picks.forEach((pick,j)=>pick.setAttribute('aria-pressed',String(i===j)));
             if(book.otherType)other.focus();
