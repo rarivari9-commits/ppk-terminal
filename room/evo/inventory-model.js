@@ -27,7 +27,7 @@
     braceletL:['Браслет Л','bracelet'],braceletR:['Браслет П','bracelet'],ringL:['Кольцо Л','ring'],ringR:['Кольцо П','ring']
   };
   const garments=['shirt','jacket','vest','belt','pants','inner'];
-  const labels={pocket:'Карман',main:'Поклажа',outer:'Боковые стропы',reserve:'Из старой укладки'};
+  const labels={base:'На базе',pocket:'Карман',main:'Поклажа',outer:'Боковые стропы',reserve:'Из старой укладки'};
   const equipLabels={};
   for(const [key,[name,kind]] of Object.entries(slotList)){
     labels[key]=name;
@@ -39,23 +39,25 @@
     ['Спичка',.1,.35,1,1],['Коробок спичек',12,32,1,1],['Аптечка',760,2450,3,2],
     ['Термос',1150,1440,1,3],['Фляга',850,960,1,2],['Сухой паёк',480,790,2,1],
     ['Фонарь',320,570,1,2,'hand'],['Полевой журнал',230,420,2,1],['Карандаш',8,14,1,1],
-    ['Моток троса',1300,1750,2,2],['Спальный коврик',640,5100,6,2],['Ледоруб',1350,1200,6,1,'hand'],
+    ['Моток троса',1300,1750,2,2],['Спальный коврик',640,5100,6,2],['Ледоруб',1350,1200,2,6,'hand',0,'iceaxe'],
     ['Тёплая куртка',1100,2570,3,2,'jacket',2],['Флисовая шапка',120,350,1,1,'hat'],['Защитные очки',160,740,2,1,'eye'],
-    ['Перчатка',90,250,1,1,'glove'],['Шерстяной носок',40,100,1,1,'sock'],['Ботинок',670,1400,2,2,'shoe'],
+    ['Перчатка',90,250,1,1,'glove'],['Шерстяной носок',40,100,1,1,'sock'],['Ботинок',670,1400,2,2,'shoe',0,'boot'],
     ['Кулон',25,20,1,1,'pendant'],['Часы',70,75,1,1,'watch'],['Чокер',45,30,1,1,'collar'],
     ['Штурмовая куртка',1540,3780,3,3,'jacket',4],['Пуховик',970,2920,3,2,'jacket',2],
     ['Жилет почтальона',430,1350,2,2,'vest',4],['Монтажный жилет',760,1940,2,2,'vest',6],
     ['Свитер из шерсти',480,1250,2,2,'shirt'],['Рубашка механика',260,730,2,1,'shirt',1],
-    ['Рабочие брюки',710,1300,2,2,'pants',2],['Полярные брюки',1040,2180,3,2,'pants',4],
+    ['Рабочие брюки',710,1300,2,2,'pants',2],['Полярные брюки',1040,2180,3,2,'pants',4,'pants'],
     ['Термобельё',320,900,2,1,'inner'],['Шарф',155,430,1,1,'scarf'],['Респиратор',210,430,1,1,'face'],
     ['Пояс радиста',390,680,2,1,'belt',2],['Меховая шапка',290,780,2,1,'hat'],
     ['КУС',360,310,1,1,'hand'],['Чашка данных',32,27,1,1],['Аккумулятор КУСа',110,95,1,1],
     ['Ручная рация',280,460,1,1,'hand'],['Радиогарнитура',130,190,1,1,'ear'],
     ['Антенна',210,420,1,2],['Катушка провода',340,420,1,1],['Тестер',180,320,1,1,'hand'],
     ['Полевой паяльник',510,780,2,1],['Плавкий предохранитель',8,7,1,1],
-    ['Набор отвёрток',390,930,2,1],['Разводной ключ',560,830,2,1,'hand'],
-    ['Пассатижи',240,310,1,1,'hand'],['Молоток',610,960,2,1,'hand'],['Мультитул',215,190,1,1],
-    ['Швейный набор',84,190,1,1],['Изолента',42,95,1,1],['Складная лопата',1050,1870,2,2,'hand'],
+    ['Набор отвёрток',390,930,2,1],['Разводной ключ',560,830,2,3,'hand',0,'wrench'],
+    ['Пассатижи',240,310,1,1,'hand'],['Молоток',610,960,3,3,'hand',0,'hammer'],['Мультитул',215,190,1,1],
+    ['Швейный набор',84,190,1,1],['Изолента',42,95,1,1],['Складная лопата',1050,1870,3,3,'hand',0,'shovel'],
+    ['Туристический топор',820,1140,2,4,'hand',0,'axe'],['Монтировка',1230,720,2,4,'hand',0,'bar'],
+    ['Киянка',430,1280,3,3,'hand',0,'hammer'],['Сапог с мехом',910,1490,2,2,'shoe',0,'boot'],
     ['Сигнальный фальшфейер',245,420,1,1],['Буксирный ремень',1200,1550,2,2],['Карабин монтажный',70,110,1,1],
     ['Бинт',45,105,1,1],['Стерильные салфетки',18,36,1,1],['Грелка',135,160,1,1],
     ['Перевязочный пакет',110,195,1,1],['Шина складная',390,1350,1,3],['Термопокрывало',65,180,1,1],
@@ -68,16 +70,83 @@
     ['Запечатанное письмо',21,9,1,1],['Путевой лист',8,6,1,1],['Фото семьи',3,2,1,1],
     ['Значок конвоира',14,8,1,1,'badge'],['Кассета с записью',72,130,1,1],['Жетон аванпоста',30,20,1,1,'pendant'],
     ...Object.entries(bags).map(([id,[name,,,g,v,w,h]])=>[name,g,v,w,h,id])
-  ].map(([name,grams,ml,w,h,equip='',pockets=0])=>({name,grams,ml,w,h,equip,...(pockets?{pockets}:{})}));
-  const isCustom=i=>!!i.image||!!i.note||!templates.some(t=>['name','grams','ml','w','h','equip','pockets'].every(k=>(t[k]??0)===(i[k]??0)));
+  ].map(([name,grams,ml,w,h,equip='',pockets=0,shape])=>({name,grams,ml,w,h,equip,...(shape?{shape}:{}),...(pockets?{pockets}:{})}));
+  // Earlier templates still count as standard supplies in the GM review filter.
+  const legacySizes=new Map([['Ледоруб',[6,1]],['Молоток',[2,1]],['Разводной ключ',[2,1]],
+    ['Складная лопата',[2,2]],['Ботинок',[2,2]],['Полярные брюки',[3,2]]]);
+  function isCustom(i){
+    if(i.equip==='evo5')return false;
+    const t=templates.find(t=>t.name===i.name);
+    if(!t||i.image||i.note||['grams','ml','equip','pockets'].some(k=>(t[k]??0)!==(i[k]??0)))return true;
+    if(!i.shape&&legacySizes.has(i.name)){
+      const [w,h]=legacySizes.get(i.name);
+      return w!==i.w||h!==i.h;
+    }
+    return i.w!==t.w||i.h!==t.h||i.shape!==t.shape;
+  }
   const mass=i=>Math.round(i.grams*i.qty*100)/100;
   const volume=i=>Math.round(i.ml*i.qty*100)/100;
   const size=i=>i.rot?[i.h,i.w]:[i.w,i.h];
+  // A mask is immutable item data. Older sheets without it retain their
+  // original rectangles and positions. flip bits refer to the unrotated axes.
+  const shapes={
+    iceaxe:['11','10','10','10','10','10'],boot:['10','11'],pants:['111','101'],
+    wrench:['11','10','10'],hammer:['111','010','010'],shovel:['010','010','111'],
+    axe:['11','11','10','10'],bar:['11','10','10','10']
+  };
+  const cellCache=new Map();
+  function cells(i){
+    const key=[i.shape||'',i.w,i.h,+!!i.rot,i.flip||0].join(':');
+    if(cellCache.has(key))return cellCache.get(key);
+    const list=[],rows=shapes[i.shape];
+    for(let y=0;y<i.h;y++)for(let x=0;x<i.w;x++){
+      if(rows&&rows[y]?.[x]!=='1')continue;
+      const a=i.flip&1?i.w-1-x:x,b=i.flip&2?i.h-1-y:y;
+      list.push(i.rot?[i.h-1-b,a]:[a,b]);
+    }
+    cellCache.set(key,list);
+    return list;
+  }
+  function orient(i,rot,flip){
+    const item={...i,rot};
+    if(flip)item.flip=flip;
+    else delete item.flip;
+    return item;
+  }
+  const turn=i=>orient(i,!i.rot,i.shape&&i.rot?i.flip^3:i.flip);
+  const mirror=i=>i.shape?orient(i,!!i.rot,i.flip^(i.rot?2:1)):i;
+  function relocate(item,m){
+    if(!item)return null;
+    return orient({...item,slot:m.slot,x:m.x,y:m.y},m.rot,m.flip);
+  }
+  function overlaps(i,o){
+    if(!i.shape&&!o.shape)return true; // bounding boxes already intersect
+    const [w,h]=size(o);
+    return cells(i).some(([x,y])=>{
+      const a=i.x+x-o.x,b=i.y+y-o.y;
+      return o.shape?cells(o).some(([u,v])=>a===u&&b===v):a>=0&&b>=0&&a<w&&b<h;
+    });
+  }
+  const issued={id:'evo5-issued',name:'EVO-5',grams:4600,ml:5800,w:4,h:3,qty:1,note:'',equip:'evo5'};
+  const packNeeded='Для EVO-5 наденьте Маршрутный или Полярный рюкзак.';
+  const supportsEvo=i=>['pack.trail','pack.north'].includes(i?.equip);
+  const evoReady=stats=>supportsEvo(stats.equipped.pack);
+  function withEvo(inv,enabled){
+    if(!Array.isArray(inv?.items))return inv;
+    const items=inv.items.filter(i=>i?.equip!=='evo5');
+    if(enabled){
+      const existing=inv.items.find(i=>i?.equip==='evo5');
+      if(existing&&!inv.locked)return inv;
+      items.push({...issued,slot:'base',x:0,y:0,rot:false});
+    }
+    return {...inv,items};
+  }
   const start=(limit=22000,grants={},locked=false)=>({limit,items:[],...globalThis.PPKMarketModel.empty(grants),locked:!!locked});
   const empty=()=>start();
-  function validateStart(inv,limit,grants={},locked=false){
+  function validateStart(inv,limit,grants={},locked=false,adminRole=false){
     const err=validate(inv);
     if(err)return err;
+    if(inv.items.some(i=>i.equip==='evo5')!==!!adminRole)return 'Проверьте выдачу EVO-5 по специальности.';
     const plan=start(limit,grants,locked);
     if(inv.limit!==limit||inv.locked!==plan.locked||!same(inv.wallet,plan.wallet)||inv.gmRows!==plan.gmRows||
       inv.offers.length||inv.items.some(i=>i.slot==='reserve'))return 'Сверьте начальный инвентарь с выбранным сценарием.';
@@ -91,6 +160,18 @@
   const fields=['id','name','qty','ml','grams','w','h','slot','x','y','rot','equip','note'];
   function checkItem(i){
     if(!i||typeof i!=='object')return 'Проверьте данные предмета.';
+    if(i.equip==='evo5'){
+      if(!['base','main'].includes(i.slot)||Object.keys(issued).some(k=>i[k]!==issued[k])||
+        Object.keys(i).some(k=>!fields.includes(k)))return 'Проверьте параметры выданного EVO-5.';
+      return '';
+    }
+    if(i.slot==='base')return 'На базе хранится только выданный EVO-5.';
+    if(Object.hasOwn(i,'shape')){
+      const mask=typeof i.shape==='string'&&Object.hasOwn(shapes,i.shape)&&shapes[i.shape];
+      if(!mask||mask.length!==i.h||mask[0].length!==i.w)return 'Размер не соответствует форме вещи.';
+    }
+    if(Object.hasOwn(i,'rot')&&typeof i.rot!=='boolean')return 'Проверьте поворот предмета.';
+    if(Object.hasOwn(i,'flip')&&(!i.shape||!bounded(i.flip,1,3)))return 'Проверьте отражение предмета.';
     if(Object.hasOwn(i,'image')&&(typeof i.image!=='string'||i.image.length>6144||
       !/^data:image\/webp;base64,UklGR[a-zA-Z0-9+/]{12,}={0,2}$/.test(i.image)))return 'Нужна миниатюра WebP.';
     if(Object.hasOwn(i,'pockets')&&(!garments.includes(i.equip)||!bounded(i.pockets,1,8)))return 'На одежде может быть от 1 до 8 карманов.';
@@ -102,13 +183,13 @@
     return '';
   }
   function itemError(i){
-    if(!i||!exact(i,[...fields,...['image','pockets'].filter(k=>Object.hasOwn(i,k))])||typeof i.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(i.id)||
+    if(!i||!exact(i,[...fields,...['image','pockets','shape','flip'].filter(k=>Object.hasOwn(i,k))])||typeof i.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(i.id)||
       typeof i.slot!=='string'||!Object.hasOwn(labels,i.slot)||typeof i.rot!=='boolean'||
       !bounded(i.x,0,i.slot==='pocket'?47:9)||!bounded(i.y,0,12))return 'Проверьте данные предмета.';
     return checkItem(i);
   }
   function canWear(i,slot){
-    if(!Object.hasOwn(slotList,slot))return false;
+    if(i.equip==='evo5'||!Object.hasOwn(slotList,slot))return false;
     const type=slotList[slot][1];
     return i.qty===1&&((type==='hand'&&!bags[i.equip])||i.equip.split('.')[0]===type);
   }
@@ -116,6 +197,7 @@
     const equipped={},outer=[],pockets=[],pocketOwners=[],packed=[],reserve=[];
     let total=0,count=8,hooks=0,ml=0;
     for(const i of inv.items){
+      if(i.slot==='base')continue;
       total+=mass(i);
       if(i.slot==='main'){packed.push(i);ml+=volume(i);}
       else if(i.slot==='outer')outer[i.x]=i;
@@ -137,26 +219,30 @@
   const collision='Место занято.';
   function positionError(stats,i,others){
     const [w,h]=size(i);
-    if(i.x+w>stats.cols||i.y+h>stats.rows||(i.y+h-1)*stats.cols+i.x+w>stats.count)return 'Предмет выходит за пределы сетки.';
+    if(i.x+w>stats.cols||i.y+h>stats.rows||
+      ((i.y+h-1)*stats.cols+i.x+w>stats.count&&cells(i).some(([x,y])=>(i.y+y)*stats.cols+i.x+x>=stats.count)))return 'Предмет выходит за пределы сетки.';
     let n=volume(i);
-    if(n>unit*w*h+.00001)return 'Объём превышает 500 мл на ячейку.';
+    if(n>unit*cells(i).length+.00001)return 'Объём превышает 500 мл на ячейку.';
     for(const other of others){
       const [ow,oh]=size(other);
       if(other.x>=i.x+w||other.y>=i.y+h||i.x>=other.x+ow||i.y>=other.y+oh)continue;
+      if(!overlaps(i,other))continue;
       if(w*h!==1||ow*oh!==1)return collision;
       n+=volume(other);
       if(n>unit+.00001)return 'Общий объём мелочей превысил 500 мл.';
     }
     return '';
   }
+  const canHook=i=>!hookError(i);
   function hookError(i){
+    if(i.equip==='evo5')return 'Для перевозки EVO-5 нужна поклажа.';
     if(mass(i)>2500||volume(i)>6000)return 'На стропе помещается до 2,5 кг и 6 л.';
     return '';
   }
   function validate(inv){
     if(!exact(inv,['items','limit','wallet','offers','locked','gmRows'])||typeof inv.locked!=='boolean'||!Array.isArray(inv.items)||inv.items.length>maxItems)return 'Проверьте состав инвентаря.';
     if(!bounded(inv.limit,100,250000))return 'Предел веса от 0,1 до 250 кг.';
-    if(inv.locked&&inv.items.length)return 'Инвентарь заблокирован. Разблокировка доступна мастеру.';
+    if(inv.locked&&inv.items.some(i=>i?.slot!=='base'))return 'Инвентарь заблокирован. Разблокировка доступна мастеру.';
     const ids=new Set(),worn=new Set();
     for(const i of inv.items){
       const err=itemError(i);
@@ -164,8 +250,8 @@
       if(ids.has(i.id))return 'Такой предмет уже есть.';
       ids.add(i.id);
       if(i.slot==='main')continue;
-      if(i.y||i.rot||(i.slot!=='outer'&&i.slot!=='pocket'&&i.x))return 'Проверьте положение снаряжения.';
-      if(i.slot==='reserve')continue;
+      if(i.y||i.rot||i.flip||(i.slot!=='outer'&&i.slot!=='pocket'&&i.x))return 'Проверьте положение снаряжения.';
+      if(i.slot==='reserve'||i.slot==='base')continue;
       const key=i.slot+i.x;
       if(worn.has(key))return collision;
       worn.add(key);
@@ -176,6 +262,7 @@
       if(i.slot!=='outer'&&!canWear(i,i.slot))return 'Нельзя надеть «'+i.name+'» на это место.';
     }
     const s=measure(inv);
+    if(!evoReady(s)&&s.packed.some(i=>i.equip==='evo5'))return packNeeded;
     if(s.pockets.length>s.pocketOwners.length)return 'Выньте вещи из карманов перед снятием одежды.';
     if(s.total>inv.limit+.00001)return 'Превышен предел веса.';
     if(s.outer.length>s.hooks)return 'Для крепления нужен рюкзак с подходящими стропами.';
@@ -208,13 +295,17 @@
     for(const i of after.items){
       const was=original.get(i.id);
       if(!was||(i.slot==='reserve'&&was.slot!=='reserve')||
-         ['name','grams','ml','qty','w','h','equip','note','pockets','image'].some(k=>i[k]!==was[k]))return denied;
+         ['name','grams','ml','qty','w','h','equip','note','pockets','image','shape'].some(k=>i[k]!==was[k]))return denied;
     }
     return '';
   }
   function locate(s,i,others,mergeFirst=false){
-    if(volume(i)>unit*i.w*i.h+.00001)return null;
-    const turns=i.w===i.h?[i.rot]:[i.rot,!i.rot];
+    if(volume(i)>unit*cells(i).length+.00001)return null;
+    const turns=[i];
+    if(i.shape){
+      for(let n=0;n<3;n++)turns.push(turn(turns.at(-1)));
+      turns.push(...turns.map(mirror));
+    }else if(i.w!==i.h)turns.push(turn(i));
     const small=i.w*i.h===1;
     const fit={...i,slot:'main'};
     if(small&&mergeFirst){
@@ -223,8 +314,10 @@
         if(!positionError(s,fit,others))return fit;
       }
     }
-    for(const rot of turns){
-      fit.rot=rot;
+    for(const pose of turns){
+      fit.rot=pose.rot;
+      if(pose.flip)fit.flip=pose.flip;
+      else delete fit.flip;
       const [w,h]=size(fit);
       for(fit.y=0;fit.y<=s.rows-h;fit.y++)for(fit.x=0;fit.x<=s.cols-w;fit.x++){
         if(small&&!mergeFirst&&others.some(o=>o.x===fit.x&&o.y===fit.y))continue;
@@ -235,6 +328,7 @@
   }
   function repack(inv,legacyGroups=null){
     const s=measure(inv),stored=[];
+    if(!evoReady(s)&&s.packed.some(i=>i.equip==='evo5'))return {error:'Перед сменой рюкзака верните EVO-5 на базу.'};
     const prepared=inv.items.filter(i=>i.slot!=='main'&&(i.slot!=='outer'||i.x<s.hooks));
     const pending=inv.items.filter(i=>!prepared.includes(i)).sort((a,b)=>b.w*b.h-a.w*a.h||volume(b)-volume(a));
     // Keep an existing group of small objects together without burying
@@ -262,9 +356,11 @@
     const was=inv.items.find(i=>i.id===item.id);
     let next={...inv,items:inv.items.filter(i=>i.id!==item.id)};
     let i={...item,slot,x:pos?.x??0,y:pos?.y??0,rot:slot==='main'&&!!item.rot};
+    if(slot!=='main')delete i.flip;
+    if(i.equip==='evo5'&&slot==='main'&&!evoReady(measure(next)))return {error:packNeeded};
     const bad=itemError(i);
     if(bad)return {error:bad};
-    if(slot!=='outer'&&slot!=='main'&&slot!=='pocket'&&!canWear(i,slot))return {error:'Предмет не подходит для этого места.'};
+    if(slot!=='base'&&slot!=='outer'&&slot!=='main'&&slot!=='pocket'&&!canWear(i,slot))return {error:'Предмет не подходит для этого места.'};
     const old=slot!=='main'&&next.items.find(o=>o.slot===slot&&o.x===i.x);
     if(old&&slot==='pocket')return {error:'Карман уже занят.'};
     if(old){
@@ -309,7 +405,7 @@
     return validate(next)?repack(next):{inventory:next};
   }
   function placeAuto(inv,item){
-    const base={...item,x:0,y:0,slot:'main',rot:false};
+    const base={...item,x:0,y:0,slot:'main',rot:item.rot??false};
     const err=itemError(base);
     if(err)return {error:err};
     if(inv.items.some(i=>i.id===item.id))return {error:'Повторный идентификатор.'};
@@ -329,7 +425,7 @@
         if(!result.error)return result;
       }
     }
-    if(Math.max(base.w,base.h)>=4)for(let x=0;x<s.hooks;x++)if(!s.outer[x]){
+    if(Math.max(base.w,base.h)>=4&&canHook(base))for(let x=0;x<s.hooks;x++)if(!s.outer[x]){
       const hook=place(inv,base,'outer',{x,y:0});
       if(!hook.error)return hook;
     }
@@ -383,7 +479,7 @@
     put('snow','Шерстяной носок','sockL');
     put('wool','Шерстяной носок','sockR',0,0,1,{name:'Полосатый носок'});
     put('time','Часы','watchL');
-    put('axe','Ледоруб','main',4,3);
+    put('axe','Ледоруб','main',4,3,1,{rot:true});
     return {limit:22000,items,...globalThis.PPKMarketModel.demo()};
   }
   // One source of truth for the private GM chart and public observations.
@@ -427,5 +523,5 @@
     });
   }
   globalThis.PPKInventoryModel={empty,demo,start,validateStart,garments,isCustom,visibleInjuries,upgrade,validate,validateMove,measure,place,placeAuto,remove,repack,
-    size,mass,volume,canWear,labels,bags,equipLabels,slotList,templates,unit,checkItem};
+    size,mass,volume,cells,shapes,turn,mirror,relocate,evoReady,supportsEvo,withEvo,canHook,canWear,labels,bags,equipLabels,slotList,templates,unit,checkItem};
 })();

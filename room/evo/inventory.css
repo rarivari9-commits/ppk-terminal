@@ -248,3 +248,48 @@
   .ld24 .ld-hold:has(.ld-pockets){min-height:560px}
   .ld24 .ld-image .ld-field{flex-basis:100%}
 }
+
+/* A single clipped hit region follows the silhouette, including inner corners. */
+.ld24 .ld-tile.ld-cut,.ev-market .mk-board .mk-tile.ld-cut{
+  position:relative;border:0;padding:0;margin:0;outline:none;
+}
+.ld-cut .ld-mask,.ld-cut .ld-inset{
+  display:block;position:absolute;inset:0;width:100%;height:100%;
+  max-height:none;max-width:none;pointer-events:none;object-fit:fill;
+}
+.ld-cut .ld-inset{inset:auto;object-fit:contain;background:#0a1c2b}
+.ld24 .ld-cut:is(.ld-selected,:focus-visible,:hover) .ld-mask,
+.ev-market .mk-board .ld-cut:is(:focus-visible,:hover) .ld-mask{
+  background:color-mix(in srgb,var(--ld-ice,#f7ca80) 24%,transparent);
+  filter:brightness(1.3);
+}
+.ld24 .ld-orientation{display:block;position:relative;height:34px;background:var(--ld-glass)}
+.ld24 .ld-issue{
+  display:grid;grid-template-columns:34px minmax(0,1fr) auto auto;
+  align-items:center;gap:6px;margin-top:8px;padding:5px 6px;
+  border-left:2px solid var(--ld-ice);
+  background:linear-gradient(90deg,var(--ld-glass,#0b3042),transparent);
+  container-type:inline-size;
+}
+.ld24 .ld-issue .ld-symbol{width:32px;height:32px}
+.ld24 .ld-issue :is(strong,small){display:block;font:600 13px/1.26 var(--ld-type)}
+.ld24 .ld-issue small{color:var(--ld-low);font-size:11px;font-weight:400;margin-top:2px}
+.ld24 .ld-issue .ld-key{padding:5px;font-size:12px}
+.ld24 .ld-issue .ld-key:disabled{opacity:.5;pointer-events:none}
+.ld24 .ld-issue .ld-key.ld-selected{background:var(--ld-ice);color:#082028}
+.ld24 .ld-issue.ld-over{outline:1px dashed var(--ld-ice)}
+.ld24 .ld-issue.ld-blocked{outline:1px dashed #efa58c}
+@container (max-width: 310px){
+  .ld24 .ld-issue .ld-symbol{display:none}
+  .ld24 .ld-issue>div{grid-column:1/3}
+}
+.ev-market .ld-cut .mk-remaining,
+.ld24 .ld-tile.ld-cut .ld-qty{right:var(--ld-count-right,0)}
+.ld24 .ld-mini,.ev-market .mk-symbol .ld-mini{display:grid;place-items:center}
+.ld-mini .ld-cut{display:block;position:relative}
+.ev-market .mk-symbol .ld-mini{width:90%;height:90%}
+.ev-market .mk-placement:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ev-market .mk-placement-art{display:grid;place-items:center;width:62px;height:62px}
+.ev-market .mk-placement-art>span{display:block;position:relative;background:var(--mk-rule)}
+.ev-market .mk-placement .mk-btn{padding:7px 10px}
+.ev-market .mk-placement [hidden]{display:none}

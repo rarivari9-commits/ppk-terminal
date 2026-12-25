@@ -168,16 +168,17 @@
         return;
       }
       const key=r.id+'-'+r.version;
-      const draft=drafts.get(key)||{commission:Q.blank(),comment:''};
-      const perks=[...(sc.license?['driving','vehicle']:[]),...(sc.neuro?['implant']:[])];
-      if(perks.length){
-        const benefits=[sc.license?'права и транспорт':'',sc.neuro?'имплант НейроЧД':''].filter(Boolean);
-        rating.before(note('При принятии автоматически добавятся отметки за сценарий — '+benefits.join(', ')+'.'));
-      }
+      const perks=sc.license?['driving','vehicle']:[];
+      const noVehicles=sc.locked||sc.id==='courier';
+      const D=window.PPKQualificationData;
+      const marks=[...new Set([...f.assessment.marks,...perks])].filter(id=>!(noVehicles&&D.transportIds.includes(id))&&!(sc.locked&&id==='property'));
+      const draft=drafts.get(key)||{commission:D.normalize({...Q.blank(),marks,documents:f.assessment.documents}),comment:''};
+      rating.before(note('Отметки и документы перенесены из анкеты. Проверьте их. От отметки «НейроЧД» в заключении комиссии зависит доступ к точной диагностике.'));
+      if(perks.length)rating.before(note('По сценарию у конвоира есть машина и права. Проверьте место выдачи.'));
       const warning=el('p','','error'),actions=div('actions');
       Q.rating(rating,draft.commission,next=>{
         warning.textContent='';draft.commission=next;drafts.set(key,draft);
-      },f.assessment);
+      },f.assessment,{required:perks,noVehicles,noProperty:sc.locked});
       const message=Object.assign(el('textarea'),{rows:4,maxLength:4000,placeholder:'Что нужно изменить? Ответ появится в EVO-5 игрока.',value:draft.comment});
       message.oninput=()=>{warning.textContent='';draft.comment=message.value;drafts.set(key,draft);};
       warning.setAttribute('role','alert');
@@ -185,6 +186,8 @@
         const comment=draft.comment.trim();
         warning.textContent='';
         if(!accept&&!comment){warning.textContent='Объясните, что нужно доработать.';message.focus();return;}
+        if(accept&&E.conflict(draft.commission,sc)){warning.textContent=E.conflict(draft.commission,sc);return;}
+        if(accept&&!D.documentsComplete(draft.commission)){warning.textContent='Укажите место выдачи каждого документа.';return;}
         if(accept&&!Q.complete(draft.commission)){
           warning.textContent='Укажите все восемь оценок комиссии и точку на координатах взглядов.';return;
         }
@@ -235,7 +238,7 @@
         const description=Object.assign(el('textarea'),{value:sc.description,rows:5,maxLength:3000,required:true});
         const bonus=Object.assign(el('textarea'),{value:sc.bonus,rows:3,maxLength:1200});
         const flags={},switches=div('app-grid'),amounts=new Map(),money=div('app-money');
-        for(const [key,text] of Object.entries({active:'Открыт для выбора',neuro:'НейроЧД',license:'Права и транспорт',locked:'Закрыть инвентарь'})){
+        for(const [key,text] of Object.entries({active:'Открыт для выбора',license:'Права и транспорт',locked:'Закрыть инвентарь'})){
           const label=el('label',undefined,'ev-toggle');
           flags[key]=input({type:'checkbox',checked:sc[key]});
           label.append(flags[key],el('span',text));switches.append(label);
@@ -245,10 +248,15 @@
           status.textContent=flags.active.checked?'Открыт':'Скрыт';
           status.className='badge'+(flags.active.checked?'':' off');
         };
+        function compatible(){
+          flags.license.disabled=flags.locked.checked||sc.id==='courier';
+          if(flags.license.disabled)flags.license.checked=false;
+        }
+        flags.locked.onchange=compatible;compatible();
         name.oninput=flags.active.onchange=update;
         update();
         body.append(field('Название',name),field('Описание',description),field('Что получает конвоир',bonus),
-          switches,note('НейроЧД открывает точную диагностику. Права и транспорт будут отмечены в заключении комиссии. Остальные условия укажите в описании.'),
+          switches,note('Права и транспорт закрепляются за конвоиром при выборе сценария. Для старта без вещей они недоступны.'),
           el('strong','Стартовый баланс'),money);
         for(const coin of wallet){
           const amount=number(sc.grants[coin.id]||0);
@@ -269,7 +277,7 @@
       config.scenarios.forEach(sc=>route(sc));
       const add=btn('+ Добавить сценарий',()=>{
         if(lines.size>=80){alert.textContent='Уже создано 80 сценариев.';return;}
-        route({id:'route-'+crypto.randomUUID(),title:'',description:'',bonus:'',grants:{},active:true,locked:false,license:false,neuro:false},true);
+        route({id:'route-'+crypto.randomUUID(),title:'',description:'',bonus:'',grants:{},active:true,locked:false,license:false},true);
       });
       const toolbar=div('actions');toolbar.append(add,save);
       formNode.append(el('h2','Условия приёма'),note('Новые условия действуют при отправке. Уже поданные анкеты сохранят условия своего сценария.'),

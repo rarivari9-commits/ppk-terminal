@@ -3,6 +3,7 @@
 (() => {
   'use strict';
   const M=window.PPKEnrollment,Q=window.PPKQualifications,I=window.PPKInventoryModel;
+  const D=window.PPKQualificationData;
   const paths=[
     ['origin','Раса',['race']],['identity','Основное',['discord','name','callSign','artificial','age','height','weight','build','carry']],
     ['story','Сценарий',['scenario','scenarioText']],['temper','Характер',['character']],['career','Специальность',['specialties']],
@@ -80,7 +81,7 @@
     const prose=(label,text)=>{if(text)block(label,el('p','en-prose',text));};
     prose('Начало пути',[scenario?.bonus,f.scenarioText].filter(Boolean).join('\n\n'));
     prose('Характер',f.character);
-    if(Q.complete(f.assessment)){
+    if(f.assessment?.scores?.length===8){
       const chart=el('div','en-chart');
       block(commission?'Самооценка и комиссия':'Самооценка',chart,Boolean(commission));
       Q.compare(chart,f.assessment,commission);
@@ -90,7 +91,7 @@
       if(f.inventory.locked)kit.append(tip('В начале истории инвентарь заблокирован.'));
       if(wallet.length)kit.append(el('p','',wallet.map(x=>x.name+' × '+x.amount).join('   ·   ')));
       if(!f.inventory.items.length&&!f.inventory.locked)kit.append(tip('Без вещей'));
-      for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,row.grams*row.qty+' г',row.w+'×'+row.h,row.note].filter(Boolean).join(' · ')));
+      for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,row.grams*row.qty+' г',row.w+'×'+row.h,I.labels[row.slot],row.note].filter(Boolean).join(' · ')));
       block('Снаряжение и талоны',kit);
     }
     prose('Дополнительно',f.extra);
@@ -273,12 +274,33 @@
       if(waiting||uploading){denied('Дождитесь окончания операции.');return false;}
       return !cache.unsaved()||confirm('Последние изменения не сохранились в браузере. Всё равно выйти?');
     }
+    function provision(){
+      f.inventory=I.withEvo(f.inventory,f.specialties.includes('evoadmin'));
+    }
+    function syncMarks(plan=scenario()){
+      const marks=new Set(f.assessment.marks);
+      if(plan?.license){marks.add('driving');marks.add('vehicle');}
+      if(plan?.locked||plan?.id==='courier')for(const id of D.transportIds)marks.delete(id);
+      if(plan?.locked)marks.delete('property');
+      f.assessment=D.normalize({...f.assessment,marks:[...marks]});
+    }
+    function restoreDraft(){
+      if(locked())return;
+      if(f.scenario==='neuro'){
+        f.scenario='';
+        if(!f.assessment.marks.includes('implant'))f.assessment.marks.push('implant');
+        book.sceneMarks=[];book.step=2;book.movedNeuro=true;
+      }
+      f.inventory=I.upgrade(f.inventory);
+      syncMarks();provision();
+    }
     function resetBag(plan=scenario()){
       const before=f.inventory;
       f.inventory=I.start(Math.round((Number.isFinite(f.carry)&&f.carry>=1&&f.carry<=200?f.carry:22)*1000),plan?.grants||{},!!plan?.locked);
       if(!plan?.locked&&before?.items)f.inventory.items=before.items;
+      provision();
     }
-    function problems(){return M.validate(f,cfg);}
+    function problems(){if(!locked())provision();return M.validate(f,cfg);}
     function updateRail(errors=problems()){
       paths.forEach(([,name,fields],i)=>{
         const tab=nav[i],bad=i===last?Object.keys(errors).length:fields.some(k=>errors[k]);
@@ -305,7 +327,8 @@
       if(bad){
         checkingErrors=true;updateRail(errors);
         const input=work.querySelector('[name="'+bad+'"]');
-        if(input){input.setAttribute('aria-invalid','true');input.focus();}
+        if(bad==='artificial'&&input?.parentNode?.parentNode?.hidden)work.querySelector('.en-types button')?.focus();
+        else if(input){input.setAttribute('aria-invalid','true');input.focus();}
         denied(errors[bad]);return;
       }
       jump(book.step+1);
@@ -320,9 +343,9 @@
       book.manual=f.carry!==M.carry(f);
       if(a.status==='revision'){
         const s=scenario();
-        if(s?.locked&&f.inventory.items.length)f.scenario='';
-        if(s)resetBag();
-        book.sceneMarks=[...(a.scenario?.license?['driving','vehicle']:[]),...(a.scenario?.neuro?['implant']:[])];
+        if(s?.locked&&f.inventory.items.some(i=>i.slot!=='base'))f.scenario='';
+        if(s&&f.scenario)resetBag();
+        book.sceneMarks=a.scenario?.license?['driving','vehicle']:[];restoreDraft();
       }
       save(true);draw();
       if(a.status==='accepted'&&operatorId)refresh();
@@ -352,10 +375,10 @@
         const old=JSON.stringify(scenario());cfg=latest;online=true;
         const changed=old!==JSON.stringify(scenario());
         if(!locked()&&changed){
-          if(!scenario()?.locked||!f.inventory?.items?.length){resetBag();save();}
+          if(!scenario()?.locked||!f.inventory?.items?.some(i=>i.slot!=='base')){syncMarks();resetBag();save();}
           else {f.scenario='';resetBag();save();}
         }
-        if(!locked()&&([2,last].includes(book.step)||(book.step===6&&changed))&&!well.contains(document.activeElement))draw();
+        if(!locked()&&([2,last].includes(book.step)||([5,6].includes(book.step)&&changed))&&!well.contains(document.activeElement))draw();
         else {guidance?.();updateRail();}
       }catch{online=false;}
     }
@@ -401,10 +424,22 @@
       if(big){input.rows=lines;input.spellcheck=true;input.lang='ru';}
       if(key==='discord'){input.autocapitalize='none';input.spellcheck=false;}
       input.value=value??'';
-      label.append(caption,input);if(help)label.append(el('small','',help));
+      const shell=el('span','en-frame'),strip=el('i','en-bits');
+      strip.setAttribute('aria-hidden','true');
+      function write(){
+        const count=String(input.value).length;
+        strip.style.setProperty('--pos',(count%28)*3.4+'%');
+        shell.toggleAttribute('data-set',count>0);
+        if(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches&&!document.body.classList.contains?.('reduced-effects')){
+          strip.animate?.([{opacity:1,transform:'translate(0,0)'},{opacity:0,transform:'translate(10px,-10px)'}],{duration:420,easing:'steps(6,end)'});
+        }
+      }
+      shell.append(input,strip);
+      shell.toggleAttribute('data-set',!!input.value);
+      label.append(caption,shell);if(help)label.append(el('small','',help));
       input.addEventListener(list?'change':'input',()=>{
         const val=number&&input.value!==''?Number(input.value):input.value;
-        input.removeAttribute('aria-invalid');
+        input.removeAttribute('aria-invalid');write();
         if(!custom)f[key]=val;
         onEdit?.(val);
         changed();
@@ -434,18 +469,29 @@
       heading('Основные сведения',f.race==='Айсум'?'Во что Айсум превратил ваше тело? Опишите особенности в разделе «Дополнительно».':
         f.race==='Искусственный'?'Возраст укажите с момента создания. Рост и вес — в рабочей комплектации.':'Как вас записать в реестре? Достаточно имени, прозвища или позывного.');
       const fields=el('div','en-fields');work.append(fields);
+      if(f.race==='Искусственный'){
+        const zone=el('section','en-classes'),options=el('div','en-types');
+        const custom=!!f.artificial&&!M.types.includes(f.artificial);
+        const initial=custom||(!f.artificial&&book.otherType)?'Другое':f.artificial;
+        zone.append(el('strong','','Тип создания'),options);fields.append(zone);
+        const other=field(zone,'artificial','Ваш вариант',80,{value:custom?f.artificial:'',hint:'Кем вас создали?'});
+        other.parentNode.hidden=initial!=='Другое';
+        const picks=[];
+        M.types.forEach((value,i)=>{
+          const type=button(value==='Биооружие'?'Био-оружие':value,()=>{
+            book.otherType=value==='Другое';other.parentNode.hidden=!book.otherType;
+            f.artificial=book.otherType?other.value:value;
+            picks.forEach((pick,j)=>pick.setAttribute('aria-pressed',String(i===j)));
+            if(book.otherType)other.focus();
+            changed();cue('select');
+          },'en-btn');
+          type.setAttribute('aria-pressed',String(initial===value));
+          type.dataset.code='0'+(i+1);picks.push(type);options.append(type);
+        });
+      }
       field(fields,'discord','Ваш ник в Discord',64,{wide:true,hint:'@никнейм',help:'Ник автора анкеты. Его видит комиссия. По нему мастер свяжется с вами после проверки.'});
       field(fields,'name','ФИО, прозвище или наименование',96);
       field(fields,'callSign','Позывной',96,{hint:'Если есть'});
-      if(f.race==='Искусственный'){
-        const variant=M.types.includes(f.artificial)?f.artificial:((f.artificial||book.otherType)?'Другое':'');
-        const select=field(fields,'type','Тип создания',80,{list:M.types,value:variant,custom:true,onEdit:value=>{
-          book.otherType=value==='Другое';other.parentNode.hidden=!book.otherType;f.artificial=value==='Другое'?other.value:value;
-          if(value==='Другое')other.focus();
-        }});
-        const other=field(fields,'artificial','Ваш вариант',80,{value:variant==='Другое'?f.artificial:''});
-        other.parentNode.hidden=select.value!=='Другое';
-      }
       field(fields,'age','Возраст, лет',0,{number:true,third:true});
       const limit=el('div','en-limit'),readout=el('b'),note=el('p');
       function recalc(){
@@ -467,21 +513,23 @@
     function stories(){
       heading('Выберите начало пути','Сценарий задаёт стартовые условия. Дополните их своей историей или выберите «Свой путь».');
       const grid=el('div','en-stories'),choices=el('div','en-list'),article=el('div','en-story');
-      const plans=cfg.scenarios.filter(s=>s.active);
-      const hints={courier:'Новичок',depot:'Семья конвоиров',winter:'Без вещей',neuro:'НейроЧД',seed:'Флораморфоз',tribe:'Племя',veteran:'Бывалый',custom:'Авторский'};
+      if(book.movedNeuro)work.append(tip('«Второй контур» перенесён в оценки. НейроЧД уже отмечена, выберите начало пути. Ваш текст сохранён.'));
+      const plans=cfg.scenarios.filter(s=>s.active&&s.id!=='neuro');
+      const hints={courier:'Новичок',depot:'Семья конвоиров',winter:'Без вещей',seed:'Два года',tribe:'Племя',veteran:'Бывалый',custom:'Авторский'};
       work.append(grid);grid.append(choices,article);
       const buttons=[];
       const shown=plans.find(s=>s.id===f.scenario)||plans[0];
       function commit(s){
-        if(s.locked&&f.inventory.items.length&&!confirm('В этом сценарии инвентарь заблокирован. Удалить выбранные предметы из анкеты?')){display(scenario()||plans[0]);return;}
+        if(s.locked&&f.inventory.items.some(i=>i.slot!=='base')&&!confirm('В этом сценарии инвентарь заблокирован. Удалить выбранные предметы из анкеты?')){display(scenario()||plans[0]);return;}
         if(s.id===f.scenario){display(s);return;}
         const flags=f.assessment.marks;
+        if((s.locked||s.id==='courier')&&flags.some(id=>D.transportIds.includes(id)&&!book.sceneMarks?.includes(id)||s.locked&&id==='property')&&!confirm('Этот сценарий исключает выбранный транспорт или жильё. Убрать несовместимые отметки?')){display(scenario()||plans[0]);return;}
         for(const k of book.sceneMarks||[])if(flags.includes(k))flags.splice(flags.indexOf(k),1);
-        const additions=[...(s.license?['driving','vehicle']:[]),...(s.neuro?['implant']:[])];
+        const additions=s.license?['driving','vehicle']:[];
         book.sceneMarks=additions.filter(id=>!flags.includes(id));
         flags.push(...book.sceneMarks);
         if(s.locked)clearItem();
-        f.scenario=s.id;resetBag(s);changed();cue('select');
+        book.movedNeuro=false;f.scenario=s.id;syncMarks(s);resetBag(s);changed();cue('select');
         display(s);
       }
       function display(s){
@@ -494,7 +542,18 @@
         const src=M.scenarioImage(s.id);
         if(src){
           const image=el('img','en-landscape');image.src=src;image.alt='';image.dataset.id=s.id;
-          image.onerror=()=>image.remove();article.append(image);
+          const credit=['seed','tribe','veteran','custom'].includes(s.id)?'HAGURUMA-C':'';
+          const zoom=button('',()=>{
+            const box=dialog(root,s.title),full=el('img','en-original');
+            full.src=src;full.alt=s.title;box.classList.add('en-view');box.append(full);
+            if(credit){
+              const by=el('a','en-link','Иллюстрация · '+credit);
+              by.href='https://www.tumblr.com/haguruma-c';by.target='_blank';by.rel='noopener noreferrer';box.append(by);
+            }
+            box.showModal();
+          },'en-zoom');
+          zoom.setAttribute('aria-label','Открыть иллюстрацию · '+s.title);
+          image.onerror=()=>zoom.remove();zoom.append(image,el('small','',credit?credit+'  ⤢':'⤢'));article.append(zoom);
         }else{
           const diagram=el('div','en-route');
           diagram.setAttribute('aria-hidden','true');
@@ -502,7 +561,7 @@
           article.append(diagram);
         }
         const head=el('div','en-row');head.append(el('h2','',s.title));
-        if(s.neuro)head.append(el('span','en-tag','НейроЧД'));
+
         if(s.locked)head.append(el('span','en-tag','Инвентарь закрыт'));
         article.append(head,el('p','en-prose',s.description));
         const grants=I.start(22000,s.grants,s.locked).wallet.filter(t=>t.amount);
@@ -534,26 +593,33 @@
       const text=field(work,key,bio?'История персонажа':'Внутренний мир',bio?20000:12000,{big:true,wide:true,lines:10});
       text.classList.add('en-long');
       const line=el('div','en-tools'),meter=el('span','en-count'),minLabel=el('span','en-tip');
-      line.append(minLabel,meter);work.append(line);
+      const progress=el('div','en-meter');progress.setAttribute('aria-hidden','true');
+      line.append(minLabel,meter);work.append(progress,line);
       guidance=()=>{
         const min=cfg[bio?'minBio':'minCharacter'],max=bio?20000:12000;
         const n=M.count(f[key]);
         minLabel.textContent='Минимум '+min+' символов. Повторные пробелы не учитываются.';
         meter.textContent=n+' / '+max+(n<min?' · не хватает '+(min-n):' · готово');
         meter.toggleAttribute('data-ok',n>=min);
+        progress.style.setProperty('--fill',(min?Math.min(100,n*100/min):100)+'%');
       };
       guidance();text.addEventListener('input',guidance);
     }
     function skills(){
       heading('Специальность','Выберите от одного до четырёх направлений. Укажите в биографии, где вы этому научились.');
       const host=el('div');work.append(host);
-      Q.skills(host,f.specialties,v=>{f.specialties=v;changed();});
+      const note=tip('EVO-5 будет ждать на базе. Чтобы забрать его, наденьте маршрутный или полярный рюкзак. Вес устройства 4,6 кг.');
+      note.hidden=!f.specialties.includes('evoadmin');work.append(note);
+      Q.skills(host,f.specialties,v=>{f.specialties=v;provision();note.hidden=!v.includes('evoadmin');changed();});
       work.append(tip('Уникальные навыки или необычную профессию можно описать в разделе «Дополнительно».'));
     }
     function ratings(){
       heading('Самооценка','Ответьте от лица персонажа. После приёма в личном деле появится второй набор оценок от комиссии.');
       const host=el('div');work.append(host);
-      Q.rating(host,f.assessment,value=>{f.assessment=value;changed();});
+      const plan=scenario();
+      Q.rating(host,f.assessment,value=>{f.assessment=value;changed();},null,{
+        required:plan?.license?['driving','vehicle']:[],noVehicles:plan?.locked||plan?.id==='courier',noProperty:plan?.locked
+      });
     }
     function equipment(){
       const plan=scenario();
@@ -561,8 +627,13 @@
         heading('Снаряжение','Выберите сценарий. От него зависят запас талонов и доступность вещей.');
         work.append(button('К сценариям',()=>jump(2)));return;
       }
-      if(plan.locked){heading('Инвентарь закрыт',plan.bonus||'Вы начинаете без вещей. Доступ откроет ГМ по ходу игры.');return;}
+      if(plan.locked){
+        heading('Инвентарь закрыт',plan.bonus||'Вы начинаете без вещей. Доступ откроет ГМ по ходу игры.');
+        if(f.specialties.includes('evoadmin'))work.append(tip('EVO-5 останется на базе до открытия инвентаря и получения подходящего рюкзака.'));
+        return;
+      }
       heading('Стартовое снаряжение','База — восемь клеток и две руки. Добавьте вещи из списка или придумайте свои. Весь набор проверит комиссия.');
+      const bay=el('div');work.append(bay);window.PPKGarage?.mount(bay,f.assessment.marks);
       const box=el('div','en-cargo');work.append(box);
       kit=window.PPKInventory.mount(box,f.inventory,{race:f.race,editable:true,canMove:true,application:true,draftKey,
         onChange:next=>{f.inventory=next||kit.getValue();changed();}});
@@ -694,7 +765,7 @@
       }
       if(advance)work.querySelector('h1')?.focus({preventScroll:true});
     }
-    draw();
+    restoreDraft();draw();
     if(api){
       config();
       if(book.attempt||book.status||operatorId)status();

@@ -97,7 +97,14 @@
       g.fillStyle=fill;g.fill();
       g.strokeStyle=edge || '#bef0ff';g.stroke();
     }
-    if (bags[equip]) {
+    if (equip==='evo5') {
+      path('M7 23V5 M13 22V2',null,trim);
+      path('M3 22L39 18L45 23V38L8 43L3 38Z','#1982b5');
+      path('M8 32L43 27V36L8 41Z',ink);
+      box(19,5,21,21,10,'#227eb0');
+      box(25,4,9,5,2,'#66f8b4',brass);
+      path('M10 26L15 25 M15 35V38 M20 34V37 M25 33V36 M30 32V35 M35 31V34 M39 21L44 25',null,brass);
+    } else if (bags[equip]) {
       const mini=!equip.startsWith('pack');
       if(!mini)box(17,3,14,9,3,ink);
       box(5,mini?15:19,38,19,3,ink);
@@ -253,6 +260,131 @@
       '<path d="M89 70H111L139 79Q146 82 148 97L158 149 175 214Q178 228 165 228L157 222 137 160 128 117 124 157 133 198 127 262 132 354 138 370Q140 378 133 378H113L108 368 104 278 100 219 96 278 92 368 87 378H67Q60 378 62 370L68 354 73 262 67 198 76 157 72 117 63 160 43 222 35 228Q22 228 25 214L42 149 52 97Q54 82 61 79Z"/></g></svg>';
     return art;
   }
+  // Vector silhouettes are drawn in 20-unit cells, then reflected and turned
+  // with the very same pose used for placement. No transparent hit rectangles.
+  const outlines={
+    iceaxe:['Ледоруб',
+      'M7 10H13V36L15 79L13 107L10 117L7 108L9 79L7 36Z M3 7L9 4L25 6L34 11L38 17L26 12L16 11L14 17H6L4 13L2 15Z',
+      'M8 75H15L14 106L7 107Z M7 17H13V25H7Z M9 7H12V10H9Z',
+      'M10 28L12 71 M9 84H14 M9 90H14 M9 96H13 M8 102H13 M18 10L20 13L21 11L23 14L24 12'],
+    hammer:['Молоток',
+      'M27 8H33L35 53L32 57H28L25 53Z M4 3H12L16 6H42L56 13L58 17L41 13H16L12 17H4Z',
+      'M26 27H34L35 53L32 56H28L25 53Z M24 5H36V15H24Z',
+      'M10 6V14 M28 10H32 M27 31H34 M26 49H34 M26 52H34'],
+    wrench:['Ключ',
+      'M6 17L12 5H25L32 1L36 5L21 11L20 14L34 10L37 15L23 19H15L14 53L11 58H6L4 52Z',
+      'M5 29H14L13 53L10 56H6L4 52Z M13 10H19V18H13Z',
+      'M16 12V16 M10 22V26 M8 35V48 M8 52H10'],
+    shovel:['Лопата',
+      'M24 2H36L38 4V10L33 17V42L56 47L53 56L30 59L7 56L4 47L27 42V17L22 10V4Z',
+      'M26 6H34V9L30 14L26 9Z M26 39H34L35 51H25Z',
+      'M14 48L16 53 M46 48L44 53 M7 54L30 57L53 54 M30 19V37'],
+    boot:['Ботинок',
+      'M3 3H17V20L22 24L33 27L37 30V36H20L16 34L14 37H3L2 27L5 19Z',
+      'M3 3H17V8H4Z M13 20L19 17L25 25L19 27Z M3 30L15 29L25 32H37V36H22L15 34L14 37H3Z',
+      'M11 12H17 M11 16H17 M16 22L20 19 M20 24L23 22 M8 33V36 M26 34V36 M32 34V36'],
+    pants:['Брюки',
+      'M9 3H51L56 36H42L39 18L32 15H27L21 18L18 36H4Z',
+      'M8 4H52V9H8Z M6 20H17V28H5Z M43 20H54L55 28H43Z',
+      'M16 3V10L9 15 M44 3V10L51 15 M27 5H33V9H27Z M6 32H18 M42 32H54'],
+    axe:['Топор',
+      'M6 7H14L15 42L12 69L15 75L6 78L4 72L8 42Z M3 5L21 6L34 2Q43 18 35 37L24 29L20 18L3 15Z',
+      'M5 46H14L12 69L15 75L6 78L4 72Z M29 5Q36 17 30 33L35 37Q43 18 34 2Z',
+      'M7 10H14 M11 22V38 M7 51H13 M6 55H13 M5 60H13'],
+    bar:['Монтировка',
+      'M6 55V16Q7 4 17 4H24L37 15L26 12L18 10Q12 10 12 16V56L17 76L7 78Z',
+      'M6 19H12V54H6Z',
+      'M8 26V43 M12 76L11 69 M27 9L34 14']
+  };
+  function shapeField(value,w,h){
+    const select=el('select','ld-choice');
+    select.append(new Option('Прямоугольник',''));
+    for(const [key,rows] of Object.entries(model.shapes)){
+      const area=model.cells({shape:key,w:rows[0].length,h:rows.length}).length;
+      select.append(new Option(outlines[key][0]+' · '+rows[0].length+'×'+rows.length+' · '+area+' яч.',key));
+    }
+    select.value=value||'';
+    const sync=()=>{
+      const rows=model.shapes[select.value];
+      w.disabled=h.disabled=!!rows;
+      if(rows){w.value=rows[0].length;h.value=rows.length;}
+    };
+    select.addEventListener('change',sync);sync();
+    return {select,sync};
+  }
+  function outline(i){
+    // Cancel interior edges, then walk the perimeter of the connected mask.
+    const edges=new Map();
+    // Index each vertex by row, retaining all outgoing edges until interiors
+    // are removed. A cell can temporarily contribute two borders at a corner.
+    const lines=new Map(),[w,h]=size(i);
+    for(const [x,y] of model.cells(i)){
+      const a=y*(w+1)+x,ring=[a,a+1,a+w+2,a+w+1,a];
+      for(let j=0;j<4;j++){
+        const u=ring[j],v=ring[j+1];
+        if(!lines.delete(v+':'+u))lines.set(u+':'+v,[u,v]);
+      }
+    }
+    for(const [a,b] of lines.values())edges.set(a,b);
+    const points=[];
+    let next=edges.keys().next().value;
+    while(edges.has(next)){
+      points.push([next%(w+1),Math.floor(next/(w+1))]);
+      const prev=next;next=edges.get(next);edges.delete(prev);
+    }
+    return points;
+  }
+  function drawShape(tile,i){
+    const [w,h]=size(i),points=outline(i);
+    tile.classList.add('ld-cut');
+    const end=model.cells(i).reduce((a,b)=>a[1]>b[1]||a[1]===b[1]&&a[0]>b[0]?a:b);
+    tile.style.setProperty('--ld-count-right',(w-end[0]-1)*100/w+'%');
+    tile.style.clipPath='polygon('+points.map(([x,y])=>100*x/w+'% '+100*y/h+'%').join(',')+')';
+    const canvas=el('canvas','ld-mask');
+    canvas.width=w*96;canvas.height=h*96;
+    canvas.setAttribute('aria-hidden','true');
+    tile.append(canvas);
+    const g=canvas.getContext('2d');
+    if(!g)return;
+    g.scale(4.8,4.8);
+    g.strokeStyle='#82d5ffb3';g.lineWidth=1.1;
+    g.beginPath();
+    for(const [x,y] of points)g.lineTo(x*20,y*20);
+    g.closePath();g.stroke();
+    if(i.rot){g.translate(w*20,0);g.rotate(Math.PI/2);}
+    if(i.flip&1){g.translate(i.w*20,0);g.scale(-1,1);}
+    if(i.flip&2){g.translate(0,i.h*20);g.scale(1,-1);}
+    const [,body,grip,detail]=outlines[i.shape];
+    g.lineJoin='round';g.lineCap='round';
+    const metal=g.createLinearGradient(0,0,i.w*20,10);
+    metal.addColorStop(0,'#427295');metal.addColorStop(.4,'#a1cce1');metal.addColorStop(1,'#335777');
+    const trace=(d,fill,color)=>{
+      const path=new Path2D(d);
+      if(fill){g.fillStyle=fill;g.fill(path);}
+      g.strokeStyle=color;g.stroke(path);
+    };
+    trace(body,metal,'#dcf8ff');
+    g.lineWidth=.85;
+    trace(grip,'#213d55','#c1efff');
+    trace(detail,null,'#ffcb86');
+    if(i.image){
+      const thumb=pictogram(i.name,i.equip,i.image);
+      const [x,y]=model.cells(i)[0];
+      thumb.classList.add('ld-inset');
+      Object.assign(thumb.style,{left:100*x/w+'%',top:100*y/h+'%',width:100/w+'%',height:100/h+'%'});
+      tile.append(thumb);
+    }
+  }
+  function itemIcon(i){
+    if(!i.shape||i.image)return pictogram(i.name,i.equip,i.image);
+    const holder=el('span','ld-symbol ld-mini');
+    const art=el('span'),[w,h]=size(i);
+    art.style.width=100*w/Math.max(w,h)+'%';
+    art.style.height=100*h/Math.max(w,h)+'%';
+    drawShape(art,i);
+    holder.append(art);
+    return holder;
+  }
   function mount(container,value,options={}){
     const editable=!!options.editable,canMove=editable||!!options.canMove,application=!!options.application;
     const state=el('div','ppk-load ld24'+(editable?' ld-admin':''));
@@ -264,8 +396,10 @@
     state.append(layout,notice);
     container.replaceChildren(state);
     let inv=model.upgrade(structuredClone(value||model.empty()));
-    let observer,stats,layer=0,selected='',target='',rotate=false,drag,market,timeout;
+    let observer,stats,layer=0,selected='',target='',pending,drag,market,timeout;
     const current=()=>inv.items.find(i=>i.id===selected);
+    const pose=i=>pending&&pending.id===i.id?pending:i;
+    const anchor=i=>model.cells(i).reduce((a,b)=>a[1]<b[1]||a[1]===b[1]&&a[0]<b[0]?a:b);
     function report(text,error=true){
       clearTimeout(timeout);
       if(application&&editable&&error)window.EvoCue?.('error');
@@ -312,7 +446,7 @@
       search.type='search';search.placeholder='Поиск по названию';search.setAttribute('aria-label','Поиск по названию');
       search.value=catalogQuery;
       const templates=editable?[...model.templates].sort((a,b)=>Number(!!bags[b.equip])-Number(!!bags[a.equip])):inv.items;
-      const cache=new Map();
+      const cache=new Map(),issued=inv.items.some(i=>i.equip==='evo5');
       function filter(){
         catalogQuery=search.value;
         const matches=templates.filter(t=>t.name.toLowerCase().includes(catalogQuery.trim().toLowerCase()));
@@ -322,9 +456,9 @@
           const entry=button('',()=>editable?addTemplate(t):choose(t),'ld-entry');
           const line=el('span'),bag=bags[t.equip];
           const extra=bag?' · +'+bag[1]+' яч.':t.pockets?' · карманы ×'+t.pockets:'';
-          const note=!editable&&model.isCustom(t)?' · свой':'';
-          line.append(el('strong','',title(t)+note),el('small','',weightText(t.grams*(t.qty||1))+' · '+t.w+'×'+t.h+extra));
-          entry.append(pictogram(t.name,t.equip,t.image),line,el('span','',editable?'+':'›'));
+          const note=issued&&model.supportsEvo(t)?' · для EVO-5':!editable&&model.isCustom(t)?' · свой':'';
+          line.append(el('strong','',title(t)+note),el('small','',weightText(t.grams*(t.qty||1))+' · '+t.w+'×'+t.h+(t.shape?' · '+model.cells(t).length+' яч.':'')+extra));
+          entry.append(itemIcon(t),line,el('span','',editable?'+':'›'));
           entry.title=(editable?'Добавить · ':'')+t.name+' · '+volumeText(t.ml*(t.qty||1));
           cache.set(t,entry);list.append(entry);
         }
@@ -351,16 +485,16 @@
       stats=model.measure(inv);
       selected=id;
       target='';
-      rotate=!!current()?.rot;
+      pending=null;
       draw();
       drawShop();
       if(message)report(message,false);
       if(application&&editable)window.EvoCue?.('select');
       options.onChange?.(snapshot());
     }
-    function move(i,slot,pos=null,rot=i.rot){
+    function move(i,slot,pos=null){
       if(!canMove)return;
-      const out=model.place(inv,{...i,rot},slot,pos);
+      const out=model.place(inv,pose(i),slot,pos);
       if(out.inventory&&slotList[slot])layer=layers.findIndex(([,keys])=>keys.includes(slot));
       change(out);
     }
@@ -373,15 +507,16 @@
     function choose(i){
       target='';
       selected=selected===i.id?'':i.id;
-      rotate=i.rot;
+      pending=null;
       draw();if(selected)revealInfo();
     }
-    function rotateItem(i){
-      if(!canMove||i.slot!=='main'||i.w===i.h)return;
-      const next=model.place(inv,{...i,rot:!i.rot},'main',{x:i.x,y:i.y});
-      if(!next.inventory){
-        selected=i.id;rotate=!i.rot;draw();report('Выберите свободное место для поворота.',false);
-      }else change(next);
+    function rotateItem(i,reflect=false){
+      if(!canMove||(i.slot!=='main'&&i.slot!=='base')||(!i.shape&&i.w===i.h)||reflect&&!i.shape)return;
+      const item=reflect?model.mirror(pose(i)):model.turn(pose(i));
+      const next=i.slot==='main'&&model.place(inv,item,'main',{x:i.x,y:i.y});
+      if(next?.inventory)return change(next,i.id);
+      selected=i.id;pending=item;
+      draw();report('Выберите ячейку под верхний край предмета.',false);
     }
     function equipSlot(i){
       const type=i.equip?.split('.')[0]||'hand';
@@ -432,7 +567,8 @@
       if(p.slot!=='main'){
         layout.querySelector('[data-dest="'+p.slot+'"][data-x="'+p.x+'"]')?.classList.add(cls);return;
       }
-      for(let y=p.y;y<p.y+h;y++)for(let x=p.x;x<p.x+w;x++){
+      for(const [a,b] of model.cells(i)){
+        const x=p.x+a,y=p.y+b;
         center.querySelector('.ld-cell[data-x="'+x+'"][data-y="'+y+'"]')?.classList.add(cls);
       }
     }
@@ -443,12 +579,13 @@
       node.addEventListener('pointerenter',e=>{if(!drag)clearMarks();if(!selected&&!target&&!drag&&e.pointerType!=='touch')readout(i,true);});
       node.addEventListener('pointerleave',()=>{if(!selected&&!target&&!drag)readout();});
       if(!canMove)return;
-      node.addEventListener('contextmenu',e=>{e.preventDefault();rotateItem(i);});
+      node.addEventListener('contextmenu',e=>{e.preventDefault();rotateItem(i,e.shiftKey);});
       node.addEventListener('pointerdown',e=>{
         if(e.button!==0||!e.isPrimary||drag)return;
         const r=node.getBoundingClientRect(),[w,h]=size(i);
-        const offset=i.slot==='main'?{x:Math.floor((e.clientX-r.left)/r.width*w),y:Math.floor((e.clientY-r.top)/r.height*h)}:{x:0,y:0};
-        drag={id:e.pointerId,x:e.clientX,y:e.clientY,node,offset,i};
+        const [ax,ay]=anchor(pose(i));
+        const offset=i.slot==='main'&&pose(i)===i?{x:Math.floor((e.clientX-r.left)/r.width*w),y:Math.floor((e.clientY-r.top)/r.height*h)}:{x:ax,y:ay};
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY,node,offset,i:pose(i)};
         node.setPointerCapture(e.pointerId);
       });
     }
@@ -464,7 +601,7 @@
       if(!drag.ghost){
         if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
         const ghost=drag.ghost=el('div','ld-ghost');
-        ghost.append(pictogram(drag.i.name,drag.i.equip,drag.i.image),el('span','',drag.i.name));
+        ghost.append(itemIcon(drag.i),el('span','',drag.i.name));
         state.append(ghost);drag.node.classList.add('ld-drag');
       }
       const bounds=state.getBoundingClientRect();
@@ -497,15 +634,16 @@
     state.addEventListener('lostpointercapture',endDrag);
     function slotButton(key,x,i){
       const name=slotTitle(key,x);
+      const fits=held=>key==='outer'?model.canHook(held):model.canWear(held,key);
       const slot=button('',()=>{
         const held=current();
-        if(held&&held.id!==i?.id&&canMove&&(key==='outer'||model.canWear(held,key))&&!i)return move(held,key,{x,y:0});
+        if(held&&held.id!==i?.id&&canMove&&fits(held)&&!i)return move(held,key,{x,y:0});
         if(i)return choose(i);
         target=target===key+':'+x?'':key+':'+x;
         selected='';draw();if(target)revealInfo();
       },'ld-slot');
       setDrop(slot,key,x);
-      const hinted=current()&&canMove&&!i&&(key==='outer'||model.canWear(current(),key));
+      const hinted=current()&&canMove&&!i&&fits(current());
       slot.classList.toggle('ld-fit',!!hinted);
       const count=bags[i?.equip]?.[1];
       slot.append(el('span','ld-slot-label',key==='hat'?'Голова':key==='handL'?'Рука Л':key==='handR'?'Рука П':name),el('span','ld-slot-val',i?(shortNames.get(i.name)||i.name):(hinted?'Положить':'—')));
@@ -577,12 +715,38 @@
       const tally=el('div','ld-count');
       const used=new Set();
       for(const i of stats.packed){
-        const [w,h]=size(i);
-        for(let x=i.x;x<i.x+w;x++)for(let y=i.y;y<i.y+h;y++)used.add(y*stats.cols+x);
+        for(const [x,y] of model.cells(i))used.add((i.y+y)*stats.cols+i.x+x);
       }
       tally.append(el('span','','Свободно '),el('b','',String(stats.count-used.size)),el('span','',' / '+stats.count));
       bar.append(weight,tally,fill);
       return bar;
+    }
+    function equipmentHeader(){
+      const issue=inv.items.find(i=>i.equip==='evo5');
+      if(!issue)return meter();
+      const head=el('div'),row=el('div','ld-issue'),line=el('div');
+      const stored=issue.slot==='base',ready=model.evoReady(stats);
+      const what=stored?'На базе':'В поклаже';
+      line.append(el('strong','','EVO-5 · '+what),el('small','',stored&&!ready?
+        'Наденьте Маршрутный или Полярный рюкзак.':weightText(issue.grams)+' · 4×3'+(stored?' · вес не учтён':'')));
+      row.append(pictogram(issue.name,issue.equip),line);
+      if(canMove){
+        if(stored){
+          const take=action('Взять',()=>move(issue,'main'),'ld-apply');
+          take.disabled=!ready;
+          take.title=ready?'Уложить EVO-5 в рюкзак':'Сначала наденьте подходящий рюкзак';
+          row.append(take);
+          if(ready){
+            const manual=action(issue.id===selected?'Снять выбор':'Вручную',()=>choose(issue));
+            manual.title='Выберите ячейку на сетке или перетащите устройство';
+            wire(manual,issue);row.append(manual);
+          }
+        }else{
+          row.append(action('На базу',()=>move(issue,'base')));
+          setDrop(row,'base');
+        }
+      }
+      head.append(meter(),row);return head;
     }
     function grid(){
       const panel=el('div','ld-matrix'),board=el('div','ld-grid');
@@ -591,27 +755,28 @@
       board.style.setProperty('--rows',stats.rows);
       board.style.aspectRatio=stats.cols+'/'+stats.rows;
       board.setAttribute('aria-label','Инвентарь · '+stats.count+' ячеек');
-      const groups=new Map();
+      const groups=new Map(),used=new Set();
       for(const i of stats.packed){
-        const k=i.y*stats.cols+i.x;
+        for(const [x,y] of model.cells(i))used.add((i.y+y)*stats.cols+i.x+x);
+        // Only one-cell items can form a stack. Two L-shaped bounds may
+        // legitimately start at the same coordinate without sharing a cell.
+        const k=i.w*i.h===1?i.y*stats.cols+i.x:i.id;
         if(!groups.has(k))groups.set(k,[]);
         groups.get(k).push(i);
       }
+      const item=current(),[dx,dy]=item?anchor(pose(item)):[0,0];
       for(let n=0;n<stats.rows*stats.cols;n++){
         const x=n%stats.cols,y=Math.floor(n/stats.cols);
-        const item=current();
-        const cell=button('',()=>{if(item&&canMove)move(item,'main',{x,y},rotate);},'ld-cell');
+        const pos={x:x-dx,y:y-dy};
+        const cell=button('',()=>{if(item&&canMove)move(item,'main',pos);},'ld-cell');
         cell.setAttribute('aria-label','Ячейка '+(x+1)+', ряд '+(y+1));
         cell.style.gridArea=(y+1)+'/'+(x+1);
         setDrop(cell,'main',x,y);
         cell.classList.toggle('ld-locked',n>=stats.count);
-        cell.classList.toggle('ld-occupied',stats.packed.some(o=>{
-          const [w,h]=size(o);
-          return x>=o.x&&x<o.x+w&&y>=o.y&&y<o.y+h;
-        }));
-        cell.disabled=!canMove||!item||n>=stats.count;
+        cell.classList.toggle('ld-occupied',used.has(n));
+        cell.disabled=!canMove||!item||n>=stats.count||used.has(n);
         if(!cell.disabled){
-          const progress=()=>{if(!drag)preview({...item,rot:rotate},{slot:'main',x,y});};
+          const progress=()=>{if(!drag)preview(pose(item),{slot:'main',...pos});};
           cell.addEventListener('pointerenter',progress);
           cell.addEventListener('focus',progress);
           cell.addEventListener('blur',clearMarks);
@@ -628,10 +793,13 @@
         tile.setAttribute('aria-label',tile.title);
         tile.classList.toggle('ld-stack',group.length>1);
         if(h===1&&w>=4)tile.classList.add('ld-long');
-        const icon=pictogram(i.name,i.equip,i.image);
-        if(i.rot&&!tile.classList.contains('ld-long'))icon.classList.add('ld-turned');
-        tile.append(icon);
-        if(h>1&&w>1||h===1&&w>=4){
+        if(i.shape)drawShape(tile,i);
+        else{
+          const icon=pictogram(i.name,i.equip,i.image);
+          if(i.rot&&!tile.classList.contains('ld-long'))icon.classList.add('ld-turned');
+          tile.append(icon);
+        }
+        if(!i.shape&&(h>1&&w>1||h===1&&w>=4)){
           const caption=i.name==='Тёплая куртка'?'Куртка':w===2?shortNames.get(i.name)||i.name:i.name;
           tile.append(el('span','ld-item-name',caption));
           tile.classList.add('ld-labelled');
@@ -677,7 +845,7 @@
       const bar=el('div','ld-actions');
       if(!i&&target){
         const [key,x]=target.split(':');
-        const possible=stats.packed.filter(o=>key==='pocket'?o.w*o.h===1&&volume(o)<=model.unit:key==='outer'||model.canWear(o,key));
+        const possible=stats.packed.filter(o=>key==='pocket'?o.w*o.h===1&&volume(o)<=model.unit:key==='outer'?model.canHook(o):model.canWear(o,key));
         read.append(el('strong','',slotTitle(key,+x)));
         if(possible.length&&canMove){
           const list=el('select','ld-choice');
@@ -692,7 +860,7 @@
         read.append(el('div','ld-caption',volumeText(stats.ml)+' / '+volumeText(stats.count*model.unit)+'  ·  '+stats.packed.length+' поз.'));
         if(canMove){
           const help=el('span','ld-meta');
-          help.append(el('span','ld-pointer-help','Перетащить  ·  ПКМ повернуть'),el('span','ld-touch-help','Нажмите на вещь, затем на ячейку.'));
+          help.append(el('span','ld-pointer-help','Перетащить  ·  ПКМ поворот  ·  Shift + ПКМ отражение'),el('span','ld-touch-help','Нажмите на вещь, затем на ячейку.'));
           read.append(help);
         }
         if(stats.reserve.length){
@@ -710,18 +878,29 @@
       top.append(name);
       const bag=bags[i.equip];
       if(bag)top.append(el('span','ld-meta','+'+bag[1]+' яч.'+(bag[2]?' · '+bag[2]+' стр.':'')));
-      if(i.slot==='main'){
-        const group=stats.packed.filter(o=>o.x===i.x&&o.y===i.y);
+      if(i.slot==='main'&&i.w*i.h===1){
+        const group=stats.packed.filter(o=>o.w*o.h===1&&o.x===i.x&&o.y===i.y);
         if(group.length>1&&!hover){
           const k=group.indexOf(i);
           top.append(action((k+1)+' / '+group.length+' →',()=>choose(group[(k+1)%group.length]),'ld-next'));
         }
       }
-      read.append(top,el('div','ld-meta',[weightText(mass(i)),volumeText(volume(i)),size({...i,rot:hover?i.rot:rotate}).join('×'),
+      read.append(top,el('div','ld-meta',[weightText(mass(i)),volumeText(volume(i)),size(hover?i:pose(i)).join('×'),i.shape?model.cells(i).length+' яч.':'',
         i.equip&&!bag?model.equipLabels[i.equip]:''].filter(Boolean).join(' · ')));
+      if(!hover&&pending?.id===i.id&&i.shape){
+        const ghost=el('span','ld-orientation');
+        const [w,h]=size(pending);
+        ghost.style.aspectRatio=w+'/'+h;
+        drawShape(ghost,pending);top.prepend(ghost);
+      }
       if(i.note)read.append(el('div','ld-note',i.note));
       if(hover)return;
       if(canMove){
+        if(i.equip==='evo5'){
+          if(i.slot==='main'||model.evoReady(stats))bar.append(action('Повернуть',()=>rotateItem(i)));
+          if(i.slot==='base')bar.append(el('span','ld-meta',model.evoReady(stats)?'Укажите ячейку для левого верхнего угла.':'Сначала наденьте подходящий рюкзак.'));
+          read.append(bar);return;
+        }
         if(i.slot!=='pocket'&&i.w*i.h===1&&volume(i)<=model.unit){
           const x=stats.pocketOwners.findIndex((_,n)=>!stats.pockets[n]);
           if(x>=0)bar.append(action('В карман',()=>move(i,'pocket',{x,y:0})));
@@ -729,8 +908,9 @@
         if(i.slot==='main'){
           const slot=equipSlot(i);
           if(slot)bar.append(action(i.equip&&i.equip!=='hand'?'Надеть':'В руку',()=>move(i,slot),'ld-apply'));
-          if(i.w!==i.h)bar.append(action('Повернуть',()=>rotateItem(i)));
-          if(Math.max(i.w,i.h)>=4&&stats.hooks){
+          if(i.w!==i.h||i.shape)bar.append(action('Повернуть',()=>rotateItem(i)));
+          if(i.shape)bar.append(action('Отразить',()=>rotateItem(i,true)));
+          if(Math.max(i.w,i.h)>=4&&stats.hooks&&model.canHook(i)){
             const x=Array.from({length:stats.hooks},(_,n)=>n).find(n=>!stats.outer[n]);
             if(x!==undefined)bar.append(action('На стропу',()=>move(i,'outer',{x,y:0})));
           }
@@ -780,7 +960,8 @@
       const ml=number(i?.ml??100,.01,250000,.01),w=number(i?.w??1,1,10),h=number(i?.h??1,1,10);
       const restored=typeof draft?.image==='string'&&(!draft.image||draft.image.startsWith('data:image/webp;base64,'))?draft.image:i?.image;
       const picture=imageField(restored,remember),pockets=number(i?.pockets??0,0,8);
-      const inputs={presets,name,type,qty,grams,ml,w,h,pockets,note};
+      const form=shapeField(i?.shape,w,h);
+      const inputs={presets,name,type,qty,grams,ml,w,h,pockets,note,shape:form.select};
       function remember(){
         if(!draftKey||!edit.isConnected)return;
         const values=Object.fromEntries(Object.entries(inputs).map(([k,field])=>[k,field.value]));
@@ -797,18 +978,21 @@
       }
       const summary=el('div','ld-meta');
       function sample(p){
-        name.value=p.name;grams.value=p.grams;ml.value=p.ml;w.value=p.w;h.value=p.h;qty.value=1;type.value=p.equip;pockets.value=p.pockets||0;
+        name.value=p.name;grams.value=p.grams;ml.value=p.ml;w.value=p.w;h.value=p.h;qty.value=1;type.value=p.equip;pockets.value=p.pockets||0;form.select.value=p.shape||'';
       }
       function refresh(){
+        form.sync();
         place.replaceChildren(new Option('В сетке','main:0'));
         qty.disabled=!!type.value;
         if(qty.disabled)qty.value=1;
-        const test={equip:type.value,qty:qty.valueAsNumber};
+        const test={equip:type.value,qty:qty.valueAsNumber,grams:grams.valueAsNumber,ml:ml.valueAsNumber};
         for(const key of Object.keys(slotList))if(model.canWear(test,key)){
           const used=stats.equipped[key];
           place.add(new Option(labels[key]+(used&&used!==i?' · заменить':'') ,key+':0'));
         }
-        for(let n=0;n<stats.hooks;n++)place.add(new Option(slotTitle('outer',n)+(stats.outer[n]&&stats.outer[n]!==i?' · заменить':''),'outer:'+n));
+        if(model.canHook(test)){
+          for(let n=0;n<stats.hooks;n++)place.add(new Option(slotTitle('outer',n)+(stats.outer[n]&&stats.outer[n]!==i?' · заменить':''),'outer:'+n));
+        }
         pockets.disabled=!model.garments.includes(type.value);
         if(w.valueAsNumber*h.valueAsNumber===1&&ml.valueAsNumber*qty.valueAsNumber<=model.unit){
           stats.pocketOwners.forEach((_,n)=>{
@@ -826,6 +1010,7 @@
         if(presets.value!=='')sample(model.templates[+presets.value]);
         refresh();
       });
+      form.select.addEventListener('change',refresh);
       place.addEventListener('change',()=>destination=place.value);
       type.addEventListener('change',()=>{
         if(!name.value.trim()&&bags[type.value])sample(model.templates.find(p=>p.equip===type.value));
@@ -845,7 +1030,7 @@
       const fields=el('div','ld-fields');
       fields.append(option('Шаблон',presets),option('Название',name),
         option('Тип экипировки',type),option('Положение',place),option('Вес штуки, г',grams),
-        option('Объём штуки, мл',ml),option('Ширина',w),option('Высота',h),option('Количество',qty),option('Карманы на одежде',pockets),summary);
+        option('Объём штуки, мл',ml),option('Ширина',w),option('Высота',h),option('Количество',qty),option('Карманы на одежде',pockets),option('Контур',form.select),summary);
       const actions=el('div','ld-actions');
       function save(){
         if(picture.busy())return report('Изображение ещё обрабатывается.');
@@ -853,6 +1038,10 @@
         const [where,index]=place.value.split(':');
         const item={id:i?.id||crypto.randomUUID(),name:name.value.trim(),qty:qty.valueAsNumber,equip:type.value,
           note:note.value.trim(),w:w.valueAsNumber,h:h.valueAsNumber,grams:grams.valueAsNumber,ml:ml.valueAsNumber,rot:i?.rot||false};
+        if(form.select.value){
+          item.shape=form.select.value;
+          if(i?.shape===item.shape&&i.flip)item.flip=i.flip;
+        }
         if(!pockets.disabled&&pockets.valueAsNumber)item.pockets=pockets.valueAsNumber;
         if(picture.value())item.image=picture.value();
         let result=where==='main'&&i?.slot==='main'?model.place(inv,item,'main',{x:i.x,y:i.y}):null;
@@ -866,6 +1055,7 @@
       if(!draft){name.focus({preventScroll:true});edit.scrollIntoView({block:'nearest'});}
     }
     function draw(){
+      const restoreFocus=!!(selected&&document.activeElement&&state.contains(document.activeElement));
       endDrag();
       layout.querySelector('.ld-edit')?.remove();
       left.hidden=center.hidden=shop.inert=false;
@@ -873,19 +1063,23 @@
       layout.classList.toggle('ld-block',inv.locked);
       if(inv.locked){
         left.hidden=true;
-        center.replaceChildren(el('strong','','Инвентарь заблокирован'),el('span','ld-meta','Мастер откроет доступ по ходу игры.'));
+        center.replaceChildren(el('strong','','Инвентарь заблокирован'),el('span','ld-meta','Мастер откроет доступ по ходу игры.'+
+          (inv.items.some(i=>i.equip==='evo5')?' EVO-5 останется на базе.':'')));
         return;
       }
       body();
-      center.replaceChildren(meter(),grid());
+      center.replaceChildren(equipmentHeader(),grid());
       if(stats.pocketOwners.length)center.append(pocketTray());
       center.append(el('div','ld-readout'));
       readout();
+      if(restoreFocus)layout.querySelector('.ld-selected')?.focus({preventScroll:true});
     }
     state.addEventListener('keydown',e=>{
       if(e.key==='Enter'&&e.target.tagName==='INPUT')e.preventDefault();
       if(editing()||e.target.matches('input,textarea,select'))return;
-      if(e.code==='KeyR'&&current())rotateItem(current());
+      if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&['KeyR','KeyF'].includes(e.code)&&current()){
+        e.preventDefault();rotateItem(current(),e.code==='KeyF');
+      }
       if(e.key==='Escape'&&(selected||target)){selected=target='';draw();e.stopPropagation();}
     });
     draw();drawShop();
@@ -896,5 +1090,5 @@
     }
     return {editing,getValue:snapshot,destroy:()=>{observer?.disconnect();endDrag();clearTimeout(timeout);market?.destroy?.();state.remove();}};
   }
-  window.PPKInventory={mount,pictogram,imageField,empty:model.empty,demo:model.demo,validate:model.validate};
+  window.PPKInventory={mount,pictogram,imageField,shapeField,drawShape,itemIcon,empty:model.empty,demo:model.demo,validate:model.validate};
 })();

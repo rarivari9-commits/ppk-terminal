@@ -189,6 +189,7 @@
     equip.value=source.equip;
     const grams=number(source.grams,.01,250000,.01),ml=number(source.ml,.01,250000,.01);
     const w=number(source.w,1,10),h=number(source.h,1,10),qty=number(source.qty,1,9999);
+    const contour=window.PPKInventory.shapeField(source.shape,w,h);
     const stock=number(source.stock,1,limits.stock),price=number(source.price,0,limits.money);
     const picture=window.PPKInventory.imageField(source.image),pockets=number(source.pockets||0,0,8);
     const currency=el('select');
@@ -197,12 +198,45 @@
     const note=el('textarea');
     Object.assign(note,{rows:2,maxLength:450,value:source.note,placeholder:'Что видно при осмотре'});
     const summary=el('div','mk-caption mk-col4');
+    const placement=el('div','mk-col4 mk-placement');
+    const preview=el('span','mk-placement-art');
+    let rot=!!source.rot,flip=source.flip||0,shown='';
+    const pose=()=>({w:w.valueAsNumber,h:h.valueAsNumber,shape:contour.select.value,rot,flip});
+    function orient(transform){
+      const next=transform(pose());
+      rot=next.rot;flip=next.flip||0;
+      update();
+    }
+    const turn=button('Повернуть',()=>orient(model.turn));
+    const mirror=button('Отразить',()=>orient(model.mirror));
+    const reset=()=>{rot=false;flip=0;update();};
+    contour.select.addEventListener('change',reset);
+    const dimensions=el('span','mk-caption');
+    placement.append(preview,dimensions,turn,mirror);
     const update=()=>{
+      contour.sync();
+      const p=pose(),[pw,ph]=model.size(p);
+      const valid=[pw,ph].every(n=>Number.isInteger(n)&&n>=1&&n<=10);
+      placement.hidden=!valid||(!p.shape&&pw===ph);
+      mirror.hidden=!p.shape;
+      if(!placement.hidden){
+        const key=[p.shape,pw,ph,rot,flip].join(':');
+        if(key!==shown){
+          shown=key;
+          dimensions.textContent=pw+'×'+ph+' · '+model.cells(p).length+' яч.';
+          const art=el('span');
+          art.style.width=100*pw/Math.max(pw,ph)+'%';
+          art.style.height=100*ph/Math.max(pw,ph)+'%';
+          if(p.shape)window.PPKInventory.drawShape(art,p);
+          preview.replaceChildren(art);
+        }
+      }
       pockets.disabled=!model.garments.includes(equip.value);
       if (equip.value) qty.value='1';
       qty.disabled=Boolean(equip.value);
       currency.disabled=!price.valueAsNumber;
-      const total=Number(ml.value)*Number(qty.value),capacity=Number(w.value)*Number(h.value)*model.unit;
+      const total=Number(ml.value)*Number(qty.value),capacity=(contour.select.value?
+        model.cells({w:+w.value,h:+h.value,shape:contour.select.value}).length:Number(w.value)*Number(h.value))*model.unit;
       const weight=Number(grams.value)*Number(qty.value);
       const overflow=total>capacity+.00001;
       const hook=Math.max(w.valueAsNumber,h.valueAsNumber)>=4 && total<=6000 && weight<=2500;
@@ -216,16 +250,16 @@
     preset.addEventListener('change',()=>{
       if (preset.value==='') return;
       const template=model.templates[Number(preset.value)];
-      for (const [key,field] of Object.entries({name,grams,ml,w,h,equip})) field.value=template[key]??'';
+      for (const [key,field] of Object.entries({name,grams,ml,w,h,equip,shape:contour.select})) field.value=template[key]??'';
       qty.value=1;
       note.value=template.note||'';pockets.value=template.pockets||0;
-      update();
+      reset();
     });
     grid.addEventListener('input',update);
     update();
     grid.append(field('Шаблон',preset,2),field('Слот',equip,2),field('Название',name,4),
       field('Вес, г/шт.',grams),field('Объём, мл/шт.',ml),field('Ширина',w),field('Высота',h),
-      field('Штук в лоте',qty,2),field('Лотов в наличии',stock,2),field('Карманы на одежде',pockets,2),summary,
+      field('Штук в лоте',qty,2),field('Лотов в наличии',stock,2),field('Карманы на одежде',pockets,2),field('Контур',contour.select,2),placement,summary,
       field('Цена за лот · 0 для добычи',price,2),field('Валюта',currency,2),
       field('Описание',note,4));
     ui.content.append(grid,picture.node);
@@ -247,6 +281,9 @@
         price:price.valueAsNumber,currency:price.valueAsNumber?currency.value:'talon',stock:stock.valueAsNumber};
       if(picture.busy())return ui.error('Изображение ещё обрабатывается.');
       if(picture.value())offer.image=picture.value();
+      if(contour.select.value)offer.shape=contour.select.value;
+      if(rot)offer.rot=true;
+      if(flip&&offer.shape)offer.flip=flip;
       if(!pockets.disabled&&pockets.valueAsNumber)offer.pockets=pockets.valueAsNumber;
       const at=existing||position;
       if(at)Object.assign(offer,{gx:at.gx,gy:at.gy});
@@ -307,11 +344,11 @@
     ui.show();
   }
   function details(item) {
-    return [item.w+'×'+item.h,mass(item.grams*item.qty),volume(item.ml*item.qty),item.qty>1?item.qty+' шт.':'',item.pockets?'карманы ×'+item.pockets:''].filter(Boolean).join(' · ');
+    return [window.PPKInventoryModel.size(item).join('×'),item.shape?window.PPKInventoryModel.cells(item).length+' яч.':'',mass(item.grams*item.qty),volume(item.ml*item.qty),item.qty>1?item.qty+' шт.':'',item.pockets?'карманы ×'+item.pockets:''].filter(Boolean).join(' · ');
   }
   function symbol(options,item) {
     const area=el('span','mk-symbol');
-    area.append(options.pictogram?.(item.name,item.equip,item.image)||glyph('box'));
+    area.append(item.shape?window.PPKInventory.itemIcon(item):options.pictogram?.(item.name,item.equip,item.image)||glyph('box'));
     return area;
   }
   function boardSettings(root,inv,options){
@@ -320,7 +357,7 @@
     const lock=el('select');
     lock.append(new Option('Открыт','open'),new Option('Заблокирован','locked'));
     lock.value=inv.locked?'locked':'open';
-    lock.disabled=!!inv.items.length;
+    lock.disabled=inv.items.some(i=>i.slot!=='base');
     const rearrange=el('select');
     rearrange.append(new Option('Сохранить расположение','keep'),new Option('Уложить заново','pack'));
     ui.content.append(field('Рядов по '+market.columns+' ячеек',height),field('Раскладка',rearrange),
@@ -364,12 +401,14 @@
     for(const item of market.pack(inv.offers,rows)){
       const currency=inv.wallet.find(c=>c.id===item.currency);
       const tile=button('',()=>editable?editOffer(root,inv,options,item):inspect(root,inv,options,item,currency),'mk-offer mk-tile');
-      tile.style.gridArea=(item.gy+1)+'/'+(item.gx+1)+'/span '+item.h+'/span '+item.w;
+      const [width,height]=window.PPKInventoryModel.size(item);
+      tile.style.gridArea=(item.gy+1)+'/'+(item.gx+1)+'/span '+height+'/span '+width;
       const cost=item.price?fmt(item.price)+' · '+currency.name:'Без оплаты';
       const text=item.name+' · '+details(item)+' · '+cost+(item.stock>1?' · остаток '+item.stock:'');
       tile.setAttribute('aria-label',text);
       tile.setAttribute('aria-haspopup','dialog');tile.title=text;
-      tile.append(symbol(options,item));
+      if(item.shape)window.PPKInventory.drawShape(tile,item);
+      else tile.append(symbol(options,item));
       tile.classList.toggle('mk-barter',!!item.price);
       if(item.stock>1)tile.append(el('span','mk-remaining','×'+item.stock));
       for(const type of ['focus','pointerenter'])tile.addEventListener(type,()=>{info.textContent=text;});

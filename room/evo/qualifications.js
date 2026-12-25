@@ -22,7 +22,7 @@
   };
   // Each 24-unit stencil has its own silhouette. The first role sits on top.
   const glyphs={
-    driver:'M12 3a9 9 0 1 1-0.1 0z M3 11h18M12 12v9M4 13l8 3 8-3',
+    driver:'M12 2a10 10 0 1 1-.01 0z M12 11a2 2 0 1 1-.01 0z M2 10l8 2m4 0 8-2M3 13l7 2 1 7m2 0 1-7 7-2',
     navigator:'M16 3l-1 11-7 7 1-11zM9 10l6 4M3 12h2M19 12h2',
     pilot:'M9 4h6l2 5v5H7V9zM3 12V6h3M21 12V6h-3M8 16v4H4m12-4v4h4M10 9h4',
     hauler:'M2 7h12v10H2zM14 11h5l3 3v3h-8M5 18v2h2v-2m10 0v2h2v-2',
@@ -65,21 +65,49 @@
     courier:'M3 5h18v14H3zM3 6l9 8 9-8',
     dispatcher:'M3 4h6v6H3zM15 14h6v6h-6zM9 7h9v4m-3 6H6v-4',
     scribe:'M5 3h11l3 3v15H5zM9 9h6m-6 4h6m-6 4h4',
+    evoadmin:'M2 14h20v6H2zM5 11a7 7 0 0 1 14 0M12 4v7M5 17h1m2 0h1m2 0h1m4 0h3M2 5v6M22 5v6',
     other:'M4 6l8-4 8 4v12l-8 4-8-4zM12 8v8M8 12h8'
   };
+  // Quantise each stencil once to a 24×24 bitmap. Group the pixels by scan
+  // pass so an update animates a handful of paths, never 2,304 DOM elements.
+  const stamps=new Map();
+  function bitmap(id){
+    if(stamps.has(id))return stamps.get(id);
+    if(typeof Path2D==='undefined')return null;
+    const c=el('canvas');c.width=c.height=24;
+    const ctx=c.getContext('2d');
+    if(!ctx)return null;
+    ctx.lineWidth=1.85;ctx.lineJoin='round';ctx.lineCap='round';
+    ctx.stroke(new Path2D(glyphs[id]));
+    const pixels=ctx.getImageData(0,0,24,24).data;
+    const rows=Array(8).fill('');
+    for(let y=0;y<24;y++)for(let x=0;x<24;x++)if(pixels[(y*24+x)*4+3]>99){
+      rows[(3*x+5*y)%8]+='M'+x+' '+y+'h1v1h-1z';
+    }
+    stamps.set(id,rows);return rows;
+  }
   function emblem(roles,small=false){
-    const shield=svg('svg',{viewBox:small?'0 0 24 24':'0 0 100 100',class:small?'q-icon':'q-crest',fill:'none',stroke:'currentColor','stroke-width':1.6,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});
-    const stamp=role=>svg('path',{d:glyphs[role.id]});
-    if(small){shield.append(stamp(roles[0]));return shield;}
-    shield.append(svg('path',{d:'M50 3 90 19V53Q90 76 50 97 10 76 10 53V19z',fill:'currentColor','fill-opacity':.05}),
-      svg('path',{d:'M50 9 85 23V52Q85 73 50 90 15 73 15 52V23z','stroke-dasharray':'1 3','stroke-width':1,opacity:.65}));
-    const positions=[[],[[50,45,2]],[[35,45,1.1],[65,45,1.1]],[[50,28,1.1],[35,57,1.1],[65,57,1.1]],[[36,32,1],[64,32,1],[36,60,1],[64,60,1]]];
-    if(!roles.length)shield.append(svg('path',{d:'M40 46H60M50 36V56',opacity:.6}));
-    if(roles.length>1)shield.append(svg('path',{d:['','','M50 17V77','M50 43 23 33M50 43 77 33M50 43V78','M50 18V77M21 46H79'][roles.length],opacity:.36}));
-    roles.forEach((role,i)=>{
-      const [x,y,size]=positions[roles.length][i],g=svg('g',{transform:'translate('+x+' '+y+') scale('+size+') translate(-12 -12)'});
-      g.append(stamp(role));shield.append(g);
-    });
+    const shield=svg('svg',{viewBox:small?'0 0 24 24':'0 0 64 64',class:small?'q-icon':'q-crest',fill:'currentColor','shape-rendering':'crispEdges','aria-hidden':'true'});
+    function stamp(role,x=0,y=0,scale=1){
+      const rows=bitmap(role.id),g=svg('g',{transform:'translate('+x+' '+y+') scale('+scale+')'});
+      if(!rows)g.append(svg('path',{d:glyphs[role.id],stroke:'currentColor','stroke-width':2,fill:'none'}));
+      else if(small)g.append(svg('path',{d:rows.join('')}));
+      else {
+        g.append(svg('path',{d:rows.join(''),transform:'translate(0 1)',opacity:.28}));
+        rows.forEach((d,i)=>g.append(svg('path',{class:'q-bits',d,style:'--pass:'+i})));
+      }
+      shield.append(g);
+    }
+    if(small){stamp(roles[0]);return shield;}
+    shield.append(svg('path',{d:'M0 13V0h13v2H2v11zm51-13h13v13h-2V2H51zM0 51h2v11h11v2H0zm62 0h2v13H51v-2h11z'}));
+    for(let i=0;i<4;i++){
+      const slot=svg('path',{d:'M'+(21+i*6)+' 0h4v2h-4z',opacity:i<roles.length?1:.25});
+      shield.append(slot);
+    }
+    const positions=[[],[[8,8,2]],[[4,4,1.25],[35,35,1]],[[20,4,1],[6,33,1],[34,33,1]],[[6,6,1],[34,6,1],[6,34,1],[34,34,1]]];
+    if(!roles.length)shield.append(svg('path',{d:'M30 22h4v8h8v4h-8v8h-4v-8h-8v-4h8z',opacity:.5}));
+    if(roles.length>1)shield.append(svg('path',{d:['','','M8 52h15V41h8V30h10V18h13V8','M32 29v4M16 33v-2h32v2','M32 6v52M6 32h52'][roles.length],stroke:'currentColor','stroke-dasharray':'1 2',fill:'none',opacity:.45}));
+    roles.forEach((role,i)=>stamp(role,...positions[roles.length][i]));
     return shield;
   }
   function summary(host,ids,change){
@@ -88,6 +116,7 @@
     const title=el('strong','q-title',Data.title(ids)||'Укажите ремесло конвоира');
     title.setAttribute('aria-live','polite');
     body.append(title,el('div','q-detail',roles.length?'В рейсе '+roles.map(r=>r.job).join(', ')+'.':'Выберите от одной до четырёх специальностей. Из них сложатся должность и личная эмблема.'));
+    if(change&&roles.some(r=>r.id==='evoadmin'))body.append(el('div','q-kit-note','Заберите EVO-5 с базы, надев маршрутный или полярный рюкзак.'));
     roles.forEach(role=>{
       chips.append(change?label(button(role.name+' ×',()=>change(role.id),'q-selected'),'Убрать специальность «'+role.name+'»'):el('span','q-selected',role.name));
     });
@@ -128,23 +157,28 @@
 
   const fmt=n=>n==null?'—':(n>0?'+':'')+n;
   const percent=n=>((n+10)*5)+'%';
-  function normal(raw){
-    const val=n=>Number.isInteger(n)&&n>=-10&&n<=10?n:null;
-    return {scores:Data.scales.map((_,i)=>val(raw?.scores?.[i])),x:val(raw?.x),y:val(raw?.y),
-      marks:Data.marks.filter(m=>raw?.marks?.includes(m.id)).map(m=>m.id)};
-  }
-  function rating(host,initial,onchange,reference){
+  const normal=Data.normalize;
+  function rating(host,initial,onchange,reference,options={}){
     const edit=typeof onchange==='function';
     const self=reference?normal(reference):null;
     const value=normal(initial);
+    const required=edit&&Array.isArray(options.required)?options.required:[];
+    const blocked=id=>edit&&((options.noVehicles&&Data.transportIds.includes(id))||(options.noProperty&&id==='property'));
+    function constrain(){
+      value.marks=value.marks.filter(id=>!blocked(id));
+      for(const id of required)if(!blocked(id)&&!value.marks.includes(id)&&Data.marks.some(m=>m.id===id))value.marks.push(id);
+    }
+    const originalMarks=value.marks.join(' ');
+    constrain();
     const wrap=el('div','q-box q-aes'),head=el('div','q-row q-head'),counter=el('span','q-number');
-    const sync=[],info=el('div','q-detail',edit?'Оценивайте от лица персонажа. −10 соответствует левому полюсу, +10 правому. Ноль означает нейтральную оценку.':'−10 соответствует левому полюсу, +10 правому. Ноль означает нейтральную оценку.');
+    const sync=[],info=el('div','q-detail',edit?'Оценивайте от лица персонажа. Нажмите на деление или введите число от −10 до +10. Ноль означает нейтральную оценку.':'−10 соответствует левому полюсу, +10 правому. Ноль означает нейтральную оценку.');
     if(self){
       wrap.classList.add('q-paired');
       info.className='q-row q-detail';info.textContent='';
       info.append(el('span','q-self','○ Конвоир'),el('span','q-gm','◆ Комиссия'));
     }
     function update(emit=true){
+      constrain();
       counter.textContent=value.scores.filter(n=>n!==null).length+' / '+Data.scales.length;
       for(const draw of sync)draw();
       if(emit&&edit)onchange(normal(value));
@@ -156,43 +190,70 @@
     }
     wrap.append(head,info);
     const scales=el('div','q-scales');
-    function slider(left,right,get,set,other){
+    function meter(left,right,get,set,other){
       const row=el('div','q-scale'),labels=el('div','q-endpoints'),levels=el('span','q-values'),track=el('div','q-track');
-      const current=el('span',self?'q-gm':'q-self'),dot=el('i','q-spot');
-      const rail=el('div','q-rail');
-      if(self){
-        levels.append(el('span','q-self','○ '+fmt(other)));
-        if(other!=null){
-          const first=el('i','q-reference');first.style.left=percent(other);rail.append(first);
-        }
-      }
+      const current=el(edit?'input':'span',self?'q-gm':'q-self');
+      const rail=el('div','q-rail'),cells=[];
+      const title=left+' / '+right+(self?' · комиссия':'');
+      const write=n=>{if(n!==get()){set(n);update();}};
+      if(self)levels.append(el('span','q-self','○ '+fmt(other)));
       levels.append(current);
       labels.append(el('span','',left),levels,el('span','',right));
-      rail.append(dot);track.append(rail);
-      const input=label(el('input'),left+' / '+right+(self?' · комиссия':''));
+      for(let n=-10;n<=10;n++){
+        const cell=el('i','q-cell');
+        cell.setAttribute('aria-hidden','true');cell.title=fmt(n);
+        if(n===other)cell.classList.add('q-origin');
+        cells.push(cell);rail.append(cell);
+      }
+      track.append(rail);
       if(edit){
-        Object.assign(input,{type:'range',min:'-10',max:'10',step:'1'});
-        const choose=()=>{
-          if(get()!==Number(input.value)){set(Number(input.value));update();}
+        Object.assign(current,{type:'number',min:'-10',max:'10',step:'1',placeholder:'—'});
+        label(current,title+' от −10 до +10');
+        current.onfocus=()=>current.select();
+        current.oninput=()=>{
+          if(current.value==='')write(null);
+          else if(Number.isInteger(current.valueAsNumber)&&Math.abs(current.valueAsNumber)<=10)write(current.valueAsNumber);
         };
-        input.oninput=choose;
-        input.onclick=choose;
-        const zero=label(button('0',()=>{set(0);update();},'q-zero'),'Нейтрально · '+left+' / '+right);
-        rail.append(input);track.append(zero);
+        current.onblur=()=>{current.value=String(get()??'');};
+        current.onkeydown=e=>{
+          if(e.key==='Enter'){e.preventDefault();current.blur();}
+          if(e.key.startsWith('Arrow'))e.stopPropagation();
+        };
+        rail.tabIndex=0;rail.setAttribute('role','slider');rail.setAttribute('aria-valuemin','-10');rail.setAttribute('aria-valuemax','10');label(rail,title);
+        function choose(e){
+          const rect=rail.getBoundingClientRect();
+          write(Math.min(10,Math.max(-10,Math.floor((e.clientX-rect.left)*21/rect.width)-10)));
+        }
+        rail.onpointerdown=e=>{
+          if(e.button!==0||!e.isPrimary)return;
+          rail.setPointerCapture(e.pointerId);choose(e);
+        };
+        rail.onpointermove=e=>{if(rail.hasPointerCapture(e.pointerId))choose(e);};
+        rail.onkeydown=e=>{
+          const move={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:5,PageDown:-5}[e.key];
+          const target=move?Math.min(10,Math.max(-10,(get()??0)+move)):({Home:-10,End:10,'0':0,Enter:0,' ':0,Delete:null,Backspace:null})[e.key];
+          if(target===undefined)return;
+          e.preventDefault();e.stopPropagation();write(target);
+        };
+        track.append(label(button('0',()=>write(0),'q-zero'),'Нейтрально · '+title));
       }
       row.append(labels,track);
       sync.push(()=>{
         const n=get();
         if(edit){
-          input.value=String(n??0);
-          input.setAttribute('aria-valuetext',n==null?'Оценка не выставлена':fmt(n));
-        }
-        dot.hidden=n==null;dot.style.left=percent(n??0);
-        current.textContent=(self?'◆ ':'')+fmt(n);
+          if(document.activeElement!==current)current.value=String(n??'');
+          rail.setAttribute('aria-valuenow',String(n??0));
+          rail.setAttribute('aria-valuetext',n==null?'Оценка не выставлена':fmt(n));
+        }else current.textContent=(self?'◆ ':'')+fmt(n);
+        cells.forEach((cell,j)=>{
+          const level=j-10;
+          cell.classList.toggle('q-lit',n!==null&&level>=Math.min(n,0)&&level<=Math.max(n,0));
+          cell.classList.toggle('q-tip',n===level);
+        });
       });
       return row;
     }
-    Data.scales.forEach(([left,right],i)=>scales.append(slider(left,right,()=>value.scores[i],n=>{value.scores[i]=n;},self?.scores[i])));
+    Data.scales.forEach(([left,right],i)=>scales.append(meter(left,right,()=>value.scores[i],n=>{value.scores[i]=n;},self?.scores[i])));
     wrap.append(scales,el('strong','q-section','Координаты взглядов'));
     const layout=el('div','q-views'),frame=el('div','q-frame'),grid=el('div','q-map'),point=el('i','q-spot');
     const locate=(node,state)=>{
@@ -206,8 +267,8 @@
     function set(x,y){
       value.x=x;value.y=y;update();
     }
-    sliders.append(slider('−X Левый','Правый +X',()=>value.x,n=>{value.x=n;value.y??=0;},self?.x),
-      slider('−Y Либеральный','Авторитарный +Y',()=>value.y,n=>{value.x??=0;value.y=n;},self?.y));
+    sliders.append(meter('−X Левый','Правый +X',()=>value.x,n=>{value.x=n;value.y??=0;},self?.x),
+      meter('−Y Либеральный','Авторитарный +Y',()=>value.y,n=>{value.x??=0;value.y=n;},self?.y));
     if(edit){
       sliders.append(button('В центр',()=>set(0,0),'q-filter'),button('Снять оценку',()=>set(null,null),'q-filter'));
       grid.classList.add('q-interactive');grid.tabIndex=0;
@@ -231,37 +292,101 @@
     }
     sync.push(()=>locate(point,value));
     layout.append(frame,sliders);wrap.append(layout);
+    const issuers=['Программа «Объединение»','Завод «Ульм»','Чайнотаун','Бункер Большой Мамочки'];
+    const describe=d=>!d?'':!d.issuer.trim()?' · Место выдачи не указано':' · '+d.issuer+(d.fake?' · Подделка':' · Подлинник');
+    function documentFields(parent,mark){
+      const id=mark.id;
+      const fields=el('div','q-doc'),place=label(el('select'),mark.name+' · место выдачи');
+      const own=label(el('input'),mark.name+' · своё место выдачи');
+      const forgery=el('label','q-flag q-forgery'),fake=el('input');
+      Object.assign(own,{type:'text',placeholder:'Аванпост, город или организация',maxLength:120});
+      fake.type='checkbox';
+      forgery.append(fake,el('span','','Поддельный документ'));
+      for(const issuer of ['Выберите место выдачи',...issuers,'Свой вариант']){
+        const option=el('option','',issuer);
+        option.value=issuers.includes(issuer)?issuer:issuer==='Свой вариант'?'*':'';
+        place.append(option);
+      }
+      fields.append(el('span','q-detail','Где выдан документ'),place,own,forgery);
+      parent.append(fields);
+      let prev,custom='';
+      const data=()=>value.documents[id]??={issuer:'',fake:false};
+      fake.onchange=()=>{data().fake=fake.checked;update();};
+      own.oninput=()=>{custom=data().issuer=own.value;update();};
+      place.onchange=()=>{
+        data().issuer=place.value==='*'?custom:place.value;
+        update();
+        if(place.value==='*')own.focus();
+      };
+      sync.push(()=>{
+        const enabled=value.marks.includes(id);
+        const doc=enabled?data():null;
+        fields.hidden=!enabled;
+        if(doc&&prev!==doc){
+          custom=doc.issuer&&!issuers.includes(doc.issuer)?doc.issuer:'';
+          place.value=custom?'*':doc.issuer;
+        }
+        prev=doc;
+        if(doc){
+          fake.checked=doc.fake;
+          if(own.value!==custom)own.value=custom;
+        }
+        const manual=place.value==='*';
+        own.hidden=!manual;own.required=enabled&&manual;place.required=enabled;
+        place.disabled=!enabled;own.disabled=!enabled||!manual;
+        const missing=enabled&&(!doc.issuer.trim()||/[\p{Cc}\p{Cf}]/u.test(doc.issuer));
+        place.setAttribute('aria-invalid',String(missing&&!manual));
+        own.setAttribute('aria-invalid',String(missing&&manual));
+      });
+    }
     for(const category of new Set(Data.marks.map(m=>m.category))){
-      const options=el('div','q-marks');
+      const group=el('div','q-marks');
       for(const mark of Data.marks.filter(m=>m.category===category)){
-        const has=self?.marks.includes(mark.id),name=el('span','',mark.name);
+        const id=mark.id,has=self?.marks.includes(id),name=el('span','',mark.name);
         if(!edit){
-          const own=value.marks.includes(mark.id);
+          const own=value.marks.includes(id);
           if(!has&&!own)continue;
           const line=el('div','q-tag');line.append(name);
-          if(has)line.append(el('span','q-self','○ Конвоир'));
-          if(own)line.append(el('span',self?'q-gm':'q-self',self?'◆ Комиссия':'○ Конвоир'));
-          options.append(line);continue;
+          if(has)line.append(el('span','q-self','○ Конвоир'+describe(self.documents[id])));
+          if(own)line.append(el('span',self?'q-gm':'q-self',(self?'◆ Комиссия':'○ Конвоир')+describe(value.documents[id])));
+          group.append(line);continue;
         }
-        const item=el('label','q-flag'),check=el('input');check.type='checkbox';
+        const lock=required.includes(id)||blocked(id);
+        const container=el('div','q-option'),item=el('label','q-flag'),check=el('input');
+        check.type='checkbox';check.disabled=!!lock;
         check.onchange=()=>{
-          if(check.checked)value.marks.push(mark.id);
-          else value.marks=value.marks.filter(x=>x!==mark.id);
+          if(check.checked&&!value.marks.includes(id))value.marks.push(id);
+          if(!check.checked)value.marks=value.marks.filter(x=>x!==id);
           update();
         };
-        item.append(check,name);
+        item.append(check,name);container.append(item);
+        if(lock)name.append(el('small','q-info',required.includes(id)?'По сценарию':'Недоступно в этом сценарии'));
+        if(id==='implant')name.append(el('small','q-info','Нейроинтерфейс с точной диагностикой'));
         if(has){
           const flag=el('span','q-self','○');flag.title='Отмечено конвоиром';label(flag,flag.title);item.append(flag);
+          if(self.documents[id])container.append(el('div','q-doc-note q-self','Конвоир'+describe(self.documents[id])));
         }
-        options.append(item);sync.push(()=>check.checked=value.marks.includes(mark.id));
+        if(Data.documentIds.includes(id))documentFields(container,mark);
+        group.append(container);sync.push(()=>check.checked=value.marks.includes(id));
       }
-      if(!options.children.length)options.append(el('span','q-detail','Нет отметок'));
-      wrap.append(el('strong','q-section',category),options);
+      if(!group.children.length)group.append(el('span','q-detail','Нет отметок'));
+      wrap.append(el('strong','q-section',category),group);
+      if(category==='Транспорт'&&globalThis.PPKGarage?.mount){
+        const garage=el('div','q-garage');
+        wrap.append(garage);
+        let last=null;
+        sync.push(()=>{
+          const key=Data.transportIds.filter(id=>value.marks.includes(id)).join(' ');
+          if(key===last)return;
+          last=key;
+          globalThis.PPKGarage.mount(garage,[...value.marks]);
+        });
+      }
     }
-    host.replaceChildren(wrap);update(false);
+    host.replaceChildren(wrap);update(originalMarks!==value.marks.join(' '));
   }
   globalThis.PPKQualifications=Object.freeze({
-    blank:Data.blank,complete:Data.complete,title:Data.title,skills,summary,rating,
+    blank:Data.blank,complete:Data.complete,normalize:Data.normalize,documentsComplete:Data.documentsComplete,title:Data.title,skills,summary,rating,
     compare(host,player,committee){rating(host,committee||player,null,committee?player:null);}
   });
 })();

@@ -341,3 +341,27 @@ footer:has(#training:not([hidden])){min-height:max(59px,7vh)}
 .glass::after{z-index:1;transition:background-color .72s ease}
 body>:is(.rail,main,.sight){opacity:var(--dom-opacity,1)}
 @media(prefers-reduced-motion:reduce){.glass::after{transition:none}}
+
+/* The amber pair share the same matrix and phase as the blue network. */
+body.amber-node{
+ --signal:#ffce85;--line:#eab36357;--ice:#fff0d3;--dim:#d7b889;--ink:#1f1105;
+ color:var(--ice);accent-color:var(--signal);text-shadow:0 0 8px #f7ae4b29
+}
+.amber-node *{scrollbar-color:#906a3a #181309}
+.amber-node :focus-visible{outline-color:var(--signal)}
+.amber-node .glass{filter:sepia(1) saturate(2.5) hue-rotate(-8deg)}
+.amber-node .glass:after{background-color:#b67b140b}
+.amber-node :is(.brand,#route,#hub,.sight,#pulse,.radio-state,.online,#telemetry,#operator){color:var(--signal)}
+.amber-node #pulse{stroke:currentColor;filter:drop-shadow(0 0 5px #ffbb55)}
+.amber-node :is(#hub svg,.brand){filter:drop-shadow(0 0 4px #cf842571)}
+.amber-node #hub:before{background:linear-gradient(110deg,var(--signal),var(--line),var(--signal))}
+.amber-node #hub:after{background:linear-gradient(110deg,#5d401e,#150d03 70%)}
+.amber-node .sight:before,.amber-node .sight:after{filter:sepia(1) saturate(2.2)}
+.amber-node .control:not(.accent),.amber-node .paper :is(input,select),.amber-node .trade-controls :is(input,select){color:var(--ice);background:#211b14;border-color:var(--line)}
+.amber-node .trade-tabs [aria-pressed=true]{color:var(--signal);background:#382711;border-color:#dfa855}
+.amber-node :is(.trade-meta,.stock-info small,.stock-brand,.field-note){color:var(--dim)}
+.amber-node .trade-controls ::placeholder{color:#ae9577}
+.amber-node .stock-row{background:#180f08bb}
+.amber-node :is(.stock-row[open],.stock-row summary:hover,.paper summary:hover,.paper details[open] summary){background:#4429119e}
+.amber-node .stock-row summary strong{color:var(--ice)}
+.amber-node #alert{background:#231605;color:var(--ice)}

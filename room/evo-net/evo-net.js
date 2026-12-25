@@ -177,6 +177,7 @@
     window.PPKGraph.play(home&&!paused,reduced);
     window.PPKMatrix.state(home,paused,reduced);
     document.body.classList.toggle('inside',!home);
+    document.body.classList.toggle('amber-node',section==='tasks'||section==='trade');
     page.replaceChildren();updateDisplay();
     if(home)return;
     if(section==='self'&&data.character)sheet(data.character);
@@ -391,7 +392,7 @@
     },'reset-stock'));
     root.append(filters,meta,list);
     function show(){
-      const words=norm(shop.find).split(/\s+/);
+      const words=norm(shop.find).split(/\s+/),visible=[];
       list.replaceChildren();let total=0;
       for(const [g,index] of indexed){
         const regional=g.market[shop.place];
@@ -404,6 +405,8 @@
         info.append(el('small','', [db.types[g.type],g.companyName,g.line,g.rarity,g.unit].filter(Boolean).join(' · ')),
           el('p','',g.summary),el('b','',db.places[shop.place]+' · '+g.talons.join(' / ')),
           el('p','',regional.exchange),el('small','',g.where));
+        visible.push(g);
+        window.PPKShowcase?.mount(summary,info,visible,total,shop.place);
         row.append(summary,info);list.append(row);total++;
       }
       count.textContent='Позиций '+total+' / '+indexed.length;
@@ -528,7 +531,8 @@
   }
   $('hub').addEventListener('click',()=>go('home'));
   for(const node of document.querySelectorAll('[data-go]'))node.addEventListener('click',()=>go(node.dataset.go,0,node));
-  document.addEventListener('click',e=>{if(e.target.closest('button,summary')&&!e.target.closest('[data-go],#hub,.enroll'))audio?.play?.('evoKey');});
+  document.addEventListener('click',e=>{if(e.composedPath().some(n=>n.classList?.contains?.('enroll')))return;
+    if(e.target.closest('button,summary')&&!e.target.closest('[data-go],#hub'))audio?.play?.('evoKey');});
   const modal=()=>document.querySelector('dialog[open]');
   function leanBack(){
     if(!paused&&room&&!modal()){

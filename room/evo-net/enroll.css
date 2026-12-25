@@ -126,7 +126,7 @@ body[data-species="Искусственный"] .glass{filter:grayscale(.94)}
 .en-landscape,.en-route{display:block;width:100%;height:clamp(95px,17vh,245px);object-fit:cover;mask-image:linear-gradient(165deg,transparent -26%,black 40%,black 83%,transparent);border-bottom:1px solid var(--line);clip-path:polygon(15px 0,100% 0,100% calc(100% - 15px),calc(100% - 15px) 100%,0 100%,0 15px)}
 .en-route{height:auto;background:linear-gradient(110deg,var(--en-fog),#0108148c);color:var(--signal)}
 .en-route svg{display:block;width:100%}
-.en-landscape[data-id=courier]{object-position:center 25%}
+
 .en-prose,.en-stores{line-height:1.72;white-space:pre-wrap;color:var(--ice);tab-size:2}
 .en-grant{color:var(--signal);font-size:.9em;padding:3px 8px;border:1px solid var(--line)}
 .en-cargo{min-height:0;min-width:0}
@@ -239,3 +239,46 @@ body[data-species="Искусственный"] .glass{filter:grayscale(.94)}
  body,.en-avatar:after,.en-well[data-turn] .en-step,.en-species button,.glass{animation:none;transition:none}
 }
 .en-cargo .ld24.ld-application{height:clamp(535px,60dvh,780px);overscroll-behavior:auto}
+
+/* A field is a bank of illuminated cells. Only the border moves during typing. */
+.en-field>.en-frame{position:relative;display:block;min-width:0;width:100%;isolation:isolate;--rim:color-mix(in srgb,var(--signal) 32%,transparent)}
+.en-frame:before,.en-frame:after{content:'';position:absolute;pointer-events:none;z-index:1}
+.en-frame:before{top:0;left:0;bottom:0;width:3px;background:repeating-linear-gradient(to bottom,var(--rim) 0 4px,transparent 4px 6px)}
+.en-frame:after{bottom:0;right:13px;width:33px;height:4px;background:repeating-linear-gradient(90deg,var(--rim) 0 4px,transparent 4px 6px)}
+.en-frame[data-set]:before,.en-frame:focus-within{--rim:var(--signal)}
+.en-field .en-frame :is(input,textarea,select){display:block;padding-left:17px;border-color:var(--rim);border-left:none;background:radial-gradient(circle at center,color-mix(in srgb,var(--signal) 9%,transparent) 0 .7px,transparent .9px) 0 0/5px 5px,linear-gradient(112deg,#03090dcf,#060913a6)}
+.en-field .en-frame :is(input,textarea,select):focus{outline:none;background-color:var(--en-fog);box-shadow:inset 4px 0 14px var(--line),0 0 13px #0004}
+.en-field .en-frame [aria-invalid=true]{border-color:#ffad83}
+.en-bits{width:3px;height:3px;opacity:0;position:absolute;pointer-events:none;left:var(--pos,0%);bottom:1px;background:var(--signal);color:var(--signal);box-shadow:-5px -5px,5px 0,10px -6px,15px -2px,19px -10px,23px -3px,10px -13px,3px -16px}
+.en-meter{height:7px;margin-top:-8px;margin-bottom:-7px;background:linear-gradient(to right,var(--signal) var(--fill),var(--line) var(--fill));mask-image:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 8px)}
+.en-classes{grid-column:1/-1;display:grid;gap:12px;padding:14px 0 18px;border-block:1px solid var(--line)}
+.en-classes>strong{text-transform:uppercase;letter-spacing:.14em;color:var(--signal)}
+.en-types{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px}
+.en-types button{position:relative;justify-content:start;padding:9px;min-height:54px;gap:8px;font-size:.95em}
+.en-types button:before{content:attr(data-code);font-size:.77em;opacity:.66}
+.en-types button[aria-pressed=true]{background:var(--ice);color:var(--ink);box-shadow:inset 0 -4px 0 var(--dim)}
+.en-classes .en-field{grid-column:1/-1}
+.en-zoom{position:relative;display:block;width:100%;padding:0;cursor:zoom-in}
+.en-zoom small{position:absolute;bottom:7px;right:13px;color:#e3eef3;background:#000a;padding:3px 7px;font:11px var(--code);letter-spacing:.05em}
+.en-zoom:hover small,.en-zoom:focus-visible small{color:var(--signal)}
+.en-zoom .en-landscape{height:clamp(155px,24vh,305px);transition:filter .25s}
+.en-zoom:hover .en-landscape{filter:brightness(1.09)}
+.en-landscape[data-id=courier]{object-position:50% 15%}
+.en-landscape[data-id=seed]{object-position:50% 37%}
+.en-landscape[data-id=tribe]{object-position:50% 43%}
+.en-landscape[data-id=custom]{object-position:50% 36%}
+.en-landscape[data-id=veteran]{object-position:50% 47%}
+.en-dialog.en-view{width:min(96vw,1350px);padding:16px;gap:12px}
+.en-original{display:block;width:100%;max-height:65vh;object-fit:contain}
+.en-view .en-tools{margin:0}
+@media(max-width:620px){
+ .en-types{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .en-types button{min-height:44px}
+ .en-zoom .en-landscape{height:clamp(130px,38vw,180px)}
+ .en-landscape[data-id=courier]{object-position:50% 11%}
+}
+/* Keep the changing emblem in sight while browsing a long list. */
+@media(min-width:950px) and (min-height:790px){
+ .enroll[data-section=career] .q-box>div:first-child{position:sticky;top:0;z-index:3;align-self:start;background:linear-gradient(100deg,var(--en-fog),#030b13 95%);box-shadow:0 10px 20px #0005}
+ .enroll[data-section=career] .q-grid button{scroll-margin-top:245px}
+}

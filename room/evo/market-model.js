@@ -10,7 +10,7 @@
     Object.keys(value).length===keys.length && keys.every(k=>Object.hasOwn(value,k));
   const balanceKeys=['id','name','amount','color'];
   const itemKeys=['name','grams','ml','w','h','qty','equip','note'];
-  const itemProps=['image','pockets'];
+  const itemProps=['image','pockets','shape','rot','flip'];
   const columns=10, defaultRows=8;
   // The stable talon id preserves offer references and the old general balance.
   const currencies=[
@@ -27,21 +27,24 @@
     return {wallet:currencies.map(([id,name,color])=>({id,name,color,amount:grants?.[id]??0})),
       offers:[],locked:false,gmRows:defaultRows};
   }
-  // Lots occupy their real item rectangles. Stock is a number of identical
-  // lots; buying a unit leaves the other rectangles exactly where they were.
+  // Lots occupy the same cells as unpacked items. Stock is a number of identical
+  // lots; buying a unit leaves the other lots exactly where they were.
   function pack(offers,rows,fixed=true) {
-    const cells=new Uint8Array(columns*rows),positions=new Map();
+    const cells=new Uint8Array(columns*rows),positions=new Map(),parts=new Map();
     function fits(o,x,y) {
-      if(!number(x,0,columns-o.w)||!number(y,0,rows-o.h))return false;
-      for(let j=y;j<y+o.h;j++)for(let i=x;i<x+o.w;i++)if(cells[j*columns+i])return false;
+      const {w,h}=parts.get(o);
+      if(!number(x,0,columns-w)||!number(y,0,rows-h))return false;
+      for(const [a,b] of parts.get(o).mask)if(cells[(y+b)*columns+x+a])return false;
       return true;
     }
     function put(o,x,y) {
       positions.set(o,{...o,gx:x,gy:y});
-      for(let j=y;j<y+o.h;j++)cells.fill(1,j*columns+x,j*columns+x+o.w);
+      for(const [a,b] of parts.get(o).mask)cells[(y+b)*columns+x+a]=1;
     }
     for(const o of offers){
       if(!number(o.w,1,columns)||!number(o.h,1,10))return null;
+      const [w,h]=globalThis.PPKInventoryModel.size(o);
+      parts.set(o,{w,h,mask:globalThis.PPKInventoryModel.cells(o)});
       if(fixed&&(o.gx!==undefined||o.gy!==undefined)){
         if(!fits(o,o.gx,o.gy))return null;
         put(o,o.gx,o.gy);
@@ -50,7 +53,8 @@
     for(const o of offers){
       if(positions.has(o))continue;
       let found=false;
-      for(let y=0;y<=rows-o.h&&!found;y++)for(let x=0;x<=columns-o.w;x++){
+      const {w,h}=parts.get(o);
+      for(let y=0;y<=rows-h&&!found;y++)for(let x=0;x<=columns-w;x++){
         if(fits(o,x,y)){put(o,x,y);found=true;break;}
       }
       if(!found)return null;

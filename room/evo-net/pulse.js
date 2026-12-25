@@ -8,7 +8,9 @@
     audio.preload = 'auto';
     return audio;
   });
-  // Six short UI sounds from Kenney Interface Sounds, CC0. Load on first use.
+  // The application shares one soft glass transient, with different decay times.
+  // Remixed select_001, glass_001, bong_001 and tick_001 from Kenney Interface Sounds, CC0.
+  // https://github.com/Calinou/kenney-interface-sounds
   const cues = {select:'click',next:'maximize',back:'minimize',save:'drop',submit:'confirmation',error:'error'};
   const samples = new Map();
   let volume = .8;
@@ -19,11 +21,15 @@
     clip.currentTime = 0;
     clip.play().catch(() => {});
   }
+  let lastCue=-Infinity;
   window.EvoCue = kind => {
     if (!Object.hasOwn(cues, kind) || !enabled || !volume || document.hidden) return;
-    if (!samples.has(kind)) samples.set(kind, new Audio('cues/' + cues[kind] + '_001.wav'));
+    const now=performance.now();
+    if(kind==='select'&&now-lastCue<78)return;
+    lastCue=now;
+    if (!samples.has(kind)) samples.set(kind, new Audio('cues/' + cues[kind] + '_001.wav?v=31'));
     const clip = samples.get(kind);
-    clip.volume = volume * .28;
+    clip.volume = volume * .37;
     play(clip);
   };
   let active, enabled = window === window.parent;
@@ -35,7 +41,7 @@
     enabled = profile.sound !== false;
     const gain = Number.isFinite(profile.volume) ? Math.min(1, Math.max(0, profile.volume)) : .8;
     volume = gain;
-    for (const clip of samples.values()) clip.volume = volume * .28;
+    for (const clip of samples.values()) clip.volume = volume * .37;
     for (const clip of clips) clip.volume = gain;
     if (!enabled || gain === 0) stop();
   }
@@ -48,5 +54,14 @@
     }
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  // Wait until explicit actions (navigation, submit, validation) have had
+  // their turn. Never double up, even when a click replaces its own DOM.
+  document.addEventListener('click',e=>{
+    const path=e.composedPath();
+    if(path.some(n=>n.classList?.contains('enroll'))&&path.some(n=>n.matches?.('button,summary,input[type=checkbox],input[type=radio]')))window.EvoCue('select');
+  });
+  document.addEventListener('change',e=>{
+    if(e.target.closest?.('.enroll')&&e.target.matches('select,input[type=range]'))window.EvoCue('select');
+  });
   window.EvoPulse = back => play(clips[back ? 1 : 0]);
 })();
