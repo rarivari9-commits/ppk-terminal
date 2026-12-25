@@ -6,14 +6,14 @@
   <meta name="color-scheme" content="dark">
   <title>EVO-5 · Сеть конвоиров</title>
   <link rel="preload" href="plex.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="evo-net.css?v=31">
+  <link rel="stylesheet" href="evo-net.css?v=32">
   <link rel="stylesheet" href="../evo/body.css?v=31">
   <link rel="stylesheet" href="../evo/inventory.css?v=31">
   <link rel="stylesheet" href="../evo/market.css?v=31">
   <link rel="stylesheet" href="../evo/garage.css?v=31">
   <script defer src="../evo/garage.js?v=31"></script>
   <link rel="stylesheet" href="../evo/qualifications.css?v=31">
-  <link rel="stylesheet" href="enroll.css?v=31">
+  <link rel="stylesheet" href="enroll.css?v=32">
   <script defer src="../public-room.js?v=25"></script>
   <script defer src="../private-api.js"></script>
   <script defer src="../terminal-session.js?v=24"></script>
@@ -23,18 +23,19 @@
   <script defer src="../evo/market.js?v=31"></script>
   <script defer src="../evo/inventory.js?v=31"></script>
   <script defer src="../evo/swipe.js?v=31"></script>
-  <script defer src="catalog.js?v=29"></script>
+  <script defer src="catalog.js?v=32"></script>
   <script defer src="../hologram.js?v=29"></script>
-  <script defer src="pulse.js?v=31"></script>
-  <script defer src="matrix.js?v=31"></script>
-  <script defer src="graph.js?v=29"></script>
+  <script defer src="pulse.js?v=32"></script>
+  <script defer src="matrix.js?v=32"></script>
+  <script defer src="graph.js?v=32"></script>
   <script defer src="../evo/qualifications-data.js?v=31"></script>
   <script defer src="../evo/enrollment-model.js?v=31"></script>
   <script defer src="../evo/qualifications.js?v=31"></script>
-  <script defer src="enroll.js?v=31.1"></script>
-  <link rel="stylesheet" href="showcase.css?v=31">
-  <script defer src="showcase.js?v=31"></script>
-  <script defer src="evo-net.js?v=31"></script>
+  <script defer src="enroll.js?v=32"></script>
+  <link rel="stylesheet" href="showcase.css?v=32">
+  <script defer src="showcase.js?v=32"></script>
+  <script defer src="stock.js?v=32"></script>
+  <script defer src="evo-net.js?v=32"></script>
 </head>
 <body>
   <div class="glass" aria-hidden="true"><canvas id="terrain"></canvas></div>
@@ -63,6 +64,8 @@
       <button class="node" data-go="files"><span class="core"></span><strong>Архив</strong></button>
       <button class="node station" data-go="trade"><span class="core"></span><strong>Торговля</strong></button>
       <button class="node station" data-go="tasks"><span class="core"></span><strong>Задания</strong></button>
+      <button class="node station" data-go="garage" aria-label="Кастомизация транспорта"><span class="core"></span><strong>Транспорт</strong></button>
+      <button class="node station" data-go="armory" aria-label="Кастомизация оружия"><span class="core"></span><strong>Оружие</strong></button>
     </section>
     <div id="page" hidden></div>
     <div id="alert" role="status" hidden></div>

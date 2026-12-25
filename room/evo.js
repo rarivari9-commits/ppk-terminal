@@ -5,26 +5,27 @@ window.PPKEvoDisplay=(()=>{
   canvas.width=600;canvas.height=440;
   const c=canvas.getContext('2d');
   let revision=0;
-  const pages={home:'СЕТЬ',files:'АРХИВ',team:'РЕЕСТР',health:'СОСТОЯНИЕ',pack:'ИНВЕНТАРЬ',login:'АНКЕТА',trade:'ТОРГОВЛЯ',tasks:'ЗАДАНИЯ'};
+  const pages={home:'СЕТЬ',files:'АРХИВ',team:'РЕЕСТР',health:'СОСТОЯНИЕ',pack:'ИНВЕНТАРЬ',login:'АНКЕТА',trade:'ТОРГОВЛЯ',tasks:'ЗАДАНИЯ',garage:'ТРАНСПОРТ',armory:'ОРУЖИЕ'};
   function show(page='home',points){
     if(!Object.hasOwn(pages,page))return;
     c.setTransform(2,0,0,2,0,0);
-    c.fillStyle='#061522';c.fillRect(0,0,300,220);
+    const warm=['trade','tasks','garage','armory'].includes(page);
+    c.fillStyle=warm?'#201509':'#061522';c.fillRect(0,0,300,220);
     for(let i=0;i<300;i+=4)for(let j=0;j<220;j+=4){
       const offset=j-132-33*Math.cos(i*.021)-13*Math.sin(.056*i);
-      c.fillStyle='rgba(104,199,255,'+(.055+.52/(1+offset*offset*.0017)*(.55+.45*Math.sin(offset*.39+i*.021)))+')';
+      c.fillStyle=(warm?'rgba(255,185,88,':'rgba(104,199,255,')+(.055+.52/(1+offset*offset*.0017)*(.55+.45*Math.sin(offset*.39+i*.021)))+')';
       c.fillRect(i,j,3,3);
     }
-    c.fillStyle='#94e3ff';c.textAlign='left';c.font='bold 23px monospace';c.fillText('EVO-5',16,32);
+    c.fillStyle=warm?'#ffdc9b':'#94e3ff';c.textAlign='left';c.font='bold 23px monospace';c.fillText('EVO-5',16,32);
     c.textAlign='right';c.font='bold 17px monospace';c.fillText(pages[page],282,32);
-    c.fillStyle='#367199';c.fillRect(16,43,266,2);
-    c.strokeStyle='#5eafe4';c.lineWidth=2;
+    c.fillStyle=warm?'#9c6528':'#367199';c.fillRect(16,43,266,2);
+    c.strokeStyle=warm?'#e7ae65':'#5eafe4';c.lineWidth=2;
     if(page==='home'){
-      const nodes=Array.isArray(points)&&points.length===5&&points.every(a=>Array.isArray(a)&&a.length===2&&a.every(n=>Number.isFinite(n)&&n>=0&&n<=1))?
-          points:[[.32,.25],[.48,.61],[.16,.65],[.74,.29],[.82,.64]];
+      const nodes=Array.isArray(points)&&points.length===7&&points.every(a=>Array.isArray(a)&&a.length===2&&a.every(n=>Number.isFinite(n)&&n>=0&&n<=1))?
+          points:[[.258,.205],[.111,.641],[.395,.708],[.602,.268],[.854,.187],[.646,.702],[.887,.617]];
       const pos=nodes.map(([x,y])=>[16+x*268,58+y*145]);
       c.beginPath();for(const [x,y] of pos.slice(0,3))c.lineTo(x,y);c.closePath();c.stroke();
-      c.beginPath();c.moveTo(...pos[3]);c.lineTo(...pos[4]);c.strokeStyle='#e7ae65';c.stroke();c.strokeStyle='#5eafe4';
+      c.beginPath();for(const i of [3,4,6,5])c.lineTo(...pos[i]);c.closePath();c.strokeStyle='#e7ae65';c.stroke();c.strokeStyle='#5eafe4';
       c.fillStyle='#beefff';
       for(const [i,[x,y]] of pos.entries()){
         if(i===3){c.fillStyle='#ffdc9b';c.strokeStyle='#e7ae65';}
@@ -46,7 +47,7 @@ window.PPKEvoDisplay=(()=>{
         }else c.fillRect(128,68+j*19,150-j%3*25,6);
       }
     }else{
-      c.fillStyle='#6eb6df';
+      c.fillStyle=warm?'#e7ae65':'#6eb6df';
       for(let j=0;j<5;j++){c.strokeRect(18,62+j*29,13,13);c.fillRect(46,66+j*29,215-j%3*14,6);}
     }
     c.fillStyle='#00081042';for(let j=0;j<220;j+=4)c.fillRect(0,j,300,1);

@@ -8,11 +8,15 @@
     audio.preload = 'auto';
     return audio;
   });
-  // The application shares one soft glass transient, with different decay times.
-  // Remixed select_001, glass_001, bong_001 and tick_001 from Kenney Interface Sounds, CC0.
-  // https://github.com/Calinou/kenney-interface-sounds
+  // Short key travel and release. Source: Kenney UI Audio (CC0), edited from
+  // click1/2/5 and switch8/9. https://github.com/Calinou/kenney-ui-audio
   const cues = {select:'click',next:'maximize',back:'minimize',save:'drop',submit:'confirmation',error:'error'};
-  const samples = new Map();
+  const samples = new Map(Object.entries(cues).map(([kind,name])=>{
+    const clip=new Audio('cues/'+name+'_001.wav?v=32');
+    clip.preload='auto';
+    return [kind,clip];
+  }));
+  const keyGain=.43;
   let volume = .8;
   function play(clip) {
     if (!enabled || document.hidden || !volume) return;
@@ -25,11 +29,10 @@
   window.EvoCue = kind => {
     if (!Object.hasOwn(cues, kind) || !enabled || !volume || document.hidden) return;
     const now=performance.now();
-    if(kind==='select'&&now-lastCue<78)return;
+    if(kind==='select'&&now-lastCue<105)return;
     lastCue=now;
-    if (!samples.has(kind)) samples.set(kind, new Audio('cues/' + cues[kind] + '_001.wav?v=31'));
     const clip = samples.get(kind);
-    clip.volume = volume * .37;
+    clip.volume = volume * keyGain;
     play(clip);
   };
   let active, enabled = window === window.parent;
@@ -41,7 +44,7 @@
     enabled = profile.sound !== false;
     const gain = Number.isFinite(profile.volume) ? Math.min(1, Math.max(0, profile.volume)) : .8;
     volume = gain;
-    for (const clip of samples.values()) clip.volume = volume * .37;
+    for (const clip of samples.values()) clip.volume = volume * keyGain;
     for (const clip of clips) clip.volume = gain;
     if (!enabled || gain === 0) stop();
   }
@@ -58,10 +61,10 @@
   // their turn. Never double up, even when a click replaces its own DOM.
   document.addEventListener('click',e=>{
     const path=e.composedPath();
-    if(path.some(n=>n.classList?.contains('enroll'))&&path.some(n=>n.matches?.('button,summary,input[type=checkbox],input[type=radio]')))window.EvoCue('select');
+    if(path.some(n=>n.matches?.('.enroll,.en-dialog,.trade-index'))&&path.some(n=>n.matches?.('button,summary,input[type=checkbox],input[type=radio]')))window.EvoCue('select');
   });
   document.addEventListener('change',e=>{
-    if(e.target.closest?.('.enroll')&&e.target.matches('select,input[type=range]'))window.EvoCue('select');
+    if(e.target.closest?.('.enroll,.en-dialog,.trade-index')&&e.target.matches('select,input[type=range]'))window.EvoCue('select');
   });
   window.EvoPulse = back => play(clips[back ? 1 : 0]);
 })();

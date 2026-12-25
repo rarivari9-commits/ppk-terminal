@@ -4,15 +4,17 @@
   'use strict';
   const field=document.getElementById('nodes'), lines=document.getElementById('threads');
   const points=[...field.querySelectorAll('.node')].map((node,i)=>({node,i,x:0,y:0,label:node.querySelector('strong')}));
-  const pairs=[[0,1],[1,2],[2,0],[3,4]];
-  const wide=[[.31,.20],[.145,.65],[.483,.65],[.743,.26],[.84,.685]];
-  const narrow=[[.5,.098],[.247,.405],[.763,.405],[.245,.762],[.755,.762]];
+  const pairs=[[0,1],[1,2],[2,0],[3,4],[4,6],[6,5],[5,3]];
+  const wide=[[.258,.205],[.111,.641],[.395,.708],[.602,.268],[.854,.187],[.646,.702],[.887,.617]];
+  const narrow=[[.5,.077],[.245,.304],[.755,.304],[.245,.558],[.755,.558],[.245,.805],[.755,.805]];
   const glyphs=[
     [0x078,0x0cc,0x0cc,0x0cc,0x078,0x000,0x0fc,0x186,0x102,0x102],
     [0x000,0x1ce,0x252,0x252,0x1ce,0x000,0x1ce,0x252,0x252,0x000],
     [0x000,0x3ff,0x201,0x3ff,0x102,0x13a,0x102,0x102,0x1fe,0x000],
     [0x008,0x004,0x3fe,0x004,0x008,0x040,0x080,0x1ff,0x080,0x040],
-    [0x0f0,0x1fe,0x102,0x102,0x10a,0x152,0x122,0x102,0x1fe,0x000]
+    [0x0f0,0x1fe,0x102,0x102,0x10a,0x152,0x122,0x102,0x1fe,0x000],
+    [0x000,0x0fc,0x102,0x102,0x3ff,0x201,0x2cd,0x201,0x3ff,0x186],
+    [0x000,0x000,0x204,0x3ff,0x3fe,0x148,0x178,0x180,0x300,0x000]
   ];
   let w=0,h=0,mode='',grab,dragged,running=false,raf=0,prev=-100,ctx,quiet=false,layout,pointer=null;
   const clamp=(n,min,max)=>Math.max(min,Math.min(n,Math.max(min,max)));
@@ -41,7 +43,18 @@
       mode=next;layout=portrait?narrow:wide;
       if(reset!==true)try{
         const list=JSON.parse(localStorage.getItem(key()));
-        if(Array.isArray(list)&&list.length===points.length&&list.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(n=>Number.isFinite(n)&&n>=0&&n<=1)))layout=list;
+        if(Array.isArray(list)&&[5,points.length].includes(list.length)&&list.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(n=>Number.isFinite(n)&&n>=0&&n<=1))){
+          // Keep the five old anchors, choosing clear spaces for both new nodes.
+          for(let i=list.length;i<points.length;i++){
+            const choices=portrait?[[.24,.55],[.76,.55],[.24,.25],[.76,.25],[.24,.86],[.76,.86]]:
+              [[.62,.27],[.88,.27],[.62,.69],[.88,.69],[.74,.47],[.53,.39],[.93,.44]];
+            const free=([x,y])=>list.every(([a,b])=>Math.abs(a-x)*w>Math.min(w*.42,195)||Math.abs(b-y)*h>points[0].node.offsetWidth+48);
+            const pos=[layout[i],...choices].find(free);
+            if(!pos)break;
+            list.push(pos);
+          }
+          if(list.length===points.length)layout=list;
+        }
       }catch{}
     }
     const scale=Math.min(1.5,devicePixelRatio||1);
@@ -109,7 +122,7 @@
   function tick(t){
     raf=0;if(!running||document.hidden)return;
     if(grab||quiet||t-prev>=32){
-      if(!quiet&&!window.PPKMatrix?.moving)drift(t);
+      if(!quiet)drift(t);
       draw(t);prev=t;
     }
     if(!quiet||grab)wake();

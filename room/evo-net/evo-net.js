@@ -4,7 +4,8 @@
   const api=window.PPKPrivateAPI?.forRole('player');
   const session=window.PPKTerminalSession;
   const page=$('page');
-  const titles={home:'Сеть конвоиров',self:'Личное дело',team:'Действующий состав',files:'Прошлые сезоны',trade:'Торговля',tasks:'Задания'};
+  const titles={home:'Сеть конвоиров',self:'Личное дело',team:'Действующий состав',files:'Прошлые сезоны',trade:'Торговля',tasks:'Задания',garage:'Транспорт',armory:'Оружие'};
+  const amber=new Set([...document.querySelectorAll('.node.station')].map(node=>node.dataset.go));
   let room=null, audio=null, paused=false, training=false, reduced=false;
   try {
     if (parent!==window && parent.PPKCollection?.evo) {
@@ -177,7 +178,7 @@
     window.PPKGraph.play(home&&!paused,reduced);
     window.PPKMatrix.state(home,paused,reduced);
     document.body.classList.toggle('inside',!home);
-    document.body.classList.toggle('amber-node',section==='tasks'||section==='trade');
+    document.body.classList.toggle('amber-node',amber.has(section));
     page.replaceChildren();updateDisplay();
     if(home)return;
     if(section==='self'&&data.character)sheet(data.character);
@@ -187,6 +188,16 @@
       if(section==='trade')trading(data.character);
       else if(!data.character)locked();
       else tasks();
+    } else if(section==='garage'||section==='armory'){
+      const bay=el('section','workshop');
+      bay.append(el('span','bay-icon'));
+      const icon=el('canvas');
+      icon.width=icon.height=40;icon.setAttribute('aria-hidden','true');
+      icon.getContext('2d').drawImage(document.querySelector('[data-go='+section+'] canvas'),0,0);
+      bay.firstChild.append(icon);
+      bay.append(el('h1','',section==='garage'?'Кастомизация транспорта':'Кастомизация оружия'),
+        el('p','','Мастерская ещё не открыта.'));
+      page.append(bay);
     } else directory(section==='files');
   }
   function enrollmentApi(){
@@ -330,7 +341,7 @@
   }
   // The old trade archive describes local supply. Only offers signed by the
   // room's market endpoint can change a character's money or inventory.
-  const shop={place:'chinatown',type:'',supply:'',find:'',tab:'catalog'};
+  const shop={place:'chinatown',type:'',supply:'',find:'',tab:'catalog',order:'archive',item:'',scroll:0,detail:false};
   function trading(character) {
     const paper=el('section','paper trading'),head=title('Торговля','','h1'),market=el('div','exchange');
     const tabs=el('div','trade-tabs');
@@ -343,8 +354,15 @@
       }
       head.append(tabs,button('Инвентарь →',()=>go('self',1)));
     }
-    paper.append(head,market);page.append(paper);
-    if(shop.tab==='catalog'){directoryOfGoods(market);return;}
+    if(character)paper.append(head);
+    paper.append(market);page.append(paper);
+    if(shop.tab==='catalog'){
+      paper.classList.add('stock-page');
+      if(!window.PPKCatalog?.goods||!window.PPKShowcase||!window.PPKStock){
+        market.append(el('p','field-note','Не удалось загрузить каталог. Обновите страницу.'));return;
+      }
+      inv=window.PPKStock.mount(market,shop,{el,button});return;
+    }
     const inventory=window.PPKInventoryModel.upgrade(structuredClone(character.inventory));
     const problem=window.PPKInventoryModel.validate(inventory);
     if(problem){market.textContent=problem;return;}
@@ -363,57 +381,6 @@
           throw e;
         }finally{clearTimeout(timer);saving=false;}
       }});
-  }
-
-  function directoryOfGoods(root){
-    root.classList.add('trade-index');
-    const db=window.PPKCatalog;
-    if(!db?.goods){root.append(el('p','field-note','Не удалось загрузить каталог. Обновите страницу.'));return;}
-    const filters=el('div','trade-controls'),search=el('input'),count=el('span'),list=el('div','stock');
-    const levels=['В избытке','В наличии','Мало','Дефицит','Нет сведений'];
-    const norm=s=>s.toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
-    const indexed=db.goods.map(g=>[g,norm([g.name,g.companyName,g.company,g.line,g.summary,g.where,g.type,db.types[g.type],...g.aliases,...g.tags,...g.talons].join(' '))]);
-    function select(key,label,options){
-      const input=el('select');input.setAttribute('aria-label',label);
-      for(const [id,name] of options)input.add(new Option(name,id));
-      input.value=shop[key];input.addEventListener('change',()=>{shop[key]=input.value;show();});filters.append(input);
-      return input;
-    }
-    search.type='search';search.placeholder='Название, марка, назначение…';search.value=shop.find;
-    search.setAttribute('aria-label','Поиск товара');search.addEventListener('input',()=>{shop.find=search.value;show();});
-    filters.append(search);
-    select('place','Аванпост',Object.entries(db.places));
-    const cat=select('type','Категория',[['','Все категории'],...Object.entries(db.types)]);
-    const supply=select('supply','Наличие',[['','Любое наличие'],...Object.entries(levels)]);
-    count.setAttribute('role','status');
-    const meta=el('div','trade-meta');
-    meta.append(count,button('Сбросить фильтры',()=>{
-      shop.type=cat.value=shop.supply=supply.value=shop.find=search.value='';show();search.focus();
-    },'reset-stock'));
-    root.append(filters,meta,list);
-    function show(){
-      const words=norm(shop.find).split(/\s+/),visible=[];
-      list.replaceChildren();let total=0;
-      for(const [g,index] of indexed){
-        const regional=g.market[shop.place];
-        if((shop.type&&shop.type!==g.type)||(shop.supply&&Number(shop.supply)!==regional.level)||!words.every(x=>index.includes(x)))continue;
-        const row=el('details','stock-row'),summary=el('summary');
-        const status=el('span','stock-level',levels[regional.level]);status.dataset.level=regional.level;
-        const name=el('strong','',g.name);
-        summary.append(el('span','stock-class',g.type),name,el('span','stock-brand',g.companyName||g.company),status);
-        const info=el('div','stock-info');
-        info.append(el('small','', [db.types[g.type],g.companyName,g.line,g.rarity,g.unit].filter(Boolean).join(' · ')),
-          el('p','',g.summary),el('b','',db.places[shop.place]+' · '+g.talons.join(' / ')),
-          el('p','',regional.exchange),el('small','',g.where));
-        visible.push(g);
-        window.PPKShowcase?.mount(summary,info,visible,total,shop.place);
-        row.append(summary,info);list.append(row);total++;
-      }
-      count.textContent='Позиций '+total+' / '+indexed.length;
-      if(!total)list.append(el('p','field-note','Ничего не найдено. Измените запрос или сбросьте фильтры.'));
-      list.scrollTop=0;
-    }
-    show();
   }
 
   function sheet(character) {
@@ -531,7 +498,7 @@
   }
   $('hub').addEventListener('click',()=>go('home'));
   for(const node of document.querySelectorAll('[data-go]'))node.addEventListener('click',()=>go(node.dataset.go,0,node));
-  document.addEventListener('click',e=>{if(e.composedPath().some(n=>n.classList?.contains?.('enroll')))return;
+  document.addEventListener('click',e=>{if(e.composedPath().some(n=>n.matches?.('.enroll,.en-dialog,.trade-index')))return;
     if(e.target.closest('button,summary')&&!e.target.closest('[data-go],#hub'))audio?.play?.('evoKey');});
   const modal=()=>document.querySelector('dialog[open]');
   function leanBack(){

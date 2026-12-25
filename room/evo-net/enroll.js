@@ -424,22 +424,13 @@
       if(big){input.rows=lines;input.spellcheck=true;input.lang='ru';}
       if(key==='discord'){input.autocapitalize='none';input.spellcheck=false;}
       input.value=value??'';
-      const shell=el('span','en-frame'),strip=el('i','en-bits');
-      strip.setAttribute('aria-hidden','true');
-      function write(){
-        const count=String(input.value).length;
-        strip.style.setProperty('--pos',(count%28)*3.4+'%');
-        shell.toggleAttribute('data-set',count>0);
-        if(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches&&!document.body.classList.contains?.('reduced-effects')){
-          strip.animate?.([{opacity:1,transform:'translate(0,0)'},{opacity:0,transform:'translate(10px,-10px)'}],{duration:420,easing:'steps(6,end)'});
-        }
-      }
-      shell.append(input,strip);
+      const shell=el('span','en-frame');
+      shell.append(input);
       shell.toggleAttribute('data-set',!!input.value);
       label.append(caption,shell);if(help)label.append(el('small','',help));
       input.addEventListener(list?'change':'input',()=>{
         const val=number&&input.value!==''?Number(input.value):input.value;
-        input.removeAttribute('aria-invalid');write();
+        input.removeAttribute('aria-invalid');shell.toggleAttribute('data-set',!!input.value);
         if(!custom)f[key]=val;
         onEdit?.(val);
         changed();

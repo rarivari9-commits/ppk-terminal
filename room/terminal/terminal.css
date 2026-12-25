@@ -96,3 +96,47 @@ h1,h2,p,figure{margin:0}
 }
 @media(max-height:430px){.screen{padding-block:9px}.ribbon{padding-bottom:7px}.welcome h2{font-size:1.15rem}.phosphor-mark{width:140px}.welcome p{margin-top:1px}#controls{padding-top:5px}#shell{min-height:34px;padding-block:1px}.statusline{margin-top:4px}}
 .entry:last-child{min-height:100%}
+
+/* Training is part of the status line so it never sits on top of a record. */
+.statusline:has(#step-away:not([hidden])){
+ display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;margin-top:12px
+}
+#step-away{
+ --band:17px;position:relative;display:flex;align-items:center;gap:12px;isolation:isolate;
+ color:#dcfff6;text-align:left;border:0;background:none;text-transform:none;letter-spacing:0;
+ padding:6px 26px;text-shadow:0 0 9px #57ffd733;font:clamp(12px,.94vw,16px)/1.26 var(--mono)
+}
+#step-away span{display:grid;gap:2px}
+#step-away kbd{font:bold 1.4em/1 var(--mono);color:#89efd3;padding:4px 7px;border:1px solid #78e4cb6e;border-bottom-width:3px;border-radius:4px}
+#step-away small{font-size:.88em;color:#9be0d2}
+#step-away:is(:hover,:focus-visible) kbd{color:#dcfff5;background:#66dcb330;border-color:#adffed}
+.holo-field{
+ position:absolute;inset:-8px 0;z-index:-1;pointer-events:none;
+ mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)
+}
+.holo-field:before{
+ content:'';position:absolute;inset:var(--band) 0;
+ background:radial-gradient(ellipse at 12% 2%,#327d6f38,transparent 58%),
+ repeating-linear-gradient(0deg,transparent 0 4px,#baf6e309 4px 5px),
+ linear-gradient(90deg,rgba(11,42,40,.95),rgba(10,32,34,.97) 52%,rgba(7,23,29,.96))
+}
+.holo-edge{position:absolute;display:block;width:100%;height:var(--band);top:0;left:0}
+.holo-edge:last-child{top:auto;bottom:0}
+.holo-trace,.holo-echo{display:none}
+@media(max-width:890px){.statusline:has(#step-away:not([hidden])) .tab-hint{display:none}}
+@media(max-width:650px){
+ .statusline:has(#step-away:not([hidden])){grid-template-columns:1fr;margin-top:8px}
+ .statusline:has(#step-away:not([hidden])) :is(.keys,.owner){display:none}
+ #step-away{justify-self:center;padding:5px 16px;gap:8px}
+}
+@media(max-height:500px){
+ .statusline:has(#step-away:not([hidden])){margin-top:5px}
+ #step-away{--band:12px;font-size:11px;padding:2px 15px;gap:8px}
+ #step-away kbd{padding:1px 5px}
+ #step-away .holo-field{inset:-6px 0}
+ .welcome .phosphor-mark{width:min(36vh,160px)}
+}
+@media(max-height:345px){
+ #step-away strong,.welcome .phosphor-mark{display:none}
+ #step-away small{font-size:1em}
+}

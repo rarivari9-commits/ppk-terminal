@@ -29,6 +29,14 @@
   const media = name => window.PPK_TERMINAL_ASSETS?.[name] || '../media/'+name;
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
   const desktop=matchMedia('(hover: hover) and (pointer: fine)');
+  const stepAway=$('step-away');
+  function exitHint(){
+    const phone=!desktop.matches;
+    stepAway.querySelector('kbd').textContent=phone?'↓↓':'↓';
+    stepAway.querySelector('small').textContent=phone?'Проведите двумя пальцами вниз':'Нажмите ↓ в пустой строке';
+  }
+  desktop.addEventListener('change',exitHint);
+  exitHint();
   const session=window.PPKTerminalSession;
   const history=[];
   let historyIndex=0, draft='', sound, ready=false, leaving=false;
@@ -57,6 +65,8 @@
     profile=p;
     $('operator').textContent=p.guest?'гость':p.name;
     document.body.classList.toggle('quiet',reduced());
+    document.body.classList.toggle('reduced-effects',reduced());
+    stepAway.hidden=!p.training && window!==window.parent;
     if (!sound) sound=window.PPKTerminalSound.mount({enabled:p.sound,volume:p.volume,assetURL:media});
     else {sound.setVolume(p.volume);sound.setEnabled(p.sound);}
     updateOrb();
@@ -240,6 +250,37 @@
     focusInput();
   }
   $('shell').addEventListener('submit',event=>{event.preventDefault();run(input.value);});
+  stepAway.addEventListener('click',leave);
+  // Only an empty prompt at the end of history is an exit. A held key
+  // cannot close the terminal while the player is stepping through commands.
+  function canStepAway(){
+    return !leaving&&!modal.open&&(!!profile||window===window.parent);
+  }
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='ArrowDown'||e.repeat||e.defaultPrevented||e.isComposing||e.altKey||e.shiftKey||e.metaKey||e.ctrlKey)return;
+    if(!canStepAway()||input.value||historyIndex<history.length)return;
+    e.preventDefault();leave();
+  },true);
+  let pair=null;
+  document.addEventListener('touchstart',e=>{
+    pair=null;
+    if(e.touches.length!==2||!canStepAway())return;
+    pair=Array.from(e.touches,t=>({id:t.identifier,x:t.clientX,y:t.clientY}));
+  },{passive:true});
+  document.addEventListener('touchmove',e=>{
+    if(!pair||!canStepAway()||e.touches.length!==2){pair=null;return;}
+    const [a,b]=pair.map(p=>Array.from(e.touches).find(t=>t.identifier===p.id));
+    if(!a||!b){pair=null;return;}
+    const dx=a.clientX-pair[0].x,dy=a.clientY-pair[0].y;
+    const ex=b.clientX-pair[1].x,ey=b.clientY-pair[1].y;
+    if(Math.min(dy,ey)<-12||Math.hypot(dx-ex,dy-ey)>36){pair=null;return;}
+    if(dy<=1.4*Math.abs(dx)||ey<=1.4*Math.abs(ex))return;
+    if(e.cancelable)e.preventDefault();
+    if(Math.min(dy,ey)>=Math.min(84,Math.max(52,innerHeight*.085))){
+      pair=null;leave();
+    }
+  },{passive:false});
+  for(const name of ['touchend','touchcancel'])document.addEventListener(name,()=>pair=null,{passive:true});
   input.addEventListener('input',event=>{sound?.key(event);historyIndex=history.length;draft=input.value;});
   input.addEventListener('keydown',event=>{
     if(event.isComposing || event.ctrlKey || event.metaKey || event.altKey)return;
@@ -247,7 +288,7 @@
       const prefix=input.value.trim().toLocaleLowerCase('ru-RU');
       const matches=commandList().filter(([name])=>name.startsWith(prefix)&&name!==prefix);
       if(matches.length===1){event.preventDefault();input.value=matches[0][0];draft=input.value;}
-    }else if((event.key==='ArrowUp'||event.key==='ArrowDown')&&history.length){
+    }else if(!event.shiftKey&&(event.key==='ArrowUp'||(event.key==='ArrowDown'&&historyIndex<history.length))&&history.length){
       event.preventDefault();
       if(historyIndex===history.length)draft=input.value;
       historyIndex=Math.max(0,Math.min(history.length,historyIndex+(event.key==='ArrowUp'?-1:1)));

@@ -534,53 +534,65 @@
     b.onclick=e=>{e.preventDefault();fn();};
     return b;
   }
-  function inspect(items,start,place,original=false){
-    const dialog=element('dialog','stock-bench');
-    dialog.setAttribute('aria-labelledby','bench-name');
-    const top=element('div','bench-top'),title=element('h2',''),serial=element('span',''),
-      close=button('Закрыть ×',()=>dialog.close()),body=element('div','bench-body'),
-      deck=element('div','bench-deck'),stage=element('div','bench-stage'),
-      canvas=element('canvas',''),image=element('img',''),feedback=element('span','bench-message'),
-      angle=element('output','bench-angle'),facts=element('div','bench-facts'),
-      tabs=element('div','bench-tabs'),commands=element('div','bench-actions'),
-      note=element('p','bench-note','Тяните модель или вращайте стрелками на клавиатуре.'),
-      three=button('3D · Модель',()=>mode(false)),photo=button('Иллюстрация',()=>mode(true));
-    let index=start,art=original,draw=null,drag=null,frame=0,yaw,pitch,zoom,request=0;
-    title.id='bench-name';
+  // Only the active product gets a full-size rasterizer. Cache tiny projections
+  // separately so scrolling the archive does not retain meshes or textures.
+  const thumbnails=new Map();
+  function pose(g){return g.id in stamps?[.28,-.61,1.08]:[-.48,.31,1.03];}
+  function miniature(canvas,g){
+    let sample=thumbnails.get(g.id);
+    if(!sample){
+      sample=document.createElement('canvas');
+      sample.width=sample.height=96;
+      renderer(sample,model(g))(...pose(g));
+      thumbnails.set(g.id,sample);
+    }
+    canvas.width=canvas.height=96;
+    canvas.getContext('2d').drawImage(sample,0,0);
+  }
+  function mount(root){
+    const deck=element('div','bench-deck'),stage=element('div','bench-stage');
+    const canvas=element('canvas','bench-object'),commands=element('div','bench-actions');
+    const photo=button('',expand,'bench-photo'),image=element('img','');
+    const caption=element('span',''),magnify=element('i','','↗');
+    const hint=element('span','bench-label','3D');
+    let current=null,draw=null,drag=null,frame=0,yaw,pitch,zoom,request=0,dialog=null;
     canvas.tabIndex=0;
     canvas.setAttribute('role','img');
-    stage.append(canvas,image,feedback,angle);
-    tabs.append(three,photo);
-    const prev=button('← Назад',()=>load(index-1)),next=button('Далее →',()=>load(index+1));
-    prev.hidden=next.hidden=items.length<2;
-    top.append(serial,prev,next,close);
-    body.append(deck,facts);deck.append(tabs,stage,commands,note);dialog.append(top,body);
+    canvas.title='Тяните для вращения. Колесо меняет масштаб.';
+    canvas.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight ArrowUp ArrowDown + - Home');
+    photo.append(image,caption,magnify);photo.hidden=true;
+    stage.append(canvas,hint,commands);deck.append(stage,photo);root.append(deck);
     function refresh(){
-      if(frame||art)return;
+      if(frame||!draw)return;
       frame=requestAnimationFrame(()=>{
         frame=0;
-        if(!dialog.open||art)return;
-        const w=stage.clientWidth,h=stage.clientHeight;
+        if(!deck.isConnected||!draw)return;
+        const w=canvas.clientWidth,h=canvas.clientHeight;
         if(!w||!h)return;
         const ratio=Math.min(2,devicePixelRatio||1,Math.sqrt((drag?175000:500000)/(w*h)));
         const width=Math.round(w*ratio),height=Math.round(h*ratio);
         if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
         draw(yaw,pitch,zoom);
-        angle.value=[yaw,pitch].map(v=>String((Math.round(v*180/pi)%360+360)%360).padStart(3,'0')+'°').join(' / ');
       });
     }
-    function reset(){
-      const tin=items[index].id in stamps;
-      yaw=tin ? .29:-.48;pitch=tin?-.53:.31;zoom=1;refresh();
-    }
+    function reset(){[yaw,pitch,zoom]=pose(current);refresh();}
     function zoomBy(amount){zoom=Math.max(.65,Math.min(2.4,zoom+amount));refresh();}
     function turn(dx,dy){yaw+=dx;pitch+=dy;refresh();}
-    commands.append(button('↶',()=>turn(-pi/4,0)),button('↷',()=>turn(pi/4,0)),button('Сбросить вид',reset),
+    commands.append(button('↶',()=>turn(-pi/4,0)),button('↷',()=>turn(pi/4,0)),button('Сброс',reset),
       button('−',()=>zoomBy(-.2)),button('+',()=>zoomBy(.2)));
-    ['Влево','Вправо','Сбросить вид','Отдалить','Приблизить'].forEach((value,i)=>commands.children[i].setAttribute('aria-label',value));
+    ['Влево','Вправо','Сбросить вид','Отдалить','Приблизить'].forEach((value,i)=>{
+      commands.children[i].setAttribute('aria-label',value);
+      commands.children[i].title=value;
+    });
     const turns={ArrowLeft:[-.14,0],ArrowRight:[.14,0],ArrowUp:[0,.14],ArrowDown:[0,-.14]};
-    dialog.onkeydown=e=>{
-      if(!art&&Object.hasOwn(turns,e.key)){e.preventDefault();turn(...turns[e.key]);}
+    canvas.onkeydown=e=>{
+      if(e.altKey||e.ctrlKey||e.metaKey)return;
+      if(Object.hasOwn(turns,e.key))turn(...turns[e.key]);
+      else if(e.key==='Home')reset();
+      else if(e.key==='+'||e.key==='=')zoomBy(.2);
+      else if(e.key==='-')zoomBy(-.2);
+      else return;
+      e.preventDefault();
     };
     canvas.onpointerdown=e=>{
       if(drag||e.button!==0)return;
@@ -591,61 +603,55 @@
       turn((e.clientX-drag.clientX)*.013,(e.clientY-drag.clientY)*.013);drag=e;
     };
     canvas.onlostpointercapture=()=>{drag=null;refresh();};
-    canvas.onwheel=e=>{e.preventDefault();zoomBy(Math.sign(-e.deltaY)*.1);};
-    async function mode(viewArt){
-      const g=items[index],version=++request;
-      art=viewArt&&photos.has(g.id);photo.hidden=!photos.has(g.id);
-      three.setAttribute('aria-pressed',String(!art));photo.setAttribute('aria-pressed',String(art));
-      canvas.hidden=commands.hidden=note.hidden=angle.hidden=art;
-      image.hidden=feedback.hidden=true;image.removeAttribute('src');
-      if(!art){refresh();return;}
-      feedback.textContent='Чтение архива…';feedback.hidden=false;
+    canvas.onwheel=e=>{
+      if(e.ctrlKey||e.metaKey)return;
+      e.preventDefault();zoomBy(Math.sign(-e.deltaY)*.1);
+    };
+    canvas.ondblclick=reset;
+    function expand(){
+      if(!current||dialog)return;
+      if(image.hidden){loadArt(current);return;}
+      const large=dialog=element('dialog','stock-original');
+      large.setAttribute('aria-label','Иллюстрация · '+current.name);
+      large.append(image.cloneNode(),button('Закрыть ×',()=>large.close()));
+      large.onclose=()=>{large.remove();dialog=null;};
+      large.onclick=e=>{if(e.target===large)large.close();};
+      document.body.append(large);large.showModal();
+    }
+    async function loadArt(g){
+      const version=++request;
+      image.hidden=magnify.hidden=true;image.removeAttribute('src');
+      photo.hidden=!photos.has(g.id);
+      if(photo.hidden)return;
+      photo.disabled=true;caption.textContent='Чтение архива…';
       try{
         const src=await illustration(g.id);
         if(version!==request)return;
         if(!src)throw Error();
-        image.alt=g.name+' · иллюстрация из старого терминала';
-        image.src=src;await image.decode();
+        image.alt=g.name;image.src=src;
+        await image.decode();
         if(version!==request)return;
-        feedback.hidden=true;image.hidden=false;
+        caption.textContent='Оригинал';image.hidden=magnify.hidden=false;photo.disabled=false;
       }catch{
-        if(version===request)feedback.textContent='Архив не прочитан. Откройте иллюстрацию ещё раз.';
+        if(version===request){
+          caption.textContent='Загрузить оригинал ещё раз';photo.disabled=false;
+        }
       }
     }
-    function load(i){
-      index=(i+items.length)%items.length;
-      const g=items[index],market=g.market[place],db=window.PPKCatalog;
-      serial.textContent='ОСМОТР  /  '+String(index+1).padStart(2,'0')+'  ·  '+items.length;
-      title.textContent=g.name;canvas.setAttribute('aria-label','Объёмная модель · '+g.name);
-      facts.replaceChildren(element('small','',db.types[g.type]+'  /  '+g.rarity),title,
-        element('b','',[g.companyName,g.line].filter(Boolean).join(' · ')),
-        element('p','',g.summary),element('small','',db.places[place]+'  /  '+g.talons.join(' / ')),
-        element('p','',market.exchange));
-      if(g.note)facts.append(element('p','bench-aside',g.note));
-      facts.scrollTop=body.scrollTop=0;
-      draw=renderer(canvas,model(g));reset();mode(art);
-    }
     const observer=new ResizeObserver(refresh);
-    dialog.onclose=()=>{
-      request++;cancelAnimationFrame(frame);observer.disconnect();dialog.remove();draw=null;
+    observer.observe(canvas);
+    return {
+      select(g){
+        if(!g||current===g)return;
+        current=g;drag=null;
+        canvas.setAttribute('aria-label','Объёмная модель · '+g.name+'. Вращение стрелками');
+        draw=renderer(canvas,model(g));reset();loadArt(g);
+      },
+      destroy(){
+        request++;cancelAnimationFrame(frame);observer.disconnect();
+        dialog?.close();deck.remove();draw=current=null;
+      }
     };
-    dialog.onclick=e=>{
-      if(e.target!==dialog)return;
-      const r=dialog.getBoundingClientRect();
-      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
-    };
-    document.body.append(dialog);dialog.showModal();load(index);observer.observe(stage);
   }
-  window.PPKShowcase=Object.freeze({
-    mount(summary,info,items,index,place){
-      const g=items[index],inspectButton=button('3D',()=>inspect(items,index,place),'stock-model');
-      inspectButton.setAttribute('aria-label','Осмотреть в 3D · '+g.name);
-      inspectButton.title='Осмотреть в 3D';
-      summary.append(inspectButton);
-      const tools=element('div','stock-inspect');
-      tools.append(button('Осмотреть в 3D',()=>inspect(items,index,place)));
-      if(photos.has(g.id))tools.append(button('Иллюстрация',()=>inspect(items,index,place,true)));
-      info.prepend(tools);
-    }
-  });
+  window.PPKShowcase=Object.freeze({mount,miniature});
 })();

@@ -12,11 +12,6 @@ body[data-species]{
 body[data-species] :is(#route,.brand,#hub,.sight){color:var(--signal)}
 body[data-species] #hub:before{background:linear-gradient(108deg,var(--signal),var(--line),var(--signal))}
 body[data-species] #hub:after{background:linear-gradient(108deg,var(--en-fog),#040916)}
-body[data-species] .glass:after{background-color:color-mix(in srgb,var(--phosphor) 5%,transparent)}
-.glass{transition:filter .94s}
-body[data-species="Человек"] .glass{filter:hue-rotate(-64deg)}
-body[data-species="Айсум"] .glass{filter:hue-rotate(-24deg)}
-body[data-species="Искусственный"] .glass{filter:grayscale(.94)}
 .enroll,.en-dialog,.en-report{font:clamp(14px,1vw,17px)/1.52 var(--code);overflow-wrap:anywhere;--q-accent:var(--phosphor)}
 .enroll{width:min(100%,1370px);margin:auto;height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:100%;position:relative}
 .enroll :is(h1,h2,h3,p),.en-dialog :is(h2,h3,p),.en-report :is(h2,h3,p){margin:0}
@@ -240,16 +235,17 @@ body[data-species="Искусственный"] .glass{filter:grayscale(.94)}
 }
 .en-cargo .ld24.ld-application{height:clamp(535px,60dvh,780px);overscroll-behavior:auto}
 
-/* A field is a bank of illuminated cells. Only the border moves during typing. */
+/* Keep the writing surface clear. The edge indicates focus and filled state. */
 .en-field>.en-frame{position:relative;display:block;min-width:0;width:100%;isolation:isolate;--rim:color-mix(in srgb,var(--signal) 32%,transparent)}
 .en-frame:before,.en-frame:after{content:'';position:absolute;pointer-events:none;z-index:1}
-.en-frame:before{top:0;left:0;bottom:0;width:3px;background:repeating-linear-gradient(to bottom,var(--rim) 0 4px,transparent 4px 6px)}
-.en-frame:after{bottom:0;right:13px;width:33px;height:4px;background:repeating-linear-gradient(90deg,var(--rim) 0 4px,transparent 4px 6px)}
+.en-frame:before{inset:0 auto 0 0;width:3px;background:var(--rim)}
+.en-frame:after{bottom:0;right:12px;width:28px;height:3px;background:repeating-linear-gradient(90deg,var(--rim) 0 4px,transparent 4px 6px)}
 .en-frame[data-set]:before,.en-frame:focus-within{--rim:var(--signal)}
-.en-field .en-frame :is(input,textarea,select){display:block;padding-left:17px;border-color:var(--rim);border-left:none;background:radial-gradient(circle at center,color-mix(in srgb,var(--signal) 9%,transparent) 0 .7px,transparent .9px) 0 0/5px 5px,linear-gradient(112deg,#03090dcf,#060913a6)}
-.en-field .en-frame :is(input,textarea,select):focus{outline:none;background-color:var(--en-fog);box-shadow:inset 4px 0 14px var(--line),0 0 13px #0004}
+.en-frame:has([aria-invalid=true]){--rim:#ffad83}
+.en-field .en-frame :is(input,textarea,select){display:block;padding-left:16px;border-color:var(--rim);border-left:none;background:linear-gradient(100deg,#030b11e8,#060913ad);transition:border-color .15s,background-color .15s}
+.en-field .en-frame :is(input,textarea,select):focus{outline:none;background-color:var(--en-fog);box-shadow:inset 6px 0 14px -9px var(--signal)}
+.en-field .en-frame ::selection{color:#030b11;background:var(--signal)}
 .en-field .en-frame [aria-invalid=true]{border-color:#ffad83}
-.en-bits{width:3px;height:3px;opacity:0;position:absolute;pointer-events:none;left:var(--pos,0%);bottom:1px;background:var(--signal);color:var(--signal);box-shadow:-5px -5px,5px 0,10px -6px,15px -2px,19px -10px,23px -3px,10px -13px,3px -16px}
 .en-meter{height:7px;margin-top:-8px;margin-bottom:-7px;background:linear-gradient(to right,var(--signal) var(--fill),var(--line) var(--fill));mask-image:repeating-linear-gradient(90deg,#000 0 5px,transparent 5px 8px)}
 .en-classes{grid-column:1/-1;display:grid;gap:12px;padding:14px 0 18px;border-block:1px solid var(--line)}
 .en-classes>strong{text-transform:uppercase;letter-spacing:.14em;color:var(--signal)}

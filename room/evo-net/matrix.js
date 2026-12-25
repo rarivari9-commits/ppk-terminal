@@ -3,33 +3,57 @@
 (() => {
   'use strict';
   const display=document.getElementById('terrain'),light=display.getContext('2d',{alpha:false});
-  const fault=document.createElement('canvas');
-  fault.id='signal-break';fault.hidden=true;fault.setAttribute('aria-hidden','true');(display.parentElement||document.body).append(fault);
-  const ctx=fault.getContext('2d',{alpha:false});
   const type=document.createElement('canvas'),copy=document.createElement('canvas');
   type.id='signal-type';type.hidden=true;type.setAttribute('aria-hidden','true');document.body.append(type);
   const trace=type.getContext('2d'),ink=copy.getContext('2d',{willReadFrequently:true});
-  let w,h,tw,th,levels,frame,dots,rows,cols,grain,raf=0,broken=0,last=-100,quiet=false,hidden=false,inside=false;
-  const {sin,cos,min,max,ceil,abs}=Math;
-  const colors=new Uint8ClampedArray(256*4);
-  for(let i=0;i<256;i++){
-    const a=i/255;
-    colors.set([2+53*a+175*a**3,5+135*a+106*a*a,15+293*a-53*a*a,255],i*4);
+  const layers=document.querySelectorAll('body>:is(.rail,main,.sight)');
+  function reveal(amount){
+    // Animate only these composited layers, not a custom property inherited
+    // by every field, list row and SVG in the current page.
+    for(const layer of layers)layer.style.opacity=amount===1?'':String(amount);
   }
-  const palette=new Uint32Array(colors.buffer);
-  const warm=new Uint8ClampedArray(256*4);
-  for(let i=0;i<256;i++)warm.set([2+i*1.3,5+i*.86,12+i*.49,255],i*4);
-  const copper=new Uint32Array(warm.buffer);
+  let w,h,tw,th,frame,dots,rows,cols,grain,raf=0,broken=0,last=-100,quiet=false,hidden=false,inside=false;
+  const {sin,cos,min,max,ceil,abs}=Math;
+  // Both ends of a transition use the same moving field. Interpolate its
+  // light table, including the unlit glass and dimming behind each page.
+  const surfaces=new Map();
+  function surface(key){
+    if(surfaces.has(key))return surfaces.get(key);
+    const table=new Uint8ClampedArray(1024);
+    for(let i=0;i<256;i++){
+      const a=i/255,r=2+53*a+175*a**3,g=5+135*a+106*a*a,b=15+293*a-53*a*a;
+      let rgb=[r,g,b],base=[1,4,13];
+      if(key==='amber'){rgb=[b,.76*g+.14*b,.48*r+.12*g];base=[13,8,2];}
+      if(key==='Человек'){rgb=[r*.68+g*.24,b,g*.92];base=[1,12,8];}
+      if(key==='Айсум'){rgb=[r*.84,g*.36+b*.63,b];base=[1,9,14];}
+      if(key==='Искусственный'){rgb=[g*.9,g*.95,g];base=[8,9,10];}
+      if(key!=='network')for(let c=0;c<3;c++)rgb[c]=.72*base[c]+.28*rgb[c];
+      table.set([...rgb,255],4*i);
+    }
+    surfaces.set(key,table);return table;
+  }
+  const colors=surface('network').slice(),palette=new Uint32Array(colors.buffer);
+  const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+  let skin='network',from=colors.slice(),startBlend=-1000,speed=1,startSpeed=1;
+  function tint(time){
+    const target=!inside?'network':document.body.classList.contains('amber-node')?'amber':document.body.dataset.species||'blue';
+    if(target!==skin){
+      skin=target;from.set(colors);startBlend=time;startSpeed=speed;
+    }
+    const p=quiet?1:smooth((time-startBlend)/780),dest=surface(target);
+    speed=startSpeed+((inside?.40:1)-startSpeed)*p;
+    if(p===1)colors.set(dest);
+    else for(let i=0;i<1024;i++)colors[i]=from[i]+(dest[i]-from[i])*p;
+  }
   function fit(){
     stopBreak();
     const width=innerWidth,height=innerHeight;
     const step=max(width<570?3:5,ceil(Math.sqrt(width*height/85000)));
     w=ceil(width/step);h=ceil(height/step);
-    const scale=min(1,Math.sqrt(1050000/(width*height)));
+    const scale=min(1,Math.sqrt(770000/(width*height)));
     tw=type.width=copy.width=ceil(width*scale);
     th=type.height=copy.height=ceil(height*scale);
-    levels=new Uint8Array(w*h);
-    display.width=fault.width=w;display.height=fault.height=h;
+    display.width=w;display.height=h;
     document.documentElement.style.setProperty('--pitch',step+'px');
     document.documentElement.style.setProperty('--magnify',step);
     frame=light.createImageData(w,h);dots=new Uint32Array(frame.data.buffer);
@@ -40,9 +64,10 @@
   // Nodes share the same animation clock. Pausing, changing pages and returning
   // from a background tab never fast-forward the image under the transition.
   let phase=0,stamp=0;
-  function paint(time){
-    if(stamp&&!hidden&&!quiet&&!document.hidden)phase+=min(120,max(0,time-stamp))*(inside?.24:1);
-    stamp=time;
+  function paint(time,ripple){
+    tint(time);
+    if(stamp&&!hidden&&!quiet&&!document.hidden)phase+=min(120,max(0,time-stamp))*speed;
+    stamp=last=time;
     const t=phase*.00044;
     for(let i=0;i<w;i++)cols[i]=sin(i/w*10-t*.66);
     for(let j=0;j<h;j++)rows[j]=cos(j/h*8+t*.8);
@@ -60,31 +85,32 @@
         const spike=(.5+.5*lobe)**2,crest=(.5+.5*facet)**2;
         const shine=(.016+.074*side+.075*b+.85*b*spike*(.24+.85*side*side)
           +a*(.09+.8*crest)*veil+.09*a*b)*(1.08+grain[k]*.0017);
-        levels[k]=min(255,shine*255|0);dots[k]=palette[levels[k]];
+        dots[k]=palette[min(255,shine*255|0)];
       }
     }
+    if(ripple)ripple();
     light.putImageData(frame,0,0);
   }
   function loop(now){
     raf=0;if(quiet||hidden||document.hidden)return;
-    if(!broken&&now-last>=(inside?84:w*h>65000?49:39)){paint(now);last=now;}
+    if(!broken&&now-last>=(inside?32:w*h>65000?29:15))paint(now);
     raf=requestAnimationFrame(loop);
   }
   function wake(){if(!raf&&!quiet&&!hidden&&!document.hidden)raf=requestAnimationFrame(loop);}
   function stopBreak(){
-    if(broken)stamp=0;
     cancelAnimationFrame(broken);broken=0;
     if(!type.hidden){
       trace.clearRect(0,0,tw,th);
       ink.setTransform(1,0,0,1,0,0);ink.clearRect(0,0,tw,th);
     }
-    document.body.style.setProperty('--dom-opacity','1');
-    fault.hidden=type.hidden=true;
+    reveal(1);
+    type.hidden=true;
   }
   function state(home,paused,reduced){
     if(hidden!==paused||quiet!==reduced)stamp=0;
     hidden=paused;quiet=reduced;inside=!home;
     if(hidden||quiet)stopBreak();
+    if(quiet&&!hidden)requestAnimationFrame(()=>{if(quiet&&!hidden)paint(performance.now());});
     wake();
   }
   // Render the live type on a finer grid than the terrain. The browser
@@ -109,9 +135,13 @@
       cuts.set(el,cut);return cut;
     }
     const visible=(r,b=viewport)=>r.width&&r.height&&r.bottom>b.top&&r.top<b.bottom&&r.right>b.left&&r.left<b.right;
-    for(const n of document.querySelectorAll('#threads,.holo-edge')){
+    for(const n of document.querySelectorAll('#threads,.holo-edge,.bay-icon canvas,.goods-row canvas')){
       const r=n.getBoundingClientRect();
-      if(visible(r)&&n.width&&n.height)c.drawImage(n,r.left,r.top,r.width,r.height);
+      if(!visible(r)||!n.width||!n.height)continue;
+      const cut=clipFor(n.parentElement);
+      if(!visible(r,cut))continue;
+      c.save();c.beginPath();c.rect(cut.left,cut.top,cut.right-cut.left,cut.bottom-cut.top);c.clip();
+      c.drawImage(n,r.left,r.top,r.width,r.height);c.restore();
     }
     for(const n of document.querySelectorAll('.core')){
       const r=n.getBoundingClientRect();if(!visible(r))continue;
@@ -151,20 +181,20 @@
         c.restore();
       }
     }
-    for(const n of document.querySelectorAll('#telemetry i,.section-head,.stock-row summary,.control,.paper input,.paper select,#hub,kbd')){
+    for(const n of document.querySelectorAll('#telemetry i,.section-head,.goods-row,.goods-tools input,.trade-index select,.control,.paper input,.paper select,#hub,kbd')){
       const r=n.getBoundingClientRect();if(!visible(r)||!visible(r,clipFor(n.parentElement)))continue;
       const style=getComputedStyle(n);
       if(n.matches('#telemetry i')){
         c.fillStyle=style.color;c.fillRect(r.left,r.top,r.width,r.height);continue;
       }
-      c.lineWidth=1.5;c.strokeStyle='#7ed7ff72';
-      if(n.matches('.section-head,summary')){
+      c.lineWidth=1.5;c.strokeStyle=style.borderBottomColor;
+      if(n.matches('.section-head,.goods-row')){
         c.beginPath();c.moveTo(r.left,r.bottom);c.lineTo(r.right,r.bottom);c.stroke();
       }else{
         c.strokeRect(r.left,r.top,r.width,r.height);
         const text=n.matches('select')?n.selectedOptions[0]?.textContent:n.placeholder;
         if(text&&!n.matches('[type=password]')){
-          c.fillStyle='#9dc4d8';c.font=style.fontSize+' '+style.fontFamily;
+          c.fillStyle=style.color;c.font=style.fontSize+' '+style.fontFamily;
           c.textBaseline='middle';c.fillText(text,r.left+10,r.top+r.height*.5,r.width-20);
         }
       }
@@ -240,27 +270,42 @@
       const r=source.getBoundingClientRect();
       lens={x:(r.left+r.width/2)/innerWidth,y:(r.top+r.height/2)/innerHeight,warm:source.classList.contains('station')};
     }
-    const oldInside=inside;
+    const departing=skin;
     let old;
     try{if(!enter)old=sample();}catch{commit();return;}
     commit();
     if(quiet||hidden)return;
     const W=w,H=h,ox=tw*lens.x,oy=th*lens.y;
     const far=Math.hypot(max(ox,tw-ox),max(oy,th-oy));
-    const buffer=ctx.createImageData(w,h),pixels=new Uint32Array(buffer.data.buffer);
     const typeBuffer=trace.createImageData(tw,th),blips=new Uint32Array(typeBuffer.data.buffer);
     const first=old?fragments(old,ox,oy,far):null;
-    fault.style.pointerEvents=type.style.pointerEvents=enter?'none':'auto';
+    type.style.pointerEvents=enter?'none':'auto';
     const cx=w*lens.x,cy=h*lens.y,reach=Math.hypot(max(cx,w-cx),max(cy,h-cy));
-    const distance=new Float32Array(w*h),burst=new Float32Array(w*h);
+    const distance=new Float32Array(w*h);
     for(let y=0,k=0;y<h;y++)for(let x=0;x<w;x++,k++){
       const u=x-cx,v=y-cy;
       distance[k]=Math.sqrt(u*u+v*v)/reach;
-      burst[k]=.26+grain[k]/330;
     }
-    const amber=lens.warm;
+    // A band of lit pixels travels over the live glass, never replacing it.
+    const accents={'Человек':[139,232,173],'Айсум':[90,235,248],'Искусственный':[208,212,218]};
+    const [red,green,blue]=lens.warm?[255,192,103]:accents[back?departing:document.body.dataset.species]||[129,214,255];
+    function illuminate(p){
+      const wave=back?1.06-p*1.22:p*1.22-.04;
+      const glow=smooth(p*8)*smooth((1-p)*6);
+      for(let k=0;k<distance.length;k++){
+        const d=abs(wave-distance[k]);
+        if(d>.14)continue;
+        const dust=grain[k]/255;
+        const energy=glow*(.21+.78*dust**6)*smooth(1-d/.14)/(1+1600*d*d);
+        const j=k*4;
+        colorsAt[j]+=red*energy;
+        colorsAt[j+1]+=green*energy;
+        colorsAt[j+2]+=blue*energy;
+      }
+    }
+    const colorsAt=frame.data;
     const start=performance.now()-(enter?243:0);
-    let second,lastTransfer=-100;
+    let second;
     function project(group,t,incoming){
       const {raw,index,radius,seed}=group;
       const collapse=back!==incoming;
@@ -283,56 +328,40 @@
         if(a>.16&&q>156&&tx+1<tw&&ty+1<th)blips[j+1]=blips[j+tw]=color;
       }
     }
-    const sweep=t=>{
-      const p=min(1,(t-start)/860);
-      if(p>=1||w!==W||h!==H||hidden||quiet){stopBreak();return;}
-      if(t-lastTransfer<15.5){broken=requestAnimationFrame(sweep);return;}
-      lastTransfer=t;
+    const sweep=()=>{
+      // The first browser frame can be timestamped before the click that
+      // queued it. Use the same monotonic clock for the field and the lens.
+      const t=performance.now();
+      const p=max(0,min(1,(t-start)/910));
+      if(w!==W||h!==H||hidden||quiet){stopBreak();return;}
+      if(p>=1){paint(t);stopBreak();return;}
+      paint(t,()=>illuminate(p));
       if(p>=.27&&!second){
         // Incoming content may have been populated by the archive request.
         try{second=fragments(sample(),ox,oy,far);}catch{stopBreak();return;}
       }
-      const wave=enter?(p-.28)*1.76:back?(1-p)*2.12-1.09:p*2.12;
-      const glow=min(1,p*9,(1-p)*8);
-      const zoom=sin(p*Math.PI)**2;
-      for(let y=0,k=0;y<h;y++){
-        const slip=sin(y*.19+p*11);
-        const tear=slip>.86?sin(p*16)*w*.028*zoom:0;
-        for(let x=0;x<w;x++,k++){
-          const d=distance[k],a=wave-d;
-          const ring=glow/(1+a*a*3500);
-          const f=min(1,max(0,(p-.23-d*.2)*4.5));
-          const strength=(oldInside?.23:1)*(1-f)+(inside?.23:1)*f;
-          const stretch=1-.74*zoom*burst[k];
-          const sx=Math.round(cx+(x-cx)*stretch+tear);
-          const sy=Math.round(cy+(y-cy)*stretch-zoom*burst[k]*h*.14);
-          const k2=sx<0||sx>=w||sy<0||sy>=h?k:sy*w+sx;
-          const level=levels[k2]*(1-.46*zoom);
-          const flux=ring*(58+grain[k]*.86);
-          const spark=grain[k]>249&&abs(a)<.09&&p>.02?152:0;
-          const brightness=min(255,(level+flux+spark)|0);
-          // Dim in RGB space, exactly like #terrain composited on the glass.
-          const rgb=amber&&flux+spark>17?copper[brightness]:palette[brightness];
-          const mix=min(1,strength+(flux+spark)/70);
-          pixels[k]=mix>=1?rgb:0xff000000|(1+((rgb&255)-1)*mix)|
-            ((4+(((rgb>>8)&255)-4)*mix)<<8)|((14+(((rgb>>16)&255)-14)*mix)<<16);
-        }
-      }
-      ctx.putImageData(buffer,0,0);
       blips.fill(0);
       if(first&&p<.62)project(first,p,false);
       if(second&&p>.299)project(second,p,true);
       trace.putImageData(typeBuffer,0,0);
-      const fade=min(1,(1-p)*8);
-      fault.style.opacity=type.style.opacity=String(fade);
-      document.body.style.setProperty('--dom-opacity',String(1-fade));
-      fault.hidden=type.hidden=false;
+      const fade=1-smooth((p-.56)/.38);
+      type.style.opacity=String(fade);
+      reveal(1-fade);
       broken=requestAnimationFrame(sweep);
     };
-    sweep(start);
+    // Keep the outgoing text in place until the first live frame. Avoid
+    // computing the entire field twice before the browser can present it.
+    trace.clearRect(0,0,tw,th);
+    if(old)trace.drawImage(copy,0,0);
+    type.hidden=false;type.style.opacity='1';
+    reveal(0);
+    broken=requestAnimationFrame(sweep);
   }
   fit();window.addEventListener('resize',fit);
   document.addEventListener('visibilitychange',()=>{stamp=0;if(document.hidden)stopBreak();else wake();});
+  if(typeof MutationObserver!=='undefined')new MutationObserver(()=>{
+    if(quiet&&!hidden)paint(performance.now());
+  }).observe(document.body,{attributes:true,attributeFilter:['data-species']});
   window.PPKMatrix={
     state,change,
     get moving(){return Boolean(broken);},

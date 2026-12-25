@@ -655,8 +655,8 @@
       await wait(state.effects?1450:540);
     }
     if(serial!==journeySerial || !await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
-    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=31') :
-      (window.PPK_TERMINAL_URL||'terminal/index.html?v=29'),location.href);
+    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=32') :
+      (window.PPK_TERMINAL_URL||'terminal/index.html?v=32'),location.href);
     if(archiveId(id))target.hash=id;
     checkpoint(true);
     scene('setSuspended',true);
@@ -1202,7 +1202,8 @@
       if (journey && journey!=='terminal' && (event.key==='Escape' || event.key==='ArrowDown')){
         event.preventDefault();returnToRoom();return;
       }
-      if(journey==='terminal' && terminalFrame?.dataset.evo && event.key==='ArrowDown'){
+      if(journey==='terminal' && terminalFrame && event.key==='ArrowDown'&&!event.repeat&&
+        !(event.altKey||event.metaKey||event.shiftKey||event.ctrlKey)&&!event.isComposing){
         event.preventDefault();leaveTerminal();return;
       }
       if(journey && journey!=='watching')return;
