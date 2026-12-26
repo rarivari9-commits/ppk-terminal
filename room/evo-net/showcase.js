@@ -48,20 +48,6 @@
     'cm-oat-clusters':'M50 96 V18 M50 65 Q17 61 19 39 Q46 39 50 65 M50 83 Q82 81 80 61 Q51 61 50 83 M50 44 Q82 42 80 22 Q51 22 50 44 M50 29 Q31 17 45 4 Q61 6 50 29',
     'cm-chocolate-labs':'M20 31 H80 V80 H20 Z M34 31 V12 H87 V66 H80 M20 49 H80 M20 64 H80 M40 31 V80 M60 31 V80'
   };
-  let artwork;
-  async function illustration(id) {
-    // Read the original bundled images on demand. No remote image tracking
-    // and no execution of code from the archived terminal.
-    artwork??=fetch('../../nodes/trade.6c93aa56b764.js').then(async response=>{
-      if(!response.ok)throw Error('archive');
-      const text=await response.text();
-      const {scripts}=JSON.parse(text.slice(text.indexOf('{"schema"'),text.lastIndexOf('}')+1));
-      const images=JSON.parse(scripts.find(s=>s.attrs.id==='ppk-trade-assets').text);
-      const goods=JSON.parse(scripts.filter(s=>'data-ppk-trade-chunk' in s.attrs).map(s=>JSON.parse(s.text)).join('')).goods;
-      return new Map(goods.map(g=>[g.id,images[g.image]]));
-    }).catch(e=>{artwork=null;throw e;});
-    return (await artwork).get(id);
-  }
 
   function print(g,style='field') {
     const paper=document.createElement('canvas'),s=512;
@@ -625,11 +611,13 @@
       if(photo.hidden)return;
       photo.disabled=true;caption.textContent='Чтение архива…';
       try{
-        const src=await illustration(g.id);
+        const src=await window.PPKPictures.illustration(g.id);
         if(version!==request)return;
         if(!src)throw Error();
+        const warm=window.PPKPictures.ready(src);
+        image.decoding=warm?'sync':'async';
         image.alt=g.name;image.src=src;
-        await image.decode();
+        if(!warm)await image.decode();
         if(version!==request)return;
         caption.textContent='Оригинал';image.hidden=magnify.hidden=false;photo.disabled=false;
       }catch{

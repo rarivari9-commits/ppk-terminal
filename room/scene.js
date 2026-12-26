@@ -1502,6 +1502,7 @@ function startInteractiveRoom() {
     startBakedRoom(surface);
     return;
   }
+  window.PPKPictures?.start();
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
@@ -2103,6 +2104,7 @@ function startInteractiveRoom() {
   // progressively reducing the image to a visibly pixelated framebuffer.
   function useBakedRoom() {
     if(autoFallback)return;
+    window.PPKPictures?.stop();
     autoFallback=true;suspended=true;cancelAnimationFrame(frameId);frameId=0;
     dropHover();observer.disconnect();disposeNavigation();
     const replacement=canvas.cloneNode(false);

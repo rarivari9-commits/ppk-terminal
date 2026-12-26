@@ -1,5 +1,5 @@
 // Shared by EVO-5 and the edge handler. Garments and containers are actual items.
-// Only an equipped container can add cells. All measurements are per unit (g, ml).
+// Only equipped bags add shared cells. All measurements are per unit (g, ml).
 (() => {
   'use strict';
   const unit=500, maxItems=154;
@@ -69,15 +69,191 @@
     ['Компас',90,65,1,1],['Карта острова',40,110,1,1],['Складной бинокль',420,720,2,1,'hand'],
     ['Запечатанное письмо',21,9,1,1],['Путевой лист',8,6,1,1],['Фото семьи',3,2,1,1],
     ['Значок конвоира',14,8,1,1,'badge'],['Кассета с записью',72,130,1,1],['Жетон аванпоста',30,20,1,1,'pendant'],
+    ['Антисептик',96,110,1,1],['Медицинские ножницы',59,85,1,1],['Таблетки в блистере',16,27,1,1],
+    ['Медицинские перчатки',32,76,1,1],['Шоколадный батончик',60,85,1,1],['Мясная порция',220,275,1,1],
+    ['Рукоятка отвёртки',120,155,1,1],['Биты крестовые',84,66,1,1],['Биты плоские',76,66,1,1],
+    ['Иглы в футляре',13,19,1,1],['Нитки',32,65,1,1],['Огниво',57,65,1,1],['Сухая растопка',24,105,1,1],
+    ['Пачка патронов 7.62',440,325,1,1],['Гермобокс',245,1880,2,2],['Дорожный пенал',86,690,2,1],
     ...Object.entries(bags).map(([id,[name,,,g,v,w,h]])=>[name,g,v,w,h,id])
   ].map(([name,grams,ml,w,h,equip='',pockets=0,shape])=>({name,grams,ml,w,h,equip,...(shape?{shape}:{}),...(pockets?{pockets}:{})}));
+  // Inventory counterparts of the currently visible offers. The key is the
+  // permanent archive ID, never the translated display name or array index.
+  // Mass is gross for a new kit. The descriptive fields stay off the wire.
+  const groups={'ПР':'Продовольствие','НФ':'Топливо','МТ':'Материалы','БП':'Боеприпасы','МД':'Медицина','ИН':'Инструменты','АЙ':'Айсум','МЛ':'Мелочи','ЭЛ':'Электроника','СН':'Снаряжение','ОД':'Одежда','НЧ':'Личные вещи'};
+  const byName=new Map(templates.map(i=>[i.name,i]));
+  const info=new Map(),trades=new Map();
+  for(const [id,name,grams,ml,w,h,type,art,desc,aliases,price,currency] of [
+    ["adv-chicken","Chicken",315,390,1,1,"ПР","ration","Куриный брикет. В крышке спрятана складная ложка.","курица куриный чикен",1,"ПР"],
+    ["adv-pizza-square","Pizza Square",295,365,1,1,"ПР","ration","Квадратная пицца с сыром и кислым томатным соусом.","пицца квадрат",1,"ПР"],
+    ["adv-eggs","Eggs",230,340,1,1,"ПР","ration","Дорожная порция омлета в жестяной банке.","яйца яичный эггс",1,"ПР"],
+    ["adv-sushi","Sushi",255,375,1,1,"ПР","ration","Рисовые рулеты с рыбой. В отделении под крышкой лежит соус.","суши рыба",3,"ПР"],
+    ["adv-choco-bites","Chocolate Bites",92,155,1,1,"ПР","ration","Маленькие шоколадные подушечки в тонкой глазури.","шоколад шоколадки сладкое",1,"ПР"],
+    ["adv-apple-slices","Apple Slices",155,245,1,1,"ПР","ration","Яблочные дольки в сиропе. Из крышки выламывается вилка.","яблоко яблоки фрукт",2,"ПР"],
+    ["adv-protein-bars","Protein Bars",180,230,1,1,"ПР","ration","Три плотных протеиновых батончика в общей жестянке.","батончики протеин перекус",2,"ПР"],
+    ["adv-cereal","Cereal",140,425,1,1,"ПР","ration","Подсушенные зерновые хлопья для завтрака.","хлопья крупа каша",1,"ПР"],
+    ["adv-tofu","Tofu",285,355,1,1,"ПР","ration","Соевый белок в рассоле. Почти без вкуса.","тофу соя",1,"ПР"],
+    ["adv-gummi-bugs","Gummi Bugs",84,135,1,1,"ПР","ration","Мармеладные жуки из желатина с белковой начинкой.","мармелад жевательные жуки",1,"ПР"],
+    ["adv-ramen","Ramen",115,495,1,1,"ПР","ration","Лапша с бульонной приправой. Банку можно использовать вместо миски.","лапша рамен рамэн",1,"ПР"],
+    ["cm-snack-crackers","Snack Crackers",115,365,1,1,"ПР","carton","Солёные крекеры. На морозе легко крошатся.","крекер печенье сухарь",1,"ПР"],
+    ["cm-oat-clusters","Oat Clusters",220,475,1,1,"ПР","carton","Овсяные комочки на патоке, на дне коробки всегда полно крошек.","овсянка овёс завтрак",1,"ПР"],
+    ["cm-chocolate-labs","Chocolate Labs",180,460,1,1,"ПР","carton","Шоколадные хлопья. От бумажной коробки пахнет какао.","шоколадные хлопья",2,"ПР"],
+    ["adv-miso-soup","Miso Soup",76,185,1,1,"ПР","triangle","Треугольный пакет сухого мисо-супа с зеленью.","мисо суп",1,"ПР"],
+    ["adv-ramen-classic","Ramen Noodle Classic",104,320,1,1,"ПР","triangle","Порционный блок лапши с пакетиком специй.","рамен лапша классическая",1,"ПР"],
+    ["adv-seaweed-mini-pack","Seaweed Mini Pack",35,135,1,1,"ПР","triangle","Хрустящие листки нори в тонкой фольге.","водоросли нори",1,"ПР"],
+    ["adv-soba-sesame-oil","Soba Dinner with Sesame Oil",175,385,1,1,"ПР","triangle","Гречневая лапша соба. Масло в отдельной капсуле.","соба лапша кунжут",2,"ПР"],
+    ["bb-multi-meat","Multi-Meat",330,385,1,1,"ПР","vacuum","Спрессованная мясная смесь в вакуумном пакете.","мульти мясо белок",1,"ПР"],
+    ["bb-steak","Steak",410,470,1,1,"ПР","vacuum","Цельный говяжий стейк. Этикетка с номером партии.","стейк говядина",5,"ПР"],
+    ["bb-smoked-fillet","Smoked Fillet",245,310,1,1,"ПР","vacuum","Копчёное филе рыбы, упакованное без костей.","копчёное филе рыба",3,"ПР"],
+    ["bb-ham","Ham",305,365,1,1,"ПР","vacuum","Брикет ветчины, нарезанный ровными ломтиками.","ветчина хам",2,"ПР"],
+    ["calr-s805-skoba","CALR S.805 «Скоба»",2360,2950,3,2,"ИН","manipulator","Ручной манипулятор для сменных картриджей серии «Поликлет».","",36,"ИН"],
+    ["calr-poliklet","Поликлет",430,405,1,1,"МТ","cartridge","Кассета с полимерным составом для ремонтных работ.","",5,"МТ"],
+    ["calr-poliklet-f","Картридж Поликлет-Ф",390,410,1,1,"ИН","cartridge","Фиксирующий картридж. На корпусе белая метка «Ф».","",3,"ИН"],
+    ["calr-poliklet-sh","Картридж Поликлет-Ш",370,410,1,1,"ИН","cartridge","Шовный картридж с узким носиком. Метка «Ш».","",3,"ИН"],
+    ["calr-poliklet-z","Картридж Поликлет-З",450,410,1,1,"ИН","cartridge","Густой состав для заплат. Метка «З».","",4,"ИН"],
+    ["calr-poliklet-r","Картридж Поликлет-Р",420,410,1,1,"ИН","cartridge","Режущий картридж в защитном кожухе. Метка «Р».","",9,"ИН"],
+    ["calr-poliklet-u","Картридж Поликлет-У",400,410,1,1,"ИН","cartridge","Универсальный состав для полевого ремонта. Метка «У».","",2,"ИН"],
+    ["bf-black-fuel","Black Fuel",46,105,1,1,"МЛ","packet","Чёрная пачка техносигарет с ментоловым запахом.","",42,"МЛ"],
+    ["jg-no5","Jade Gate No.5",38,95,1,1,"МЛ","packet","Сигареты в зелёной пачке с тиснением Чайнотауна.","",30,"МЛ"],
+    ["zt-zavodskie","Заводские",32,88,1,1,"МЛ","packet","Сигареты в мятой картонной пачке с заводской печатью.","",15,"МЛ"],
+    ["pr-tushonka-crate","Ящик тушёнки",3560,4490,5,2,"ПР","crate","Восемь жестяных банок под деревянной крышкой.","",8,"ПР"],
+    ["nf-fuel-canister","Канистра топлива",4840,5960,3,4,"НФ","can","Канистра с дорожным запасом топлива. Сбоку выбит номер партии.","",2,"НФ"],
+    ["mt-spare-armor-plate","Бронеплита ходового ремонта",5800,2180,4,3,"МТ","plate","Плоская броневая заготовка для ремонта корпуса.","",4,"МТ"],
+    ["bp-762-box","Ящик патронов 7.62",2450,2650,3,2,"БП","crate","Металлический ящик с четырьмя пломбированными пачками.","",3,"БП"],
+    ["md-field-injector","Полевой инъектор",105,165,1,1,"МД","injector","Прочный футляр с одноразовым инъектором и отметкой медпункта.","",6,"МД"],
+    ["in-repair-kit","Полевой ремкомплект",2130,2670,3,2,"ИН","case","Инструменты механика под резиновыми фиксаторами.","",3,"ИН"],
+    ["ai-processed-sheet","Лист переработанного Айсума",510,760,3,2,"АЙ","plate","Гибкий полупрозрачный лист для утепления одежды и снаряжения.","",8,"АЙ"],
+    ["ml-camp-set","Набор для розжига",140,335,1,1,"МЛ","case","Сухая растопка и огниво в непромокаемом чехле.","",40,"МЛ"],
+    ["el-radio-pack","Полевой радиопакет",1240,1780,2,2,"ЭЛ","case","Чехол со средствами связи, запасным питанием и антенной.","",8,"ЭЛ"],
+    ["pr-drinking-water","Питьевая вода в пломбированной таре",2150,2430,2,3,"ПР","can","Чистая питьевая вода. На пробке цела контрольная пломба.","вода питье чистая фляга",2,"ПР"],
+    ["pr-pressed-tea","Прессованный дорожный чай",155,240,1,1,"ПР","packet","Тёмный чайный брикет, обёрнутый вощёной бумагой.","чай чаёк брикет напиток",3,"ПР"],
+    ["pr-dry-vegetables","Сушёная овощная смесь",180,420,1,1,"ПР","carton","Сушёные ломтики моркови, лука и кореньев для походной кухни.","овощи суп похлёбка морковь сушеный",2,"ПР"],
+    ["nf-heater-fuel","Топливо для походного обогревателя",830,970,1,2,"НФ","can","Запечатанный сменный баллон для обогревателя.","горючее печка отопление тепло",1,"НФ"],
+    ["in-fuel-filter","Сменный топливный фильтр",345,480,1,1,"ИН","filter","Сменный фильтр с бумажными складками в металлической колбе.","фильтр двигатель горючее ремонт",2,"ИН"],
+    ["mt-seal-set","Комплект прокладок и уплотнений",124,220,1,1,"МТ","seals","Резиновые кольца и прокладки разных диаметров.","резина кольца прокладка герметизация течь",1,"МТ"],
+    ["mt-cold-lubricant","Низкотемпературная смазка",250,280,1,1,"МТ","tube","Смазка для механизмов в тубе с винтовой пробкой.","смазка холод механика подшипник",2,"МТ"],
+    ["mt-steel-cable","Стальной трос в бухте",4910,3550,3,3,"МТ","wire","Стальной трос в плотной бухте. Места перегибов отмечены краской.","трос кабель крепление лебедка сталь",4,"МТ"],
+    ["md-dressing-pack","Перевязочный пакет",110,195,1,1,"МД","medical","Стерильный перевязочный материал в герметичной оболочке.","бинт повязка перевязка марля аптечка",1,"МД"],
+    ["md-sterile-set","Стерильный расходный набор",180,450,1,1,"МД","case","Расходники медпункта в прозрачном пенале.","перчатки салфетки стерильность медик медицина",4,"МД"],
+    ["ml-thermal-blanket","Дорожное теплоизолирующее одеяло",465,1340,3,1,"МЛ","roll","Одеяло с прослойкой айсума под двумя ремешками.","одеяло тепло утепление ночлег",25,"МЛ"],
+    ["ml-work-gloves","Утеплённые рабочие рукавицы",290,485,1,1,"МЛ","gloves","Пара рабочих рукавиц на стяжке с усиленными ладонями.","перчатки рукавицы руки одежда холод",10,"МЛ"],
+    ["ml-road-sleepbag","Дорожный спальный мешок",1820,4960,5,2,"МЛ","roll","Спальный мешок в компрессионном чехле с петлями для строп.","спальник спальный сон ночевка лагерь",55,"МЛ"],
+    ["el-battery-block","Сменный аккумуляторный блок",540,385,1,1,"ЭЛ","cell","Съёмный блок питания с индикатором заряда.","аккумулятор батарея батарейка питание заряд",3,"ЭЛ"],
+    ["el-service-lamp","Полевой ремонтный светильник",675,840,1,2,"ЭЛ","lamp","Защищённая лампа с крюком и магнитной пяткой.","лампа фонарь свет освещение ремонт",3,"ЭЛ"],
+    ["el-antenna-cable","Антенный кабель с переходниками",480,640,2,1,"ЭЛ","wire","Кабель в бухте с двумя переходниками под разные гнёзда.","антенна кабель радио связь провод разъем",1,"ЭЛ"],
+    ["el-road-repeater","Переносной ретранслятор",1590,1810,2,2,"ЭЛ","radio","Переносной ретранслятор со складной антенной и разъёмом питания.","ретранслятор радио связь сигнал антенна",11,"ЭЛ"],
+    ["in-tow-strap","Буксировочная стропа",1640,1820,2,2,"ИН","wire","Широкая тяговая лента с прошитыми петлями на концах.","стропа буксировка вытянуть эвакуация транспорт",2,"ИН"],
+    ["in-hand-winch","Ручная ремонтная лебёдка",3860,2650,3,2,"ИН","winch","Ручная лебёдка со съёмным рычагом и фиксатором барабана.","лебедка тяга подъем груз механизм",5,"ИН"]
+  ]){
+    const t=byName.get(name)||{name,grams,ml,w,h,equip:['manipulator','lamp','injector','radio','winch'].includes(art)?'hand':''};
+    if(!byName.has(name)){byName.set(name,t);templates.push(t);}
+    trades.set(id,t);
+    info.set(name,{id,type,art,desc,aliases,price,currency});
+  }
+  const getTrade=id=>trades.get(id);
+  const families=[
+    ['МД',/бинт|салфетк|аптечк|грелка|шина складная|термопокрывало|антисептик|медицинск|таблетки|перевяз/i,'medical'],
+    ['ПР',/тушёнк|сухо[йе]|сухари|галет|шоколад|ча[йя]|крупы|соль/i,'food'],
+    ['ЭЛ',/кус|чашка данных|раци[яи]|радио|антенн|провод|тестер|паяльник|предохранитель|батаре|фонарь/i,'cell'],
+    ['ИН',/отвёрт|бит[аы]|разводной|пассатижи|молоток|мультитул|швейный|изолента|лопата|топор|монтировка|киянка|ледоруб|рукоятка|нитки|иглы|огниво/i,'tool'],
+    ['НЧ',/кулон|часы|чокер|жетон|значок|фото|письмо|лист|журнал|карандаш|кассета|карта/i,'paper'],
+    ['СН',/карабин|трос|коврик|фальшфейер|буксир|термос|фляга|котелок|кружка|ложка|горелка|палатка|спальник|лыжи|компас|бинокль|бокс|пенал/i,'gear']
+  ];
+  function profile(i){
+    const t=info.get(i.name);
+    if(t)return t;
+    const family=families.find(([,re])=>re.test(i.name));
+    const type=bags[i.equip]?'СН':family?.[0]||(i.equip&&i.equip!=='hand'?'ОД':'МЛ');
+    return {type,art:family?.[2]};
+  }
+  // Internal slots have the parent ID, not an array index. They use the same
+  // placement and rotation rules as cargo. A compartment never adds pack cells.
+  // Cols, rows, usable ml, maximum contents in g, factory contents by unit.
+  const cases=new Map();
+  for(const [name,cols,rows,ml,limit,contents=[]] of [
+    ['Аптечка',4,2,1900,1800,['Бинт','Перевязочный пакет',['Стерильные салфетки',2],'Антисептик','Медицинские ножницы','Таблетки в блистере']],
+    ['Коробок спичек',2,1,25,32,[['Спичка',55]]],
+    ['Сухой паёк',3,1,715,650,['Галеты','Шоколадный батончик','Мясная порция']],
+    ['Набор отвёрток',3,1,760,950,['Рукоятка отвёртки','Биты крестовые','Биты плоские']],
+    ['Швейный набор',2,1,155,240,['Иглы в футляре','Нитки']],
+    ['Котелок',4,2,2250,2600],
+    ['Гермобокс',3,2,1530,1800],
+    ['Дорожный пенал',3,1,585,630],
+    ['Ящик тушёнки',5,2,3890,4500,Array(8).fill('Тушёнка')],
+    ['Ящик патронов 7.62',4,2,2150,3800,Array(4).fill('Пачка патронов 7.62')],
+    ['Полевой ремкомплект',4,2,2260,3250,['Пассатижи','Мультитул','Изолента','Комплект прокладок и уплотнений','Низкотемпературная смазка','Поликлет']],
+    ['Набор для розжига',2,1,255,325,['Огниво','Сухая растопка']],
+    ['Полевой радиопакет',3,2,1470,1800,['Ручная рация','Радиогарнитура','Аккумулятор КУСа','Антенна']],
+    ['Стерильный расходный набор',2,1,370,425,[['Стерильные салфетки',4],'Медицинские перчатки']]
+  ]){
+    const template=byName.get(name);
+    const stock=contents.map(entry=>{
+      const [part,qty=1]=Array.isArray(entry)?entry:[entry];
+      return {...byName.get(part),qty,note:'',rot:false};
+    });
+    const tare=Math.round((template.grams-stock.reduce((n,i)=>n+i.grams*i.qty,0))*100)/100;
+    cases.set(name,{template,cols,rows,count:cols*rows,ml,limit,stock,tare});
+  }
+  function kitOf(i){
+    const c=cases.get(i?.name),t=c?.template;
+    return c&&(i.qty??1)===1&&!i.equip&&!i.shape&&i.w===t.w&&i.h===t.h&&i.ml===t.ml&&
+      (i.grams===c.tare||i.grams===t.grams)?c:null;
+  }
+  function containerOf(i){
+    const c=kitOf(i);
+    return c&&i.grams===c.tare?c:null;
+  }
+  const containerId=slot=>typeof slot==='string'&&/^in-[a-zA-Z0-9_-]{1,64}$/.test(slot)?slot.slice(3):'';
+  const isGrid=slot=>slot==='main'||!!containerId(slot);
+  const slotLabel=(inv,i)=>containerId(i.slot)?
+    'Внутри · '+(inv.items.find(o=>o.id===containerId(i.slot))?.name||'контейнер'):labels[i.slot];
+  function boxStats(inv,id){
+    const parent=inv.items.find(i=>i.id===id),spec=containerOf(parent);
+    if(!spec)return null;
+    const slot='in-'+id,packed=inv.items.filter(i=>i.slot===slot);
+    return {...spec,parent,packed,slot,total:Math.round(packed.reduce((n,i)=>n+mass(i),0)*100)/100,
+      used:Math.round(packed.reduce((n,i)=>n+volume(i),0)*100)/100};
+  }
+  function insideError(s,i){
+    if(!s)return 'Контейнер не найден.';
+    if(kitOf(i)||bags[i.equip]||i.equip==='evo5')return 'Контейнеры, сумки и EVO-5 хранятся отдельно.';
+    if(volume(i)+s.used>s.ml+.00001)return 'Внутри недостаточно объёма.';
+    if(mass(i)+s.total>s.limit+.00001)return 'Слишком тяжело для этого контейнера.';
+    return '';
+  }
+  // A legacy kit or newly issued lot starts at gross weight. Only its case
+  // changes to tare, once. Never generate supplies when an empty case moves.
+  function unpackKit(inv,item){
+    const c=kitOf(item);
+    if(!c||item.grams===c.tare)return {inventory:inv};
+    if(inv.items.length+c.stock.length>maxItems)return {error:'Для содержимого комплекта не хватает записей в описи.'};
+    const slot='in-'+item.id;
+    if(inv.items.some(i=>i.slot===slot))return {error:'Сначала освободите контейнер.'};
+    const items=inv.items.map(i=>i.id===item.id?{...i,grams:c.tare}:i);
+    const ids=new Set(items.map(i=>i.id)),stored=[];
+    let n=0;
+    for(const entry of c.stock){
+      let id;
+      do{id=item.id.slice(0,55)+'_kit_'+(++n);}while(ids.has(id));
+      ids.add(id);
+      const fit=locate({...c,slot},{...entry,id},stored);
+      if(!fit)return {error:'Проверьте укладку комплекта.'};
+      stored.push(fit);
+    }
+    const next={...inv,items:items.concat(stored)},error=validate(next);
+    return error?{error}:{inventory:next};
+  }
+  function unpackSaved(inv){
+    if(!Array.isArray(inv?.items)||!inv.items.some(i=>kitOf(i)?.stock.length&&!containerOf(i))||validate(inv))return inv;
+    for(const i of inv.items)if(kitOf(i)?.stock.length&&!containerOf(i))inv=unpackKit(inv,i).inventory||inv;
+    return inv;
+  }
   // Earlier templates still count as standard supplies in the GM review filter.
   const legacySizes=new Map([['Ледоруб',[6,1]],['Молоток',[2,1]],['Разводной ключ',[2,1]],
     ['Складная лопата',[2,2]],['Ботинок',[2,2]],['Полярные брюки',[3,2]]]);
   function isCustom(i){
     if(i.equip==='evo5')return false;
-    const t=templates.find(t=>t.name===i.name);
-    if(!t||i.image||i.note||['grams','ml','equip','pockets'].some(k=>(t[k]??0)!==(i[k]??0)))return true;
+    const t=byName.get(i.name);
+    if(!t||i.image||i.note||i.grams!==t.grams&&!containerOf(i)||['ml','equip','pockets'].some(k=>(t[k]??0)!==(i[k]??0)))return true;
     if(!i.shape&&legacySizes.has(i.name)){
       const [w,h]=legacySizes.get(i.name);
       return w!==i.w||h!==i.h;
@@ -184,7 +360,7 @@
   }
   function itemError(i){
     if(!i||!exact(i,[...fields,...['image','pockets','shape','flip'].filter(k=>Object.hasOwn(i,k))])||typeof i.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(i.id)||
-      typeof i.slot!=='string'||!Object.hasOwn(labels,i.slot)||typeof i.rot!=='boolean'||
+      typeof i.slot!=='string'||(!Object.hasOwn(labels,i.slot)&&!containerId(i.slot))||typeof i.rot!=='boolean'||
       !bounded(i.x,0,i.slot==='pocket'?47:9)||!bounded(i.y,0,12))return 'Проверьте данные предмета.';
     return checkItem(i);
   }
@@ -199,6 +375,7 @@
     for(const i of inv.items){
       if(i.slot==='base')continue;
       total+=mass(i);
+      if(containerId(i.slot))continue;
       if(i.slot==='main'){packed.push(i);ml+=volume(i);}
       else if(i.slot==='outer')outer[i.x]=i;
       else if(i.slot==='pocket')pockets[i.x]=i;
@@ -227,7 +404,7 @@
       const [ow,oh]=size(other);
       if(other.x>=i.x+w||other.y>=i.y+h||i.x>=other.x+ow||i.y>=other.y+oh)continue;
       if(!overlaps(i,other))continue;
-      if(w*h!==1||ow*oh!==1)return collision;
+      if(stats.slot||w*h!==1||ow*oh!==1)return collision;
       n+=volume(other);
       if(n>unit+.00001)return 'Общий объём мелочей превысил 500 мл.';
     }
@@ -249,7 +426,7 @@
       if(err)return err;
       if(ids.has(i.id))return 'Такой предмет уже есть.';
       ids.add(i.id);
-      if(i.slot==='main')continue;
+      if(isGrid(i.slot))continue;
       if(i.y||i.rot||i.flip||(i.slot!=='outer'&&i.slot!=='pocket'&&i.x))return 'Проверьте положение снаряжения.';
       if(i.slot==='reserve'||i.slot==='base')continue;
       const key=i.slot+i.x;
@@ -261,12 +438,30 @@
       }
       if(i.slot!=='outer'&&!canWear(i,i.slot))return 'Нельзя надеть «'+i.name+'» на это место.';
     }
+    // Validate ownership only after every ID and item has been checked.
+    const bins=new Map();
+    for(const i of inv.items){
+      const id=containerId(i.slot);
+      if(!id)continue;
+      if(!bins.has(id)){
+        const box=boxStats(inv,id);
+        if(!box)return 'Контейнер не найден. Сначала освободите его.';
+        bins.set(id,{...box,packed:[],total:0,used:0});
+      }
+      const s=bins.get(id);
+      const err=insideError(s,i)||positionError(s,i,s.packed);
+      if(err)return s.parent.name+' · '+err;
+      s.packed.push(i);s.total+=mass(i);s.used+=volume(i);
+    }
     const s=measure(inv);
     if(!evoReady(s)&&s.packed.some(i=>i.equip==='evo5'))return packNeeded;
     if(s.pockets.length>s.pocketOwners.length)return 'Выньте вещи из карманов перед снятием одежды.';
     if(s.total>inv.limit+.00001)return 'Превышен предел веса.';
     if(s.outer.length>s.hooks)return 'Для крепления нужен рюкзак с подходящими стропами.';
-    for(const i of s.outer)if(i&&hookError(i))return hookError(i);
+    for(const i of s.outer)if(i){
+      if(hookError(i))return hookError(i);
+      if(mass(i)+(bins.get(i.id)?.total||0)>2500)return 'На стропе помещается до 2,5 кг вместе с содержимым.';
+    }
     const others=[];
     for(const i of s.packed){
       const err=positionError(s,i,others);
@@ -307,7 +502,7 @@
       turns.push(...turns.map(mirror));
     }else if(i.w!==i.h)turns.push(turn(i));
     const small=i.w*i.h===1;
-    const fit={...i,slot:'main'};
+    const fit={...i,slot:s.slot||'main'};
     if(small&&mergeFirst){
       for(const p of others)if(p.w*p.h===1){
         fit.x=p.x;fit.y=p.y;
@@ -324,7 +519,7 @@
         if(!positionError(s,fit,others))return fit;
       }
     }
-    return small&&!mergeFirst?locate(s,i,others,true):null;
+    return small&&!s.slot&&!mergeFirst?locate(s,i,others,true):null;
   }
   function repack(inv,legacyGroups=null){
     const s=measure(inv),stored=[];
@@ -352,16 +547,25 @@
   }
   function place(inv,item,slot='main',pos=null){
     if(inv.locked)return {error:'Инвентарь заблокирован.'};
-    if(!Object.hasOwn(labels,slot)||slot==='reserve')return {error:'Выберите место.'};
+    if((!Object.hasOwn(labels,slot)&&!containerId(slot))||slot==='reserve')return {error:'Выберите место.'};
     const was=inv.items.find(i=>i.id===item.id);
     let next={...inv,items:inv.items.filter(i=>i.id!==item.id)};
-    let i={...item,slot,x:pos?.x??0,y:pos?.y??0,rot:slot==='main'&&!!item.rot};
-    if(slot!=='main')delete i.flip;
+    let i={...item,slot,x:pos?.x??0,y:pos?.y??0,rot:isGrid(slot)&&!!item.rot};
+    if(!isGrid(slot))delete i.flip;
     if(i.equip==='evo5'&&slot==='main'&&!evoReady(measure(next)))return {error:packNeeded};
     const bad=itemError(i);
     if(bad)return {error:bad};
-    if(slot!=='base'&&slot!=='outer'&&slot!=='main'&&slot!=='pocket'&&!canWear(i,slot))return {error:'Предмет не подходит для этого места.'};
-    const old=slot!=='main'&&next.items.find(o=>o.slot===slot&&o.x===i.x);
+    if(containerId(slot)){
+      const s=boxStats(next,containerId(slot)),err=insideError(s,i);
+      if(err)return {error:err};
+      if(!pos){
+        const fit=locate(s,i,s.packed);
+        if(!fit)return {error:'В контейнере нет места нужной формы.'};
+        i=fit;
+      }
+    }
+    if(slot!=='base'&&slot!=='outer'&&!isGrid(slot)&&slot!=='pocket'&&!canWear(i,slot))return {error:'Предмет не подходит для этого места.'};
+    const old=!isGrid(slot)&&next.items.find(o=>o.slot===slot&&o.x===i.x);
     if(old&&slot==='pocket')return {error:'Карман уже занят.'};
     if(old){
       // A replacement is an exchange, not a deletion.
@@ -389,11 +593,11 @@
     }
     next.items.push(i);
     const err=validate(next);
-    if(!err)return {inventory:next};
-    if(old||(bagChange&&(!pos||slot!=='main')))return repack(next);
-    return {error:err};
+    const result=!err?{inventory:next}:old||(bagChange&&(!pos||slot!=='main'))?repack(next):{error:err};
+    return result.inventory&&!was?unpackKit(result.inventory,i):result;
   }
   function remove(inv,id) {
+    if(inv.items.some(i=>i.slot==='in-'+id))return {error:'Сначала выньте содержимое контейнера.'};
     const next={...inv,items:inv.items.filter(i=>i.id!==id)};
     const before=measure(inv).pocketOwners,after=measure(next).pocketOwners;
     for(let n=0;n<next.items.length;n++)if(next.items[n].slot==='pocket'){
@@ -432,7 +636,7 @@
     return main;
   }
   function upgrade(inv,demo=false){
-    if(!inv?.gear)return globalThis.PPKMarketModel.upgrade(inv,demo);
+    if(!inv?.gear)return unpackSaved(globalThis.PPKMarketModel.upgrade(inv,demo));
     const updated=globalThis.PPKMarketModel.upgrade({limit:inv.limit,items:[]},demo);
     const previous=new Set(inv.items.map(i=>i.id));
     const idFor=id=>{let key=id,n=1;while(previous.has(key))key=id+'_'+n++;return key;};
@@ -452,7 +656,7 @@
     // are listed separately, keep their weight and can only leave the reserve.
     const result=repack(updated,new Map(inv.items.map(i=>[i.id,i.slot+':'+i.x+':'+i.y])));
     if(result.error)throw Error(result.error);
-    return result.inventory;
+    return unpackSaved(result.inventory);
   }
   function demo(){
     const items=[];
@@ -480,7 +684,7 @@
     put('wool','Шерстяной носок','sockR',0,0,1,{name:'Полосатый носок'});
     put('time','Часы','watchL');
     put('axe','Ледоруб','main',4,3,1,{rot:true});
-    return {limit:22000,items,...globalThis.PPKMarketModel.demo()};
+    return unpackSaved({limit:22000,items,...globalThis.PPKMarketModel.demo()});
   }
   // One source of truth for the private GM chart and public observations.
   // Hidden records and exact clinical data never leave the server on this path.
@@ -523,5 +727,6 @@
     });
   }
   globalThis.PPKInventoryModel={empty,demo,start,validateStart,garments,isCustom,visibleInjuries,upgrade,validate,validateMove,measure,place,placeAuto,remove,repack,
+    containerOf,kitOf,containerId,slotLabel,isGrid,boxStats,profile,groups,getTrade,
     size,mass,volume,cells,shapes,turn,mirror,relocate,evoReady,supportsEvo,withEvo,canHook,canWear,labels,bags,equipLabels,slotList,templates,unit,checkItem};
 })();

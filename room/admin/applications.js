@@ -107,7 +107,7 @@
       if(items.length){
         const render=i=>{
           const row=div('app-item'),info=div('');
-          const where=[M.labels[i.slot]||i.slot,M.equipLabels[i.equip],i.pockets?'Карманы × '+i.pockets:''].filter(Boolean).join(' · ');
+          const where=[M.slotLabel(inv,i),M.equipLabels[i.equip],i.pockets?'Карманы × '+i.pockets:''].filter(Boolean).join(' · ');
           info.append(el('strong',i.name+' × '+i.qty),note([M.mass(i)+' г',M.volume(i)+' мл',i.w+' × '+i.h,where].filter(Boolean).join(' · ')));
           if(M.isCustom(i))info.prepend(el('span','Авторский предмет','kicker'));
           if(i.note)info.append(el('p',i.note,'app-text'));
@@ -178,7 +178,7 @@
       const warning=el('p','','error'),actions=div('actions');
       Q.rating(rating,draft.commission,next=>{
         warning.textContent='';draft.commission=next;drafts.set(key,draft);
-      },f.assessment,{required:perks,noVehicles,noProperty:sc.locked});
+      },f.assessment,{pilot:f.specialties.includes('pilot'),required:perks,noVehicles,noProperty:sc.locked});
       const message=Object.assign(el('textarea'),{rows:4,maxLength:4000,placeholder:'Что нужно изменить? Ответ появится в EVO-5 игрока.',value:draft.comment});
       message.oninput=()=>{warning.textContent='';draft.comment=message.value;drafts.set(key,draft);};
       warning.setAttribute('role','alert');
@@ -186,7 +186,7 @@
         const comment=draft.comment.trim();
         warning.textContent='';
         if(!accept&&!comment){warning.textContent='Объясните, что нужно доработать.';message.focus();return;}
-        if(accept&&E.conflict(draft.commission,sc)){warning.textContent=E.conflict(draft.commission,sc);return;}
+        if(accept&&E.conflict(draft.commission,sc,f.specialties)){warning.textContent=E.conflict(draft.commission,sc,f.specialties);return;}
         if(accept&&!D.documentsComplete(draft.commission)){warning.textContent='Укажите место выдачи каждого документа.';return;}
         if(accept&&!Q.complete(draft.commission)){
           warning.textContent='Укажите все восемь оценок комиссии и точку на координатах взглядов.';return;

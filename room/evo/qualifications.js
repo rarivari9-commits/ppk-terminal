@@ -163,12 +163,18 @@
     const self=reference?normal(reference):null;
     const value=normal(initial);
     const required=edit&&Array.isArray(options.required)?options.required:[];
-    const blocked=id=>edit&&((options.noVehicles&&Data.transportIds.includes(id))||(options.noProperty&&id==='property'));
+    const noPilot=edit&&options.pilot===false;
+    const needsPilot=id=>noPilot&&id==='titan';
+    const blocked=id=>edit&&(needsPilot(id)||(options.noVehicles&&Data.transportIds.includes(id))||(options.noProperty&&id==='property'));
     function constrain(){
       value.marks=value.marks.filter(id=>!blocked(id));
+      if(noPilot&&value.marks.includes('piloting')){
+        const doc=value.documents.piloting??={issuer:''};
+        doc.fake=true;
+      }
       for(const id of required)if(!blocked(id)&&!value.marks.includes(id)&&Data.marks.some(m=>m.id===id))value.marks.push(id);
     }
-    const originalMarks=value.marks.join(' ');
+    const originalMarks=JSON.stringify(value);
     constrain();
     const wrap=el('div','q-box q-aes'),head=el('div','q-row q-head'),counter=el('span','q-number');
     const sync=[],info=el('div','q-detail',edit?'Оценивайте от лица персонажа. Нажмите на деление или введите число от −10 до +10. Ноль означает нейтральную оценку.':'−10 соответствует левому полюсу, +10 правому. Ноль означает нейтральную оценку.');
@@ -195,7 +201,11 @@
       const current=el(edit?'input':'span',self?'q-gm':'q-self');
       const rail=el('div','q-rail'),cells=[];
       const title=left+' / '+right+(self?' · комиссия':'');
-      const write=n=>{if(n!==get()){set(n);update();}};
+      const write=n=>{
+        if(n===get())return;
+        set(n);update();
+        if(n!=null)globalThis.EvoCue?.('slider',n);
+      };
       if(self)levels.append(el('span','q-self','○ '+fmt(other)));
       levels.append(current);
       labels.append(el('span','',left),levels,el('span','',right));
@@ -265,7 +275,10 @@
     frame.append(el('span','q-top','Авторитарный'),el('span','q-left','Левый'),grid,el('span','q-right','Правый'),el('span','q-bottom','Либеральный'));
     const sliders=el('div','q-axes');
     function set(x,y){
+      if(x===value.x&&y===value.y)return;
+      const axis=x!==value.x?x:y;
       value.x=x;value.y=y;update();
+      if(axis!=null)globalThis.EvoCue?.('slider',axis);
     }
     sliders.append(meter('−X Левый','Правый +X',()=>value.x,n=>{value.x=n;value.y??=0;},self?.x),
       meter('−Y Либеральный','Авторитарный +Y',()=>value.y,n=>{value.x??=0;value.y=n;},self?.y));
@@ -300,7 +313,7 @@
       const own=label(el('input'),mark.name+' · своё место выдачи');
       const forgery=el('label','q-flag q-forgery'),fake=el('input');
       Object.assign(own,{type:'text',placeholder:'Аванпост, город или организация',maxLength:120});
-      fake.type='checkbox';
+      fake.type='checkbox';fake.disabled=noPilot&&id==='piloting';
       forgery.append(fake,el('span','','Поддельный документ'));
       for(const issuer of ['Выберите место выдачи',...issuers,'Свой вариант']){
         const option=el('option','',issuer);
@@ -360,7 +373,8 @@
           update();
         };
         item.append(check,name);container.append(item);
-        if(lock)name.append(el('small','q-info',required.includes(id)?'По сценарию':'Недоступно в этом сценарии'));
+        if(lock)name.append(el('small','q-info',needsPilot(id)?'Нужна специальность «Пилот»':required.includes(id)?'По сценарию':'Недоступно в этом сценарии'));
+        if(noPilot&&id==='piloting')name.append(el('small','q-info','Без специальности «Пилот» доступна только подделка'));
         if(id==='implant')name.append(el('small','q-info','Нейроинтерфейс с точной диагностикой'));
         if(has){
           const flag=el('span','q-self','○');flag.title='Отмечено конвоиром';label(flag,flag.title);item.append(flag);
@@ -383,7 +397,7 @@
         });
       }
     }
-    host.replaceChildren(wrap);update(originalMarks!==value.marks.join(' '));
+    host.replaceChildren(wrap);update(originalMarks!==JSON.stringify(value));
   }
   globalThis.PPKQualifications=Object.freeze({
     blank:Data.blank,complete:Data.complete,normalize:Data.normalize,documentsComplete:Data.documentsComplete,title:Data.title,skills,summary,rating,

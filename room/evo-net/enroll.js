@@ -91,7 +91,7 @@
       if(f.inventory.locked)kit.append(tip('В начале истории инвентарь заблокирован.'));
       if(wallet.length)kit.append(el('p','',wallet.map(x=>x.name+' × '+x.amount).join('   ·   ')));
       if(!f.inventory.items.length&&!f.inventory.locked)kit.append(tip('Без вещей'));
-      for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,row.grams*row.qty+' г',row.w+'×'+row.h,I.labels[row.slot],row.note].filter(Boolean).join(' · ')));
+      for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,row.grams*row.qty+' г',row.w+'×'+row.h,I.slotLabel(f.inventory,row),row.note].filter(Boolean).join(' · ')));
       block('Снаряжение и талоны',kit);
     }
     prose('Дополнительно',f.extra);
@@ -281,6 +281,10 @@
       const marks=new Set(f.assessment.marks);
       if(plan?.license){marks.add('driving');marks.add('vehicle');}
       if(plan?.locked||plan?.id==='courier')for(const id of D.transportIds)marks.delete(id);
+      if(!f.specialties.includes('pilot')){
+        marks.delete('titan');
+        if(!f.assessment.documents?.piloting?.fake)marks.delete('piloting');
+      }
       if(plan?.locked)marks.delete('property');
       f.assessment=D.normalize({...f.assessment,marks:[...marks]});
     }
@@ -372,13 +376,13 @@
         const latest=await call(api,'config');
         if(!ready())return;
         if(!Array.isArray(latest?.scenarios)||!latest.scenarios.length)throw Error('Нет сценариев');
-        const old=JSON.stringify(scenario());cfg=latest;online=true;
+        const old=JSON.stringify(scenario()),previousVersion=cfg.version;cfg=latest;online=true;
         const changed=old!==JSON.stringify(scenario());
         if(!locked()&&changed){
           if(!scenario()?.locked||!f.inventory?.items?.some(i=>i.slot!=='base')){syncMarks();resetBag();save();}
           else {f.scenario='';resetBag();save();}
         }
-        if(!locked()&&([2,last].includes(book.step)||([5,6].includes(book.step)&&changed))&&!well.contains(document.activeElement))draw();
+        if(!locked()&&((book.step===2&&previousVersion!==latest.version)||book.step===last||([5,6].includes(book.step)&&changed))&&!well.contains(document.activeElement))draw();
         else {guidance?.();updateRail();}
       }catch{online=false;}
     }
@@ -533,19 +537,7 @@
         if(!s)return;
         const src=M.scenarioImage(s.id);
         if(src){
-          const image=el('img','en-landscape');image.src=src;image.alt='';image.dataset.id=s.id;
-          const credit=['seed','tribe','veteran','custom'].includes(s.id)?'HAGURUMA-C':'';
-          const zoom=button('',()=>{
-            const box=dialog(root,s.title),full=el('img','en-original');
-            full.src=src;full.alt=s.title;box.classList.add('en-view');box.append(full);
-            if(credit){
-              const by=el('a','en-link','Иллюстрация · '+credit);
-              by.href='https://www.tumblr.com/haguruma-c';by.target='_blank';by.rel='noopener noreferrer';box.append(by);
-            }
-            box.showModal();
-          },'en-zoom');
-          zoom.setAttribute('aria-label','Открыть иллюстрацию · '+s.title);
-          image.onerror=()=>zoom.remove();zoom.append(image,el('small','',credit?credit+'  ⤢':'⤢'));article.append(zoom);
+          article.append(window.PPKSceneArt.create(s.id,src,f.scenario===s.id));
         }else{
           const diagram=el('div','en-route');
           diagram.setAttribute('aria-hidden','true');
@@ -564,7 +556,7 @@
         if(f.scenario===s.id){
           const custom=s.id==='custom';
           field(article,'scenarioText',custom?'Ваша завязка':'Детали сценария · по желанию',3000,
-            {big:true,lines:3,hint:'Где вы сейчас? Что осталось за спиной и что берёте с собой?'});
+            {big:true,lines:3,hint:s.locked?'': 'Где вы сейчас? Что осталось за спиной и что берёте с собой?'});
         }else article.append(button('Выбрать сценарий',()=>commit(s),'en-btn en-main'));
       }
       plans.forEach((s,i)=>{
@@ -602,7 +594,12 @@
       const host=el('div');work.append(host);
       const note=tip('EVO-5 будет ждать на базе. Чтобы забрать его, наденьте маршрутный или полярный рюкзак. Вес устройства 4,6 кг.');
       note.hidden=!f.specialties.includes('evoadmin');work.append(note);
-      Q.skills(host,f.specialties,v=>{f.specialties=v;provision();note.hidden=!v.includes('evoadmin');changed();});
+      Q.skills(host,f.specialties,v=>{
+        const wasPilot=f.specialties.includes('pilot');
+        const removed=wasPilot&&!v.includes('pilot')&&f.assessment.marks.some(id=>id==='titan'||(id==='piloting'&&!f.assessment.documents.piloting?.fake));
+        f.specialties=v;syncMarks();provision();note.hidden=!v.includes('evoadmin');changed();
+        if(removed)feedback.textContent='Сняты отметки, для которых нужна специальность «Пилот».';
+      });
       work.append(tip('Уникальные навыки или необычную профессию можно описать в разделе «Дополнительно».'));
     }
     function ratings(){
@@ -610,7 +607,7 @@
       const host=el('div');work.append(host);
       const plan=scenario();
       Q.rating(host,f.assessment,value=>{f.assessment=value;changed();},null,{
-        required:plan?.license?['driving','vehicle']:[],noVehicles:plan?.locked||plan?.id==='courier',noProperty:plan?.locked
+        pilot:f.specialties.includes('pilot'),required:plan?.license?['driving','vehicle']:[],noVehicles:plan?.locked||plan?.id==='courier',noProperty:plan?.locked
       });
     }
     function equipment(){

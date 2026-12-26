@@ -92,27 +92,17 @@
     }
     entry.append(list);
   }
-  function pictureURL(src) {
-    if (/^(?:archive-(?:map|mosaic)|world-0[2-8])\.webp$/.test(src)) return media(src);
-    if (!window.PPK_COLLECTION_API) return '';
-    try {
-      const url = new URL(src);
-      const origin = new URL(window.PPK_COLLECTION_API).origin;
-      if (url.protocol==='https:' && url.origin===origin && !url.search && !url.hash &&
-          url.pathname.startsWith('/storage/v1/object/public/ppk-archive/')) return url.href;
-    } catch {}
-    return '';
-  }
   function showPicture(entry, block, record, first) {
-    const src = pictureURL(block.src);
+    const src = window.PPKPictures.archiveURL(block.src);
     if (!src) return;
     const figure = element('figure','archive-print');
     const isMap = record.id==='map' && block.src==='archive-map.webp';
     const frame = element(isMap?'button':'div','print-frame');
     const image = new Image();
     image.alt = block.alt || block.caption || '';
-    image.decoding='async';
-    image.loading=first?'eager':'lazy';
+    const warm=window.PPKPictures.ready(src);
+    image.decoding=warm?'sync':'async';
+    image.loading=first||warm?'eager':'lazy';
     if (isMap) { image.width=948; image.height=1600; }
     else if (block.src==='archive-mosaic.webp') { image.width=2048; image.height=824; }
     else if (/^world-0[2-8]\.webp$/.test(block.src)) {
@@ -170,6 +160,7 @@
       published.delete(bundled.id);
       return record;
     }).concat([...published.values()]).filter(r=>!hidden.has(r.id));
+    window.PPKPictures.archive(records);
     byCommand=new Map(records.map(record=>[record.command,record]));
     const fingerprint=list=>JSON.stringify(list.map(r=>[r.command,r.description]));
     const changed=fingerprint(previous)!==fingerprint(records);

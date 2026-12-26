@@ -655,8 +655,8 @@
       await wait(state.effects?1450:540);
     }
     if(serial!==journeySerial || !await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
-    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=32') :
-      (window.PPK_TERMINAL_URL||'terminal/index.html?v=32'),location.href);
+    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=33') :
+      (window.PPK_TERMINAL_URL||'terminal/index.html?v=33'),location.href);
     if(archiveId(id))target.hash=id;
     checkpoint(true);
     scene('setSuspended',true);

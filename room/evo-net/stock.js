@@ -111,6 +111,13 @@
       const name=el('h2','',g.name);
       const byline=el('div','goods-brand',[g.companyName||g.company,g.line].filter(v=>v&&v!==g.name).join(' · '));
       header.append(code,name,byline);
+      const model=window.PPKInventoryModel,lot=model.getTrade(g.id);
+      if(lot){
+        const bin=model.kitOf(lot);
+        const kg=lot.grams<1000?lot.grams+' г':(lot.grams/1000).toLocaleString('ru')+' кг';
+        const volume=lot.ml<1000?lot.ml+' мл':(lot.ml/1000).toLocaleString('ru')+' л';
+        header.append(el('div','goods-brand',kg+' · '+volume+' · '+lot.w+'×'+lot.h+' яч.'+(bin?' · внутри '+bin.cols+'×'+bin.rows:'')));
+      }
       const availability=el('span','goods-level',levels[region.level]);
       availability.dataset.level=region.level;
       const value=el('div','goods-cost'),amount=el('strong','',quote(g,region));
@@ -120,6 +127,8 @@
       const accepted=g.talons.map(code=>code+' · '+db.types[code]).join('   /   ');
       notes.append(summary,el('p','',accepted),el('p','','Где искать — '+g.where));
       if(g.note)notes.append(el('p','',g.note));
+      const bin=model.kitOf(lot);
+      if(bin?.stock.length)notes.append(el('p','','В комплекте — '+bin.stock.map(i=>i.name+(i.qty>1?' ×'+i.qty:'')).join(', ')+'.'));
       const scroll=keepScroll?[facts.scrollTop,detail.scrollTop]:[0,0];
       facts.replaceChildren(header,el('p','goods-description',g.summary),market,value,el('p','goods-exchange',region.exchange),notes);
       [facts.scrollTop,detail.scrollTop]=scroll;

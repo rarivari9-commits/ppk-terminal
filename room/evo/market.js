@@ -198,6 +198,16 @@
     const note=el('textarea');
     Object.assign(note,{rows:2,maxLength:450,value:source.note,placeholder:'Что видно при осмотре'});
     const summary=el('div','mk-caption mk-col4');
+    const recommendation=el('div','mk-caption mk-col4');
+    const pricing=button('',()=>{
+      const data=model.profile({name:name.value.trim()});
+      const c=inv.wallet.find(c=>c.id===currencies[data.currency]);
+      if(!data.price||!c)return;
+      price.value=data.price*qty.valueAsNumber;
+      currency.value=c.id;
+      update();
+    });
+    const currencies={'ПР':'talon','НФ':'fuel','МТ':'metal','БП':'ammo','МД':'medicine','ИН':'tools','АЙ':'ice','МЛ':'misc','ЭЛ':'electronics'};
     const placement=el('div','mk-col4 mk-placement');
     const preview=el('span','mk-placement-art');
     let rot=!!source.rot,flip=source.flip||0,shown='';
@@ -235,6 +245,16 @@
       if (equip.value) qty.value='1';
       qty.disabled=Boolean(equip.value);
       currency.disabled=!price.valueAsNumber;
+      const sample={name:name.value.trim(),equip:equip.value,w:+w.value,h:+h.value,shape:p.shape,grams:+grams.value,ml:+ml.value,qty:+qty.value};
+      const data=model.profile(sample),c=inv.wallet.find(v=>v.id===currencies[data.currency]);
+      recommendation.replaceChildren();
+      const contents=packing(sample);
+      if(contents)recommendation.append(el('div','',contents));
+      if(data.price&&c&&sample.qty>0){
+        pricing.textContent='Взять за основу · '+fmt(data.price*sample.qty)+' · '+c.name;
+        recommendation.append(pricing);
+      }
+      recommendation.hidden=!recommendation.childElementCount;
       const total=Number(ml.value)*Number(qty.value),capacity=(contour.select.value?
         model.cells({w:+w.value,h:+h.value,shape:contour.select.value}).length:Number(w.value)*Number(h.value))*model.unit;
       const weight=Number(grams.value)*Number(qty.value);
@@ -262,6 +282,7 @@
       field('Штук в лоте',qty,2),field('Лотов в наличии',stock,2),field('Карманы на одежде',pockets,2),field('Контур',contour.select,2),placement,summary,
       field('Цена за лот · 0 для добычи',price,2),field('Валюта',currency,2),
       field('Описание',note,4));
+    grid.append(recommendation);
     ui.content.append(grid,picture.node);
     if (existing) {
       const remove=button('Удалить лот',()=>{
@@ -308,7 +329,10 @@
     if (item.equip) text.append(el('span','mk-caption',window.PPKInventoryModel.equipLabels[item.equip]));
     head.append(symbol(options,item),text);
     ui.content.append(head);
-    if (item.note) ui.content.append(el('div','mk-note',item.note));
+    const note=item.note||window.PPKInventoryModel.profile(item).desc;
+    if(note)ui.content.append(el('div','mk-note',note));
+    const contents=packing(item);
+    if(contents)ui.content.append(el('div','mk-note',contents));
     if (paid) {
       const price=el('div','mk-cost');
       price.append(el('span','','За лот'),cash(currency,item.price));
@@ -342,6 +366,13 @@
       }
     });
     ui.show();
+  }
+  function packing(item){
+    const c=window.PPKInventoryModel.kitOf(item);
+    if(!c)return '';
+    const parts=item.grams===c.tare?[]:c.stock;
+    return 'Контейнер '+c.cols+'×'+c.rows+' · до '+volume(c.ml)+' · '+mass(c.limit)+' · '+
+      (parts.length?'Внутри — '+parts.map(i=>i.name+(i.qty>1?' ×'+i.qty:'')).join(', '):'Пусто');
   }
   function details(item) {
     return [window.PPKInventoryModel.size(item).join('×'),item.shape?window.PPKInventoryModel.cells(item).length+' яч.':'',mass(item.grams*item.qty),volume(item.ml*item.qty),item.qty>1?item.qty+' шт.':'',item.pockets?'карманы ×'+item.pockets:''].filter(Boolean).join(' · ');

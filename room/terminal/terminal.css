@@ -78,8 +78,6 @@ h1,h2,p,figure{margin:0}
 .read-image{width:100%;cursor:zoom-in;display:block;text-align:left;color:inherit;font:inherit}
 .archive-print figcaption{color:var(--muted);margin:.45rem 0 0;font-size:.76rem}
 .archive-print figcaption span{color:var(--bright);margin-inline-start:.85em}
-@keyframes receive{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0)}}
-@media(prefers-reduced-motion:no-preference){body:not(.quiet) .archive-print img{animation:receive .62s cubic-bezier(.27,.52,.28,1) both}}
 #map-dialog{width:min(95vw,1120px);height:min(92dvh,990px);max-height:96dvh;color:var(--ink);border:1px solid #70937b;padding:0;background:#0d1813;box-shadow:0 12px 70px #000;overflow:hidden}
 #map-dialog[open]{display:flex;flex-direction:column}
 #map-dialog::backdrop{background:#020604e5}

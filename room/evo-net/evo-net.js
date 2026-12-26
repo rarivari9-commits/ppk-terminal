@@ -6,11 +6,10 @@
   const page=$('page');
   const titles={home:'Сеть конвоиров',self:'Личное дело',team:'Действующий состав',files:'Прошлые сезоны',trade:'Торговля',tasks:'Задания',garage:'Транспорт',armory:'Оружие'};
   const amber=new Set([...document.querySelectorAll('.node.station')].map(node=>node.dataset.go));
-  let room=null, audio=null, paused=false, training=false, reduced=false;
+  let room=null, paused=false, training=false, reduced=false;
   try {
     if (parent!==window && parent.PPKCollection?.evo) {
       room=parent.PPKCollection;
-      audio=parent.roomSound;
     }
   } catch {} // No access to a cross-origin host.
   const offline=room?!room.canUseSession:!api;
@@ -498,8 +497,6 @@
   }
   $('hub').addEventListener('click',()=>go('home'));
   for(const node of document.querySelectorAll('[data-go]'))node.addEventListener('click',()=>go(node.dataset.go,0,node));
-  document.addEventListener('click',e=>{if(e.composedPath().some(n=>n.matches?.('.enroll,.en-dialog,.trade-index')))return;
-    if(e.target.closest('button,summary')&&!e.target.closest('[data-go],#hub'))audio?.play?.('evoKey');});
   const modal=()=>document.querySelector('dialog[open]');
   function leanBack(){
     if(!paused&&room&&!modal()){

@@ -97,7 +97,99 @@
       g.fillStyle=fill;g.fill();
       g.strokeStyle=edge || '#bef0ff';g.stroke();
     }
-    if (equip==='evo5') {
+    // Every icon is local. Reading a kit never starts an illustration or
+    // renderer download, even inside the GM panel without the trade archive.
+    const {id,art}=model.profile({name,equip});
+    const stripe=['#ffa87e','#fee18b','#a5eabb','#cc93ed','#95dafe','#fd92ab'][Array.from(name).reduce((n,c)=>n+c.charCodeAt(0),0)%6];
+    const label=(text,x,y,color=ink)=>{
+      g.fillStyle=color;g.textAlign='center';g.font='bold 9px monospace';g.fillText(text,x,y);
+    };
+    if(name==='Медицинские ножницы'){
+      path('M17 31L33 4L30 19L21 34 M31 31L15 4L18 19L27 34','#98c6d6');
+      box(9,29,12,12,6,ink,'#fea48f');box(27,29,12,12,6,ink,'#fea48f');
+      box(22,18,4,4,2,ink);
+    }else if(name==='Бинт'){
+      path('M6 17L17 7H36L43 14V30L29 41H12L6 36Z','#658597');
+      box(5,15,27,26,10,'#b8d7dc');
+      box(11,20,15,16,7,'#40697a');
+      box(15,24,7,8,4,ink);
+      path('M29 19L40 10 M31 26L43 16 M12 14L21 6',null,'#d7e9ef');
+    }else if(name==='Таблетки в блистере'){
+      box(10,4,28,40,4,'#598396');
+      for(const x of [14,26])for(const y of [7,19,31])box(x,y,8,9,4,y===31&&x===26?ink:'#eaf2fe');
+    }else if(name==='Антисептик'){
+      box(17,4,14,9,2,ink);
+      box(11,12,26,31,5,'#4e8d81');
+      box(12,21,24,15,1,ink);
+      path('M21 23H27V26H30V31H27V34H21V31H18V26H21Z','#fbaf94','#fbaf94');
+    }else if(name==='Стерильные салфетки'||art==='medical'&&/пакет/i.test(name)){
+      box(6,5,36,39,3,name.startsWith('Стерил')?'#5c8ca4':'#84958b');
+      path('M7 10H41 M7 39H41 M11 16H37V33H11Z',ink);
+      if(name.startsWith('Стерил'))path('M15 27L23 19H33L28 30H18L24 21',null,'#bdffef');
+      else path('M21 18H27V22H31V27H27V31H21V27H17V22H21Z','#fbaf94','#fbaf94');
+    }else if(name==='Медицинские перчатки'||art==='gloves'){
+      path('M18 42L7 22Q7 17 11 19L17 24V9Q19 3 22 9V17V6Q26 2 27 6V16L29 8Q33 5 34 9V20L36 13Q41 10 41 16L37 33V42Z',art==='gloves'?'#796151':'#7ac2b1');
+      path('M16 35H37 M19 38H37',null,ink);
+    }else if(art==='ration'||art==='carton'||art==='packet'){
+      const w=art==='packet'?26:34,x=(48-w)/2;
+      box(x,5,w,38,art==='ration'?4:1,ink,stripe);
+      box(x+1,9,w-2,5,0,stripe,stripe);
+      box(x+3,18,w-6,13,1,stripe,stripe);
+      label(name.split(' ').map(s=>s[0]).join('').slice(0,3).toUpperCase(),24,28);
+      path('M16 36H24 M30 36H31',null,brass);
+    }else if(art==='triangle'){
+      path('M24 4L45 40H3Z M24 12L37 36H10Z',ink,stripe);
+      path('M15 31L24 21L33 31Z',stripe,stripe);
+    }else if(art==='vacuum'||name==='Мясная порция'){
+      box(4,8,40,32,1,ink);
+      path('M10 15C17 9 32 9 37 19Q42 36 27 35L15 31Q6 30 10 15Z','#a45a56','#f7a696');
+      path('M15 19L24 27 M27 17L32 24',null,'#ffd9a8');
+      box(27,29,11,7,1,brass);
+    }else if(art==='cartridge'){
+      box(20,3,8,11,2,ink);
+      for(const x of [10,20,30])box(x,13,8,24,1,'#47667b');
+      box(8,19,32,12,1,stripe,stripe);
+      label(name.includes('-')?name.at(-1):'П',24,28);
+      box(9,38,30,4,1,ink);
+    }else if(art==='manipulator'){
+      path('M5 8H34V15H44V23H34L29 29H23L21 41H10L12 25H5Z','#80604e',brass);
+      box(9,12,20,8,1,ink);path('M14 13V20 M19 13V20 M24 13V20 M14 31H18 M14 35H18',null,trim);
+    }else if(art==='case'||name==='Гермобокс'||name==='Дорожный пенал'||name==='Набор отвёрток'||name==='Швейный набор'){
+      box(17,5,14,9,2,ink);box(3,10,42,30,4,'#38586d');
+      box(6,15,36,6,1,ink,trim);
+      box(11,25,26,10,1,stripe,stripe);
+      label(name.split(' ').map(s=>s[0]).join('').slice(0,3).toUpperCase(),24,33);
+      path('M12 14V21 M36 14V21',null,brass);
+    }else if(art==='crate'||name==='Пачка патронов 7.62'){
+      box(3,9,42,31,2,ink,brass);
+      path('M4 13H44 M4 36H44 M10 10V40 M38 10V40 M10 14L38 35 M38 14L10 35',null,brass);
+      box(12,18,24,12,1,brass,brass);
+      label(name.includes('7.62')?'7.62':'ПР',24,27);
+    }else if(art==='can'){
+      path('M10 13L20 6H35V12H23L15 17 M11 8L6 12L10 18H40V43H7V17Z',ink);
+      box(6,14,36,29,4,id==='pr-drinking-water'?'#366c84':'#866351');
+      path('M13 20L35 37 M35 20L13 37',null,'#e1d6be');
+      box(19,24,10,9,2,ink);
+    }else if(art==='plate'){
+      for(const d of [6,3,0])path('M4 '+(17+d)+'L26 '+(6+d)+'L44 '+(16+d)+'V'+(27+d)+'L21 '+(38+d)+'L4 '+(28+d)+'Z',id==='ai-processed-sheet'?'#379aa8':'#536b7d');
+      path('M12 19L26 12 M17 23L32 15',null,'#acffff');
+    }else if(art==='injector'||art==='tube'){
+      path('M4 42L11 35 M10 32L30 12L37 19L17 39Z M29 10L32 7L42 17L39 20Z',art==='tube'?'#9a8050':'#569a95');
+      path('M17 29L24 22 M20 32L27 25',null,ink);
+    }else if(art==='roll'||art==='filter'){
+      box(4,10,40,28,7,'#527080');
+      for(const x of art==='filter'?[10,15,20,25,30,35]:[11,31])box(x,10,4,28,2,ink,brass);
+    }else if(art==='radio'||art==='lamp'||id&&art==='cell'){
+      box(7,11,34,32,3,'#3b5f75');
+      box(11,15,26,15,2,art==='lamp'?'#ffe9b0':ink,brass);
+      if(art!=='lamp')path('M15 23H20L22 18L25 28L28 23H33',null,'#91e9aa');
+      path('M12 36H26 M32 36H36 M13 10V5H20V10 M28 10V5H35V10',null,trim);
+    }else if(art==='wire'||art==='seals'||art==='winch'||name==='Нитки'){
+      for(const x of [6,11,16]){box(x,9,26,30,13,ink,brass);box(x+6,15,14,18,8,'#38556a',trim);}
+      if(art==='winch')path('M30 24L38 37H44 M40 40H46V34H40Z',ink,brass);
+    }else if(/биты|рукоятка|иглы|огниво/i.test(name)){
+      for(const x of [8,20,32]){box(x+2,6,4,22,1,'#547189');box(x,21,8,19,2,ink,brass);}
+    }else if (equip==='evo5') {
       path('M7 23V5 M13 22V2',null,trim);
       path('M3 22L39 18L45 23V38L8 43L3 38Z','#1982b5');
       path('M8 32L43 27V36L8 41Z',ink);
@@ -397,6 +489,9 @@
     container.replaceChildren(state);
     let inv=model.upgrade(structuredClone(value||model.empty()));
     let observer,stats,layer=0,selected='',target='',pending,drag,market,timeout;
+    let openId='';
+    const inside=()=>openId?model.boxStats(inv,openId):null;
+    const shelf=slot=>slot==='main'?stats:inside();
     const current=()=>inv.items.find(i=>i.id===selected);
     const pose=i=>pending&&pending.id===i.id?pending:i;
     const anchor=i=>model.cells(i).reduce((a,b)=>a[1]<b[1]||a[1]===b[1]&&a[0]<b[0]?a:b);
@@ -425,16 +520,30 @@
     function clearDraft(){
       if(draftKey)try{localStorage.removeItem(draftKey);}catch{}
     }
-    let catalogQuery='',scroll=0;
+    let catalogQuery='',catalogGroup='',scroll=0;
+    let catalogInto=false;
     function addTemplate(t){
       const item={...t,id:crypto.randomUUID(),qty:1,note:'',rot:false};
       const slot=t.equip&&t.equip!=='hand'&&equipSlot(item);
-      const put=slot&&!stats.equipped[slot]?model.place(inv,item,slot):model.placeAuto(inv,item);
+      const dest=inside();
+      const put=dest&&catalogInto
+        ?model.place(inv,item,dest.slot)
+        :slot&&!stats.equipped[slot]?model.place(inv,item,slot):model.placeAuto(inv,item);
       if(put.inventory&&put.inventory.items.at(-1)?.slot===slot)layer=layers.findIndex(([,keys])=>keys.includes(slot));
-      change(put,'',t.name+' · добавлено');
+      const issued=put.inventory?.items.find(i=>i.id===item.id);
+      if(model.containerOf(issued))openId=item.id;
+      change(put,'',t.name+' · '+(issued&&model.containerId(issued.slot)?dest.parent.name:'добавлено'));
     }
     function catalog(){
-      if(shop.querySelector('.ld-catalog'))return;
+      if(shop.querySelector('.ld-catalog')){
+        const box=inside(),target=shop.querySelector('.ld-into');
+        if(target){
+          target.hidden=!box;
+          if(!box)catalogInto=target.querySelector('input').checked=false;
+          target.querySelector('span').textContent=box?'Класть внутрь · '+box.parent.name:'';
+        }
+        return;
+      }
       const grants=inv.wallet.filter(c=>c.amount).map(c=>c.name+' ×'+c.amount).join(' · ');
       const header=el('div','ld-caption');
       header.append(el('strong','',editable?'Снарядиться':'Опись'));
@@ -443,23 +552,46 @@
       if(grants)shop.append(el('div','ld-grants',grants));
       if(inv.locked)return;
       const list=el('div','ld-catalog'),search=el('input','ld-choice');
-      search.type='search';search.placeholder='Поиск по названию';search.setAttribute('aria-label','Поиск по названию');
+      search.type='search';search.placeholder='Название или назначение';search.setAttribute('aria-label','Поиск по названию или назначению');
       search.value=catalogQuery;
       const templates=editable?[...model.templates].sort((a,b)=>Number(!!bags[b.equip])-Number(!!bags[a.equip])):inv.items;
+      const group=el('select','ld-choice'),into=el('label','ld-into'),toggle=el('input');
+      group.setAttribute('aria-label','Группа предметов');
+      for(const [code,label] of [['','Все группы'],['boxes','Контейнеры'],['trade','Из торговли'],...Object.entries(model.groups)]){
+        group.add(new Option(label,code));
+      }
+      group.value=catalogGroup;
+      toggle.type='checkbox';toggle.checked=catalogInto;
+      toggle.onchange=()=>catalogInto=toggle.checked;
+      into.append(toggle,el('span'));into.hidden=true;
+      const norm=s=>s.toLocaleLowerCase('ru').replace(/ё/g,'е');
+      const index=new Map(templates.map(t=>{
+        const {id,desc,aliases,type:category}=model.profile(t),box=model.kitOf(t);
+        const type=t.name==='Мясная порция'?'ПР':t.name==='Пачка патронов 7.62'?'БП':category;
+        const text=norm([t.name,desc,aliases,model.groups[type],t.note,...(box?.stock||[]).map(i=>i.name)].filter(Boolean).join(' '));
+        return [t,{id,type,text,box,desc}];
+      }));
       const cache=new Map(),issued=inv.items.some(i=>i.equip==='evo5');
       function filter(){
         catalogQuery=search.value;
-        const matches=templates.filter(t=>t.name.toLowerCase().includes(catalogQuery.trim().toLowerCase()));
+        const words=norm(catalogQuery).trim().split(/\s+/);
+        catalogGroup=group.value;
+        const matches=templates.filter(t=>{
+          const {id,type,text,box}=index.get(t);
+          return (!catalogGroup||catalogGroup===type||catalogGroup==='boxes'&&box||catalogGroup==='trade'&&id)&&words.every(w=>text.includes(w));
+        });
         list.replaceChildren();
         for(const t of matches){
           if(cache.has(t)){list.append(cache.get(t));continue;}
           const entry=button('',()=>editable?addTemplate(t):choose(t),'ld-entry');
           const line=el('span'),bag=bags[t.equip];
-          const extra=bag?' · +'+bag[1]+' яч.':t.pockets?' · карманы ×'+t.pockets:'';
+          const {box,desc}=index.get(t);
+          const extra=box?' · внутри '+box.cols+'×'+box.rows:bag?' · +'+bag[1]+' яч.':t.pockets?' · карманы ×'+t.pockets:'';
           const note=issued&&model.supportsEvo(t)?' · для EVO-5':!editable&&model.isCustom(t)?' · свой':'';
           line.append(el('strong','',title(t)+note),el('small','',weightText(t.grams*(t.qty||1))+' · '+t.w+'×'+t.h+(t.shape?' · '+model.cells(t).length+' яч.':'')+extra));
           entry.append(itemIcon(t),line,el('span','',editable?'+':'›'));
-          entry.title=(editable?'Добавить · ':'')+t.name+' · '+volumeText(t.ml*(t.qty||1));
+          entry.title=[(editable?'Добавить · ':'')+t.name,volumeText(t.ml*(t.qty||1)),desc,
+            box?.stock.length?'В комплекте — '+box.stock.map(title).join(', '):''].filter(Boolean).join(' · ');
           cache.set(t,entry);list.append(entry);
         }
         if(!matches.length)list.append(el('div','ld-meta',templates.length?'Совпадений нет.':'Инвентарь пуст.'));
@@ -467,7 +599,10 @@
       }
       search.oninput=()=>{scroll=0;filter();};
       list.onscroll=()=>{scroll=list.scrollTop;};
-      shop.append(search,list);filter();
+      group.onchange=()=>{scroll=0;filter();};
+      shop.append(search,group);
+      if(editable)shop.append(into);
+      shop.append(list);filter();
     }
     function drawShop(){
       if(application)return catalog();
@@ -495,7 +630,9 @@
     function move(i,slot,pos=null){
       if(!canMove)return;
       const out=model.place(inv,pose(i),slot,pos);
-      if(out.inventory&&slotList[slot])layer=layers.findIndex(([,keys])=>keys.includes(slot));
+      if(out.inventory&&slotList[slot]){
+        openId='';layer=layers.findIndex(([,keys])=>keys.includes(slot));
+      }
       change(out);
     }
     function revealInfo(){
@@ -508,12 +645,13 @@
       target='';
       selected=selected===i.id?'':i.id;
       pending=null;
+      if(model.containerId(i.slot))openId=model.containerId(i.slot);
       draw();if(selected)revealInfo();
     }
     function rotateItem(i,reflect=false){
-      if(!canMove||(i.slot!=='main'&&i.slot!=='base')||(!i.shape&&i.w===i.h)||reflect&&!i.shape)return;
+      if(!canMove||(!model.isGrid(i.slot)&&i.slot!=='base')||(!i.shape&&i.w===i.h)||reflect&&!i.shape)return;
       const item=reflect?model.mirror(pose(i)):model.turn(pose(i));
-      const next=i.slot==='main'&&model.place(inv,item,'main',{x:i.x,y:i.y});
+      const next=model.isGrid(i.slot)&&model.place(inv,item,i.slot,{x:i.x,y:i.y});
       if(next?.inventory)return change(next,i.id);
       selected=i.id;pending=item;
       draw();report('Выберите ячейку под верхний край предмета.',false);
@@ -547,9 +685,11 @@
       const grid=at.closest('.ld-grid');
       if(grid){
         const r=grid.getBoundingClientRect();
-        const x=Math.floor((event.clientX-r.left)/r.width*stats.cols)-(offset?.x||0);
-        const y=Math.floor((event.clientY-r.top)/r.height*stats.rows)-(offset?.y||0);
-        return {slot:'main',x,y};
+        const slot=grid.dataset.board,s=shelf(slot);
+        if(!s)return;
+        const x=Math.floor((event.clientX-r.left)/r.width*s.cols)-(offset?.x||0);
+        const y=Math.floor((event.clientY-r.top)/r.height*s.rows)-(offset?.y||0);
+        return {slot,x,y};
       }
       const node=at.closest('[data-dest]');
       if(node)return {slot:node.dataset.dest,x:+node.dataset.x,y:0};
@@ -561,15 +701,16 @@
       clearMarks();
       if(!p||!canMove)return;
       const [w,h]=size(i);
-      const blocked=p.slot==='main'&&(p.x<0||p.y<0||p.x+w>stats.cols||p.y+h>stats.rows)||
+      const s=model.isGrid(p.slot)&&shelf(p.slot);
+      const blocked=s&&(p.x<0||p.y<0||p.x+w>s.cols||p.y+h>s.rows)||
         !model.place(inv,i,p.slot,{x:p.x,y:p.y}).inventory;
       const cls=blocked?'ld-blocked':'ld-over';
-      if(p.slot!=='main'){
+      if(!s){
         layout.querySelector('[data-dest="'+p.slot+'"][data-x="'+p.x+'"]')?.classList.add(cls);return;
       }
       for(const [a,b] of model.cells(i)){
         const x=p.x+a,y=p.y+b;
-        center.querySelector('.ld-cell[data-x="'+x+'"][data-y="'+y+'"]')?.classList.add(cls);
+        layout.querySelector('.ld-cell[data-dest="'+p.slot+'"][data-x="'+x+'"][data-y="'+y+'"]')?.classList.add(cls);
       }
     }
     function wire(node,i){
@@ -584,7 +725,7 @@
         if(e.button!==0||!e.isPrimary||drag)return;
         const r=node.getBoundingClientRect(),[w,h]=size(i);
         const [ax,ay]=anchor(pose(i));
-        const offset=i.slot==='main'&&pose(i)===i?{x:Math.floor((e.clientX-r.left)/r.width*w),y:Math.floor((e.clientY-r.top)/r.height*h)}:{x:ax,y:ay};
+        const offset=model.isGrid(i.slot)&&pose(i)===i?{x:Math.floor((e.clientX-r.left)/r.width*w),y:Math.floor((e.clientY-r.top)/r.height*h)}:{x:ax,y:ay};
         drag={id:e.pointerId,x:e.clientX,y:e.clientY,node,offset,i:pose(i)};
         node.setPointerCapture(e.pointerId);
       });
@@ -748,13 +889,51 @@
       }
       head.append(meter(),row);return head;
     }
-    function grid(){
+    function showCase(id=''){
+      openId=id;
+      selected=target='';pending=null;catalogInto=false;
+      const toggle=shop.querySelector('.ld-into input');
+      if(toggle)toggle.checked=false;
+      draw();
+      if(id&&state.clientWidth<=660)left.scrollIntoView({block:'start'});
+    }
+    function casePanel(s){
+      const head=el('div','ld-case-head'),name=el('div'),footer=el('div','ld-case-foot');
+      const close=action('Закрыть',()=>showCase());
+      close.setAttribute('aria-label','Закрыть контейнер');
+      name.append(el('strong','',s.parent.name),el('small','',s.cols+'×'+s.rows+' · '+weightText(s.parent.grams+s.total)+' с тарой'));
+      head.append(itemIcon(s.parent),name,close);
+      const metrics=el('div','ld-case-metrics');
+      for(const [value,max,label,unit] of [[s.used,s.ml,'Объём',volumeText],[s.total,s.limit,'Вес',weightText]]){
+        const row=el('div'),meter=el('div','ld-scale');
+        meter.style.setProperty('--pct',value/max*100+'%');
+        row.append(el('span','',label),el('strong','',unit(value)+' / '+unit(max)),meter);
+        metrics.append(row);
+      }
+      footer.append(metrics);
+      if(canMove)footer.append(el('small','','Переносите вещи между сетками. Содержимое учитывается в общем весе.'));
+      const bar=el('div','ld-actions');
+      if(canMove&&s.packed.length)bar.append(action('Всё в поклажу',()=>{
+        let next=inv;
+        for(const i of [...s.packed].sort((a,b)=>b.w*b.h-a.w*a.h)){
+          const result=model.place(next,i);
+          if(!result.inventory)return report('Нет места для «'+i.name+'». Всё осталось внутри.');
+          next=result.inventory;
+        }
+        change({inventory:next},'','Контейнер пуст.');
+      }));
+      if(editable)bar.append(action('+ Внутрь',()=>itemEditor(null,s.slot),'ld-apply'));
+      footer.append(bar);
+      left.replaceChildren(head,grid(s),footer);
+    }
+    function grid(stats,slot=stats.slot||'main'){
       const panel=el('div','ld-matrix'),board=el('div','ld-grid');
+      board.dataset.board=slot;
       board.style.setProperty('--cols',stats.cols);
       board.classList.toggle('ld-huge',stats.rows>9);
       board.style.setProperty('--rows',stats.rows);
       board.style.aspectRatio=stats.cols+'/'+stats.rows;
-      board.setAttribute('aria-label','Инвентарь · '+stats.count+' ячеек');
+      board.setAttribute('aria-label',(stats.parent?.name||'Инвентарь')+' · '+stats.count+' ячеек');
       const groups=new Map(),used=new Set();
       for(const i of stats.packed){
         for(const [x,y] of model.cells(i))used.add((i.y+y)*stats.cols+i.x+x);
@@ -768,15 +947,15 @@
       for(let n=0;n<stats.rows*stats.cols;n++){
         const x=n%stats.cols,y=Math.floor(n/stats.cols);
         const pos={x:x-dx,y:y-dy};
-        const cell=button('',()=>{if(item&&canMove)move(item,'main',pos);},'ld-cell');
+        const cell=button('',()=>{if(item&&canMove)move(item,slot,pos);},'ld-cell');
         cell.setAttribute('aria-label','Ячейка '+(x+1)+', ряд '+(y+1));
         cell.style.gridArea=(y+1)+'/'+(x+1);
-        setDrop(cell,'main',x,y);
+        setDrop(cell,slot,x,y);
         cell.classList.toggle('ld-locked',n>=stats.count);
         cell.classList.toggle('ld-occupied',used.has(n));
         cell.disabled=!canMove||!item||n>=stats.count||used.has(n);
         if(!cell.disabled){
-          const progress=()=>{if(!drag)preview(pose(item),{slot:'main',...pos});};
+          const progress=()=>{if(!drag)preview(pose(item),{slot,...pos});};
           cell.addEventListener('pointerenter',progress);
           cell.addEventListener('focus',progress);
           cell.addEventListener('blur',clearMarks);
@@ -790,6 +969,14 @@
         const tile=button('',()=>choose(i),'ld-tile');
         tile.style.gridArea=(i.y+1)+' / '+(i.x+1)+' / span '+h+' / span '+w;
         tile.title=group.map(title).join(' · ');
+        const box=model.containerOf(i);
+        if(box){
+          tile.title+=' · Контейнер '+box.cols+'×'+box.rows;
+          tile.classList.add('ld-container');
+          tile.classList.toggle('ld-open',i.id===openId);
+          tile.append(el('span','ld-case-mark',i.id===openId?'▾':'▸'));
+          tile.ondblclick=()=>showCase(i.id===openId?'':i.id);
+        }
         tile.setAttribute('aria-label',tile.title);
         tile.classList.toggle('ld-stack',group.length>1);
         if(h===1&&w>=4)tile.classList.add('ld-long');
@@ -885,7 +1072,9 @@
           top.append(action((k+1)+' / '+group.length+' →',()=>choose(group[(k+1)%group.length]),'ld-next'));
         }
       }
-      read.append(top,el('div','ld-meta',[weightText(mass(i)),volumeText(volume(i)),size(hover?i:pose(i)).join('×'),i.shape?model.cells(i).length+' яч.':'',
+      const box=model.containerOf(i)&&model.boxStats(inv,i.id),insideId=model.containerId(i.slot);
+      if(box&&!hover)top.append(action(openId===i.id?'Закрыть':'Открыть',()=>showCase(openId===i.id?'':i.id),'ld-apply'));
+      read.append(top,el('div','ld-meta',[weightText(mass(i)+(box?.total||0)),volumeText(volume(i)),size(hover?i:pose(i)).join('×'),i.shape?model.cells(i).length+' яч.':'',
         i.equip&&!bag?model.equipLabels[i.equip]:''].filter(Boolean).join(' · ')));
       if(!hover&&pending?.id===i.id&&i.shape){
         const ghost=el('span','ld-orientation');
@@ -893,13 +1082,23 @@
         ghost.style.aspectRatio=w+'/'+h;
         drawShape(ghost,pending);top.prepend(ghost);
       }
-      if(i.note)read.append(el('div','ld-note',i.note));
+      if(box)read.append(el('div','ld-meta','Контейнер '+box.cols+'×'+box.rows+' · '+volumeText(box.used)+' / '+volumeText(box.ml)+' · тара '+weightText(i.grams)));
+      if(insideId)read.append(el('div','ld-meta',model.slotLabel(inv,i)));
+      const note=i.note||model.profile(i).desc;
+      if(note)read.append(el('div','ld-note',note));
       if(hover)return;
       if(canMove){
         if(i.equip==='evo5'){
           if(i.slot==='main'||model.evoReady(stats))bar.append(action('Повернуть',()=>rotateItem(i)));
           if(i.slot==='base')bar.append(el('span','ld-meta',model.evoReady(stats)?'Укажите ячейку для левого верхнего угла.':'Сначала наденьте подходящий рюкзак.'));
           read.append(bar);return;
+        }
+        if(insideId){
+          bar.append(action('В поклажу',()=>move(i,'main'),'ld-apply'));
+          if(i.w!==i.h||i.shape)bar.append(action('Повернуть',()=>rotateItem(i)));
+          if(i.shape)bar.append(action('Отразить',()=>rotateItem(i,true)));
+        }else if(openId&&!box&&!bag){
+          bar.append(action('В контейнер',()=>move(i,'in-'+openId),'ld-apply'));
         }
         if(i.slot!=='pocket'&&i.w*i.h===1&&volume(i)<=model.unit){
           const x=stats.pocketOwners.findIndex((_,n)=>!stats.pockets[n]);
@@ -914,7 +1113,7 @@
             const x=Array.from({length:stats.hooks},(_,n)=>n).find(n=>!stats.outer[n]);
             if(x!==undefined)bar.append(action('На стропу',()=>move(i,'outer',{x,y:0})));
           }
-        }else bar.append(action(i.slot==='reserve'?'Уложить':'Снять',()=>move(i,'main'),'ld-apply'));
+        }else if(!insideId)bar.append(action(i.slot==='reserve'?'Уложить':'Снять',()=>move(i,'main'),'ld-apply'));
         if(editable)bar.append(action('Изменить',()=>itemEditor(i)),action('Удалить',()=>{
           bar.replaceChildren(el('span','','Убрать «'+i.name+'»?'),
             action('Да',()=>{
@@ -983,6 +1182,8 @@
       function refresh(){
         form.sync();
         place.replaceChildren(new Option('В сетке','main:0'));
+        for(const parent of inv.items)if(parent!==i&&model.containerOf(parent))
+          place.add(new Option('Внутрь · '+parent.name,'in-'+parent.id+':0'));
         qty.disabled=!!type.value;
         if(qty.disabled)qty.value=1;
         const test={equip:type.value,qty:qty.valueAsNumber,grams:grams.valueAsNumber,ml:ml.valueAsNumber};
@@ -1044,8 +1245,9 @@
         }
         if(!pockets.disabled&&pockets.valueAsNumber)item.pockets=pockets.valueAsNumber;
         if(picture.value())item.image=picture.value();
-        let result=where==='main'&&i?.slot==='main'?model.place(inv,item,'main',{x:i.x,y:i.y}):null;
-        if(!result?.inventory)result=model.place(inv,item,where,where==='main'?null:{x:+index,y:0});
+        let result=model.isGrid(where)&&i?.slot===where?model.place(inv,item,where,{x:i.x,y:i.y}):null;
+        if(!result?.inventory)result=model.place(inv,item,where,model.isGrid(where)?null:{x:+index,y:0});
+        if(result.inventory&&model.containerId(where))openId=model.containerId(where);
         if(result.inventory&&slotList[where])layer=layers.findIndex(([,keys])=>keys.includes(where));
         if(result.inventory)clearDraft();
         change(result,'',i?'Вещь изменена.':'Вещь добавлена.');
@@ -1067,8 +1269,12 @@
           (inv.items.some(i=>i.equip==='evo5')?' EVO-5 останется на базе.':'')));
         return;
       }
-      body();
-      center.replaceChildren(equipmentHeader(),grid());
+      const dest=inside();
+      left.classList.toggle('ld-case',!!dest);
+      if(dest){observer?.disconnect();casePanel(dest);}
+      else{openId='';body();}
+      if(application&&shop.querySelector('.ld-catalog'))catalog();
+      center.replaceChildren(equipmentHeader(),grid(stats));
       if(stats.pocketOwners.length)center.append(pocketTray());
       center.append(el('div','ld-readout'));
       readout();
@@ -1080,7 +1286,10 @@
       if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&['KeyR','KeyF'].includes(e.code)&&current()){
         e.preventDefault();rotateItem(current(),e.code==='KeyF');
       }
-      if(e.key==='Escape'&&(selected||target)){selected=target='';draw();e.stopPropagation();}
+      if(e.key==='Escape'&&(selected||target||openId)){
+        if(selected||target){selected=target='';draw();}else showCase();
+        e.stopPropagation();
+      }
     });
     draw();drawShop();
     if(draftKey&&!inv.locked){

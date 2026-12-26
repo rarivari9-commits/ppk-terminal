@@ -293,3 +293,35 @@
 .ev-market .mk-placement-art>span{display:block;position:relative;background:var(--mk-rule)}
 .ev-market .mk-placement .mk-btn{padding:7px 10px}
 .ev-market .mk-placement [hidden]{display:none}
+
+/* A case replaces the mannequin so both grids and the total load stay visible. */
+.ld24 .ld-case{
+  grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
+  background:linear-gradient(180deg,var(--ld-glass),transparent 42%);padding:10px var(--pad) 8px;
+}
+.ld-case .ld-grid{box-shadow:0 0 24px #0005}
+.ld-case .ld-cell{background:radial-gradient(circle,var(--ld-line) 0 1px,transparent 1.4px)}
+.ld-case-head{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--ld-line)}
+.ld-case-head .ld-symbol{width:38px;height:38px}
+.ld-case-head strong,.ld-case-head small{display:block}
+.ld-case-head strong{font:600 clamp(14px,1.24cqw,20px)/1.2 var(--ld-type)}
+.ld-case-foot small,.ld-case-head small{color:var(--ld-low);font-size:12px}
+.ld-case-metrics{display:grid;gap:10px;margin-bottom:12px}
+.ld-case-metrics>div{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px;color:var(--ld-low)}
+.ld-case-metrics strong{text-align:right;font-weight:400;color:var(--ld-lit)}
+.ld-case-mark{position:absolute;inset:0 auto auto 0;color:var(--ld-ice);background:#031321d0;line-height:1;padding:0 3px;font-size:clamp(11px,3.8cqw,17px)}
+.ld24 .ld-container.ld-open{border-color:var(--ld-ice);box-shadow:inset 0 0 17px var(--ld-line)}
+.ld24 .ld-into{display:flex;align-items:center;gap:6px;cursor:pointer;font:13px var(--ld-type);line-height:1.35;color:var(--ld-lit)}
+.ld24 .ld-into input{accent-color:var(--ld-ice);width:18px;height:18px;flex-shrink:0;margin:0}
+.ld24 .ld-readout:has(.ld-actions){scrollbar-color:var(--ld-low) transparent}
+.ld24 .ld-readout .ld-caption strong{overflow-wrap:anywhere;min-width:0}
+.ld24 .ld-readout .ld-caption .ld-key{flex:none}
+.ld24 .ld-readout>.ld-note{font-size:.92em}
+.ld24 .ld-readout{display:flex;flex-direction:column;align-items:stretch}
+.ld24 .ld-readout>.ld-note{order:2}
+.ld24 .ld-readout>.ld-actions{padding-bottom:5px}
+@container ld (max-width:660px){
+  .ld24 .ld-case{height:clamp(345px,103cqw,470px)}
+  .ld24 .ld-case .ld-matrix{margin:12px 5px}
+  .ld24 .ld-case .ld-case-metrics{gap:5px;margin-bottom:8px}
+}
