@@ -1,0 +1,14 @@
+/* Use the whole width up to the two chamfers. Broken scan lines on the
+   canvas can overrun those corners without spilling into the document. */
+.en-shot[data-shot=winter] .shot-camera{
+  overflow:hidden;transform:none;
+  clip-path:polygon(15px 0,100% 0,100% calc(100% - 15px),calc(100% - 15px) 100%,0 100%,0 15px)
+}
+.en-shot[data-shot=winter] .shot-stage{
+  transform:translate(calc(var(--look-x)*3.2%),calc(var(--look-y)*4.2%)) scale(1.057)
+}
+.en-shot .shot-transmission{
+  position:absolute;display:block;inset:0;width:100%;height:100%;
+  pointer-events:none
+}
+.en-shot.interference :is(.shot-camera,.shot-reflection){visibility:hidden}

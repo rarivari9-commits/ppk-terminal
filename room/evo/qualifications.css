@@ -130,3 +130,47 @@
  @keyframes q-stamp{from{opacity:.05;transform:translate(1px,-5px)}50%{opacity:.65;transform:translate(-1px,2px)}to{opacity:1;transform:translate(0)}}
  @keyframes q-pop{from{transform:scaleY(.5)}to{transform:scaleY(1)}}
 }
+
+/* Each rare post keeps its own metal on every phosphor and in the archive.
+   Stop colours run in narrow bands through the ink, not across the card. */
+[data-metal=captain]{--q-mid:#ffd170;--q-lit:#fff4bb;--q-deep:#c3832e}
+[data-metal=pilot]{--q-mid:#bec9e5;--q-lit:#f4faff;--q-deep:#807991}
+[data-metal=evoadmin]{--q-mid:#65c4ff;--q-lit:#cbffff;--q-deep:#3477ca}
+#applications-tab [data-metal=captain]{--q-mid:#865004;--q-lit:#a16a08;--q-deep:#673501}
+#applications-tab [data-metal=pilot]{--q-mid:#48536e;--q-lit:#697191;--q-deep:#2c3450}
+#applications-tab [data-metal=evoadmin]{--q-mid:#005497;--q-lit:#0073a1;--q-deep:#142e64}
+.q-identity[data-metal],.q-choice[data-metal],.q-selected[data-metal]{
+  --qi:var(--q-mid);
+  --qf:color-mix(in srgb,var(--qi) 9%,transparent);
+  --ql:color-mix(in srgb,var(--qi) 36%,transparent)
+}
+.q-identity .q-selected:not([data-metal]){
+  --qi:var(--q-accent,var(--signal,#215e46));
+  --qf:color-mix(in srgb,var(--qi) 9%,transparent)
+}
+.q-box button.q-choice[data-metal]{
+  border-color:var(--ql);
+  background:linear-gradient(123deg,var(--qf),transparent 65%);
+}
+.q-box button.q-choice[data-metal]:hover,.q-box button.q-choice[data-metal][aria-pressed=true]{
+  border-color:var(--qi);background:linear-gradient(123deg,color-mix(in srgb,var(--qi) 17%,transparent),var(--qf));
+}
+.q-choice[data-metal] strong,.q-identity[data-metal] .q-title{color:var(--qi)}
+.q-choice[data-metal] .q-icon{filter:drop-shadow(0 1px 3px var(--ql))}
+.q-identity .q-crest{align-self:center;max-width:112px}
+@supports(background-clip:text){
+ .q-choice[data-metal] strong,.q-identity[data-metal] .q-title{
+   background:linear-gradient(114deg,var(--qi) 29%,var(--q-lit) 35%,var(--qi) 42% 60%,var(--q-lit) 63%,var(--qi) 70%) 47% 50%/245% auto;
+   background-clip:text;color:transparent;text-shadow:none
+ }
+}
+@media(prefers-reduced-motion:no-preference){
+ .q-identity[data-metal] .q-title,.q-choice[data-metal]:is(:hover,:focus-visible) strong{animation:q-brush 8s ease-in-out infinite}
+ .q-crest stop[data-metal],.q-choice:is(:hover,:focus-visible) stop[data-metal]{animation:q-glint 8s var(--delay) ease-in-out infinite}
+ @keyframes q-brush{0%,100%{background-position:94% 50%}34%,91%{background-position:1% 50%}}
+ @keyframes q-glint{0%,24%,100%{stop-color:var(--base-stop)}12%{stop-color:var(--q-lit)}}
+}
+@media(forced-colors:active){
+ .q-choice[data-metal] strong,.q-identity[data-metal] .q-title{background:none;color:CanvasText}
+ .q-identity .q-crest,.q-choice .q-icon{fill:CanvasText;filter:none}
+}

@@ -14,42 +14,35 @@
     img.alt='';img.draggable=false;img.decoding='async';img.src=src;
     return img;
   }
+  // The lens and all depth planes sample the same damped displacement.
+  // Stop sampling once settled. A touch may still scroll the questionnaire.
   function look(frame){
-    // CSS eases back to centre on pointer exit. Touch scrolling stays native.
-    const move=e=>{
-      if(reduce.matches)return;
-      const r=frame.getBoundingClientRect();
-      frame.style.setProperty('--look-x',((e.clientX-r.left)/r.width-.5).toFixed(3));
-      frame.style.setProperty('--look-y',((e.clientY-r.top)/r.height-.5).toFixed(3));
-    };
-    const reset=()=>{
-      frame.style.removeProperty('--look-x');frame.style.removeProperty('--look-y');
-    };
-    frame.onpointermove=move;
-    frame.onpointerleave=frame.onpointercancel=reset;
-  }
-  // Seamless, two-depth snow. Render flakes once, then let the compositor
-  // move the tiles. No permanent canvas loop or timer to clean up.
-  function snow(parent){
-    for(let i=0;i<2;i++){
-      const pane=layer(parent,i?'near':'far');
-      const c=layer(pane,'snow','canvas');
-      const w=1200,h=535;
-      c.width=w*1.5;c.height=h*2;
-      const g=c.getContext('2d');
-      if(!g)continue;
-      g.strokeStyle='#f9ffff';g.lineCap='round';
-      for(let j=0;j<(i?52:215);j++){
-        const x=Math.random()*w/2,y=Math.random()*h;
-        const size=(.25+Math.random()*.95)*(i?3.9:1.6);
-        g.globalAlpha=.34+.65*Math.random();
-        g.lineWidth=size;g.beginPath();
-        for(const k of [-1,0,1,2])for(const offset of [0,w/2,w,w*1.5]){
-          g.moveTo(x+offset,y+k*h);g.lineTo(x+offset-size*.55,y+k*h+size*.7);
-        }
-        g.stroke();
-      }
+    let x=0,y=0,tx=0,ty=0,last=0,job=0;
+    const clamp=n=>Math.max(-.5,Math.min(.5,n));
+    function focus(t){
+      job=0;
+      if(!frame.isConnected)return;
+      const weight=1-Math.exp(-Math.max(1,t-last)/138);
+      last=t;
+      if(reduce.matches)tx=ty=0;
+      x+=(tx-x)*weight;y+=(ty-y)*weight;
+      if(Math.abs(x-tx)+Math.abs(y-ty)<.0008||reduce.matches){x=tx;y=ty;}
+      else job=requestAnimationFrame(focus);
+      frame.style.setProperty('--look-x',x.toFixed(4));
+      frame.style.setProperty('--look-y',y.toFixed(4));
     }
+    function aim(a,b){
+      tx=a;ty=b;
+      if(!job){last=performance.now();job=requestAnimationFrame(focus);}
+    }
+    function move(e){
+      if(reduce.matches||!e.isPrimary)return;
+      const r=frame.getBoundingClientRect();
+      if(r.width&&r.height)aim(clamp((e.clientX-r.left)/r.width-.5),clamp((e.clientY-r.top)/r.height-.5));
+    }
+    frame.onpointermove=frame.onpointerdown=move;
+    frame.onpointerleave=frame.onpointercancel=()=>aim(0,0);
+    frame.onpointerup=e=>{if(e.pointerType!=='mouse')aim(0,0)};
   }
   // Each inflorescence grows along an individual stem from the rib cage.
   // Local coordinates track the 1920 × 1080 plate, even on a narrow phone.
@@ -92,6 +85,14 @@
     svg.innerHTML=markup;
     parent.append(svg);
   }
+  const extra=file=>'../media/origin-'+file+'.webp';
+  function ready(img){
+    if(img.decode)return img.decode();
+    return new Promise((ok,fail)=>{
+      if(img.complete)return img.naturalWidth?ok():fail();
+      img.onload=ok;img.onerror=fail;
+    });
+  }
   function create(id,src,chosen){
     const frame=document.createElement('div');
     frame.className='en-shot';
@@ -99,11 +100,14 @@
     frame.setAttribute('aria-hidden','true');
     const camera=layer(frame,'camera'),stage=layer(camera,'stage');
     const base=picture(stage,src);
-    const extra=file=>'../media/origin-'+file+'.webp';
-    let next, courier;
-    if(id==='courier'){
-      const traveller=layer(frame,'traveller');
-      courier=picture(traveller,extra('selena'),'courier');
+    const source=file=>{
+      const img=picture(frame,extra(file),'source');
+      img.hidden=true;
+      return img;
+    };
+    let next,forest,ice,journey;
+    if(id==='courier'||id==='veteran'){
+      journey=window.PPKJourney?.prepare({frame,stage,id,src,chosen,layer,picture,extra});
     }else if(id==='seed'){
       const glass=layer(stage,'glass');
       picture(glass,src);
@@ -112,13 +116,12 @@
       layer(glass,'glint');
     }else if(id==='tribe'){
       picture(camera,src,'riders');
-      if(!reduce.matches)snow(frame);
-      if(chosen)window.PPKFrost(frame);
+      if(chosen&&!reduce.matches)ice=source('hoarfrost');
     }else if(id==='winter'&&chosen){
-      next=picture(stage,extra('static'),'signal');
-      next.hidden=true;
-    }else if((id==='depot'||id==='veteran')&&chosen){
-      next=picture(stage,extra(id==='depot'?'heiress':'road'),'second');
+      next=source('static');forest=source('signal');
+    }else if(id==='depot'&&chosen){
+      const album=layer(stage,'memory');
+      next=picture(album,extra('heiress'),'second');
       layer(stage,'light');
     }else if(id==='custom'){
       picture(camera,src,'leaves');
@@ -127,25 +130,26 @@
         layer(lights,'beam left');layer(lights,'beam right');layer(lights,'afterglow');
       }
     }
-    if(['depot','veteran','winter'].includes(id))layer(frame,'reflection');
+    if(['depot','veteran','winter','seed','custom'].includes(id))layer(frame,'reflection');
     look(frame);
-    // Keep the first plate visible even if the second one is slow or missing.
-    // Wait for decode before the clock begins, including on software renderers.
-    const ready=img=>img.decode?img.decode():new Promise((resolve,reject)=>{
-      if(img.complete)return img.naturalWidth?resolve():reject();
-      img.onload=resolve;img.onerror=reject;
-    });
-    const stills=Array.from(frame.querySelectorAll('img')).filter(img=>img!==next);
-    Promise.allSettled(stills.map(ready)).then(()=>{
+
+    // Expose the opening still as soon as possible. Never start a cut until
+    // all its layers have decoded. A missing second frame leaves a still.
+    const decoded=Array.from(frame.querySelectorAll('img'),img=>ready(img).catch(()=>{}));
+    decoded[0].then(()=>{
       if(!base.naturalWidth){frame.hidden=true;return;}
-      for(const img of stills)if(!img.naturalWidth)img.remove();
       frame.classList.add('exposed');
+    });
+    Promise.all(decoded).then(()=>{
+      if(!base.naturalWidth||!frame.isConnected)return;
+      frame.querySelectorAll('img').forEach(img=>{if(!img.naturalWidth)img.remove()});
       if(chosen)frame.classList.add('chosen');
-      if(chosen&&courier?.naturalWidth&&!reduce.matches)window.PPKExposures.shadow(courier);
-      if(next)ready(next).then(()=>{
-        if(id==='winter')window.PPKExposures.interference(frame,next);
+      if(id==='tribe')window.PPKFrost?.(frame,chosen,ice);
+      if(next?.naturalWidth){
+        if(id==='winter')window.PPKExposures?.interference(frame,next,forest);
         else frame.classList.add('second-ready');
-      }).catch(()=>next.remove());
+      }
+      journey?.(reduce.matches);
     });
     return frame;
   }

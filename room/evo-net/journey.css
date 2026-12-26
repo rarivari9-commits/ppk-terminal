@@ -1,0 +1,166 @@
+/* Первый рейс. A wide waiting hall and a reverse three-quarter shot,
+   occluded on precisely the same edge as the passing steel upright. */
+[data-shot=courier]{--pass:1.75s 1.94s cubic-bezier(.57,.15,.28,.96)}
+.shot-outpost,.shot-close,.shot-passage,.shot-skylight,.shot-sunshaft,
+.shot-stanchion,.shot-dust,.shot-mist,.shot-windshield,.shot-outside,.shot-track,
+.shot-rime,.shot-wake{
+  position:absolute;display:block;inset:0;pointer-events:none;width:100%;height:100%;
+}
+.shot-skylight{
+  background:radial-gradient(ellipse at 52% 23%,#fff5dc33 12%,#34385309 47%,#020615a6 92%),
+    linear-gradient(113deg,transparent 28%,#dfedff18 34% 39%,transparent 40%)
+}
+[data-shot=courier] .shot-stage>.shot-plate{transform:scale(1.02);filter:blur(.9px) saturate(.83)}
+.shot-outpost{
+  opacity:0;transition:opacity .28s;
+  transform:translate(calc(var(--look-x)*-2.9%),calc(var(--look-y)*-1.6%))
+}
+.exposed .shot-outpost{opacity:1}
+.shot-mark{
+  position:absolute;height:87%;aspect-ratio:1050/1498;bottom:8%;
+  left:59%;transform:translateX(-50%)
+}
+.shot-mark:before{
+  content:"";position:absolute;inset:97% 4% -3% 15%;
+  background:radial-gradient(ellipse at 52% 50%,#060311cf 7%,#0d0e2196 26%,transparent 69%)
+}
+.shot-traveller,.shot-mirror,.shot-face{position:absolute;inset:0;width:100%;height:100%;display:block}
+.shot-traveller{filter:drop-shadow(1px 3px 2px #03041747)}
+.shot-mirror{transform:translateY(100%) scaleY(-1);opacity:.28;filter:blur(1.8px);mask-image:linear-gradient(transparent 84%,black)}
+.shot-close{
+  visibility:hidden;background:#182233;overflow:hidden;
+  box-shadow:inset 0 0 60px #080c18
+}
+.shot-passage{transform:translate(calc(var(--look-x)*4%),calc(var(--look-y)*3.2%))}
+.shot-passage>.shot-plate{
+  filter:blur(clamp(2px,.34vw,6px)) contrast(1.08) saturate(.83);
+  transform:translate(16%,6%) scale(1.68);transform-origin:70% 37%
+}
+.shot-sunshaft{
+  inset:-6%;width:112%;height:112%;
+  background:linear-gradient(65deg,#0b172abd 8%,transparent 40%,#fdc58a16 46% 52%,transparent 55%,#ffd1a027 56%,transparent 66%),
+    radial-gradient(ellipse 42% 100% at 50% 1%,#ffe8ca9e 0%,#e0c3bd44 35%,transparent 85%),
+    linear-gradient(97deg,#040c1cba 6%,#0e1e337d 39%,#0e11252b 67%,#040914ba 92%);
+  transform:translateX(calc(var(--look-x)*4%))
+}
+.shot-profile{
+  position:absolute;left:70%;height:121%;aspect-ratio:1122/1402;top:-10%;
+  transform:translate(calc(-50% - var(--look-x)*9%),calc(var(--look-y)*-3.1%))
+}
+.shot-face{filter:drop-shadow(5px 5px 8px #08102644)}
+.shot-reader{
+  position:absolute;inset:0;mix-blend-mode:screen;
+  background:radial-gradient(ellipse 14% 9% at 68.2% 67.4%,#b0efff88 0%,#4997ff36 35%,transparent 90%),
+    radial-gradient(ellipse 7% 3% at 69% 67.3%,#a2deffc7,transparent 75%)
+}
+.shot-dust{mix-blend-mode:screen;opacity:.73;mask-image:linear-gradient(90deg,transparent 10%,#000 37%,#000 57%,transparent 75%)}
+.shot-stanchion{visibility:hidden;filter:blur(2.4px)}
+.shot-lintel{
+  position:absolute;left:40%;width:20%;top:-12%;height:124%;
+  background:linear-gradient(90deg,#090e19 0 5%,#303945 6%,#718292 6.7%,#15202b 7% 12%,#070a12 13% 19%,#151f2b 19.6%,#0a111c 23%,#070914 79%,#222d38 81%,#0a0c12 82% 94%,#342e2c 96%,#10131c 97%);
+  box-shadow:-4px 0 16px #0f172840,6px 0 20px #0005
+}
+.shot-lintel:before{
+  content:"";position:absolute;inset:7% 27%;
+  background:radial-gradient(circle at 12% 10%,#41404c 0 1.2%,#070910 1.8% 2.8%,transparent 3%),
+   radial-gradient(circle at 87% 90%,#41404c 0 1.2%,#070910 1.8% 2.8%,transparent 3%),
+   linear-gradient(110deg,#242732,#080c16 58%);
+  border:1px solid #050a11
+}
+.shot-lintel:after{
+  content:"";position:absolute;left:22%;right:22%;height:14%;bottom:22%;opacity:.39;
+  background:repeating-linear-gradient(130deg,#17161a 0 15%,#dd9b47 16% 29%)
+}
+.boarding .shot-stanchion{animation:pass-column var(--pass) both}
+.boarding .shot-close{visibility:visible;animation:open-profile var(--pass) both}
+.boarding .shot-face{animation:turn-to-light 3.2s 2.31s var(--ease) both}
+.boarding .shot-reader{animation:readout 4.5s 3.35s ease-in-out infinite both}
+.boarding .shot-dust{animation:gold-dust 10s ease-in-out alternate infinite}
+.boarding .shot-stage{animation:pan-hall 3.4s ease-in-out both;transform-origin:62% 56%}
+.boarding .shot-mark{animation:pass-courier 3.42s ease-in-out both}
+@keyframes open-profile{from{clip-path:inset(0 0 0 112%)}to{clip-path:inset(0 0 0 -12%)}}
+@keyframes pass-column{0%{visibility:visible;transform:translateX(62%)}99.9%{visibility:visible}100%{visibility:hidden;transform:translateX(-62%)}}
+@keyframes turn-to-light{from{transform:translateX(5%) scale(1.055)}to{transform:none}}
+@keyframes readout{0%,100%{opacity:.08}38%{opacity:.85}60%{opacity:.43}}
+@keyframes gold-dust{from{transform:translate(-3%,7%) scale(1.12)}to{transform:translate(7%,-10%) scale(1.04)}}
+@keyframes pan-hall{from{transform:scale(1.012)}to{transform:scale(1.095) translateX(-3%)}}
+@keyframes pass-courier{from{transform:translateX(-48%)}to{transform:translateX(-77%) scale(1.06)}}
+
+/* Новое начало. The first blade pass exchanges the treeline for a road.
+   Glass, drifting powder and the convoy have separate depth and motion. */
+[data-shot=veteran] .shot-camera{transform:translate(calc(var(--look-x)*2.5%),calc(var(--look-y)*3.6%)) scale(1.08)}
+.shot-mist{
+  background:linear-gradient(122deg,#ffffff18,transparent 47%),
+    linear-gradient(0deg,#121a2f5e,transparent 29%);
+  transform:translateX(calc(var(--look-x)*-4%))
+}
+.shot-windshield{visibility:hidden;background:#d9dae0;overflow:hidden}
+.convoy .shot-windshield{visibility:visible}
+.shot-outside{transform:translate(calc(var(--look-x)*2.4%),calc(var(--look-y)*2.6%)) scale(1.045)}
+.shot-track{transform-origin:81% 57%}
+.shot-blade{
+  position:absolute;bottom:-53%;left:51.9%;width:3.2%;height:214%;transform-origin:50% 100%;
+  transform:rotate(-79deg);filter:blur(clamp(.7px,.12vw,2.4px));pointer-events:none
+}
+.shot-rubber,.shot-strut,.shot-rubber:before,.shot-strut:after,.shot-strut:before{
+  position:absolute;display:block;content:""
+}
+.shot-rubber{
+  top:0;left:17%;width:58%;height:79%;
+  background:linear-gradient(90deg,#121420 7%,#33374b 19%,#070910 38% 73%,#1f2734 81%,#101420 93%);border-radius:8%;
+  box-shadow:3px 1px 8px #22273688
+}
+.shot-rubber:before{inset:6% -30% 5% 90%;background:#151824;clip-path:polygon(0 0,100% 42%,100% 66%,0 100%,0 87%,52% 62%,52% 42%,0 9%)}
+.shot-strut{
+  inset:46% 0 0 15%;background:linear-gradient(90deg,#080911,#3d414d 26%,#111522 36%,#030511);
+  transform-origin:50% 100%;transform:rotate(1.6deg)
+}
+.shot-strut:before{inset:-1% -14% 86%;background:linear-gradient(#171923,#070914);border-radius:16%}
+.shot-strut:after{top:3%;left:17%;width:64%;aspect-ratio:1;border-radius:50%;background:#434555}
+.shot-tail{
+  position:absolute;top:59.2%;left:77.4%;width:8%;aspect-ratio:1;transform:translate(-50%,-50%);
+  mix-blend-mode:screen;opacity:.7;
+  background:radial-gradient(ellipse,#fff5c3 0 2%,#ff4a12 3% 5%,#fc1c0099 8%,#ec220021 34%,transparent 64%)
+}
+.shot-tail.starboard{left:83.55%;top:58.15%}
+.shot-spray{
+  position:absolute;left:60%;top:48%;width:43%;height:44%;opacity:0;
+  background:radial-gradient(ellipse 32% 21% at 45% 36%,#fff 0%,#e0e7f2ab 48%,transparent 100%),
+    radial-gradient(ellipse 40% 30% at 32% 44%,#e3e7ed 0%,transparent 98%),
+    radial-gradient(ellipse 22% 19% at 65% 32%,#f1f3fcdf,transparent);
+  transform-origin:50% 34%;filter:blur(3px)
+}
+.shot-wake{
+  background:radial-gradient(ellipse 38% 8% at 74% 66%,#e6ecf5ac 0%,transparent 89%),
+    radial-gradient(ellipse 52% 9% at 90% 70%,#fdfdff8a,transparent 96%);
+  filter:blur(3px);opacity:.49
+}
+.shot-rime{
+  inset:-6%;width:112%;height:112%;transform:translate(calc(var(--look-x)*-3.8%),calc(var(--look-y)*-3.8%));
+  mask-image:radial-gradient(ellipse 57% 70% at 56% 43%,transparent 78%,#0009 98%,black 112%)
+}
+.shot-rime .shot-plate{filter:brightness(.62) saturate(.66)}
+.shot-rime:after{content:"";position:absolute;inset:0;box-shadow:inset 0 -20px 70px 10px #0d1426a8}
+.convoy .shot-stage{animation:chains 3.64s ease-in-out both;transform-origin:82% 52%}
+.convoy .shot-track{animation:keep-pace 7s 3.6s ease-out both}
+.convoy .shot-tail{animation:brake 10.2s 3.65s ease-in-out infinite}
+.convoy .shot-spray{animation:tyres 10.2s 3.65s ease-in-out infinite}
+.convoy .shot-wake{animation:snow-wake 3.8s 3.5s ease-in-out infinite alternate}
+@keyframes chains{from{transform:scale(1.02)}to{transform:scale(1.14) translateX(1.5%)}}
+@keyframes keep-pace{from{transform:scale(1.01)}to{transform:scale(1.12)}}
+@keyframes brake{
+  0%,15%,32%,100%{opacity:.34;filter:none;transform:translate(-50%,-50%)}
+  17%,27%{opacity:1;filter:saturate(1.8);transform:translate(-50%,-50%) scale(1.58)}
+}
+@keyframes tyres{
+  0%,21%{opacity:0;transform:translateY(-3%) scale(.36)}
+  33%{opacity:.75;transform:translate(-5%,3%) scale(1.13)}
+  57%,100%{opacity:0;transform:translate(-35%,7%) scale(1.93)}
+}
+@keyframes snow-wake{0%{transform:translateX(1%);opacity:.61}100%{transform:translateX(-13%) translateY(3%) scaleX(1.1);opacity:.27}}
+.arrived .shot-close{animation:none}
+.arrived .shot-stanchion{display:none}
+@media(prefers-reduced-motion:reduce){
+  .shot-stanchion,.shot-blade{display:none}
+  .boarding .shot-close,.convoy .shot-windshield{visibility:visible;clip-path:none!important}
+}
