@@ -8,8 +8,19 @@
   };
   const lampDefaults = {lampLeft:true, lampRight:true, lampEvo:true, ceilingSwitch:true};
   const antennas = ['antennaLeft','antennaRight'];
-  const frontKeys = Array.from({length:6},(_,i)=>'key'+(i+1));
-  const bayParts = ['dataCup','evoScreen',...antennas,...frontKeys,'lampEvo'];
+  const frontKeys = Array.from({length:7},(_,i)=>'key'+(i+1));
+  const panelKeys={
+    evoPower:['Питание EVO-5',()=>ui.power?'Отключить питание':'Запустить станцию'],
+    evoAuto:['AUTO',()=>ui.auto?'Перейти на ручное раскрытие':'Раскрывать сферу после чтения ЧД'],
+    evoHinge:['Шарнир',()=>ui.hinge?'Сложить створки':'Раскрыть створки'],
+    evoLCD:['Дисплей EVO-5','Сменить страницу индикатора'],
+    evoPad:['Площадка КУС','Для карт конвоира и администратора'],
+    evoScanner:['ИК-сканер','Для физических карт задания'],
+    evoDimmer:['Оптика −','Уменьшить яркость'],evoBrighter:['Оптика +','Увеличить яркость'],
+    evoReset:['Калибровка','Восстановить яркость проекции'],
+    evoTab0:['SYS','Состояние системы'],evoTab1:['VOL','Уровень звука'],evoTab2:['JOB','Новые заказы']
+  };
+  const bayParts = ['dataCup','evoScreen','evoVolume',...Object.keys(panelKeys),...antennas,...frontKeys,'lampEvo'];
   const defaults = {
     hideWelcome:false, skipIntro:false, training:true, sound:true, effects:!matchMedia('(prefers-reduced-motion: reduce)').matches,
     ...lampDefaults, antennaLeft:0, antennaRight:0, curtains:false, evoAccepted:false, tape:null, history:[]
@@ -51,7 +62,7 @@
   function restoreEnvironment() {
     applyLighting(true);
     applyCurtains(true);
-    scene('setEvo',state.evoAccepted,true);
+    ui.hinge=state.evoAccepted&&ui.auto;scene('setEvo',state.evoAccepted,true);
     for(const id of antennas) scene('setAntenna',id,state[id]);
   }
   const video = document.createElement('video');
@@ -78,9 +89,102 @@
   // A step away parks the powered device, keeping the iframe and its DOM alive.
   let dockedEvo=null;
   const ownerKey=u=>u?.role==='player'?String(u.id):'guest';
-  function releaseEvo() {
-    dockedEvo?.remove(); dockedEvo=null;window.PPKEvoDisplay?.show();
+  // Dock exactly one browsing context. Changing its id keeps the graph, form
+  // draft and history intact. A hidden preview must not poll, play, or focus.
+  const ui=window.PPKEvoDisplay.panel,projector=window.PPKEvoProjection;
+  let dockTimer=0,monitorTimer=0,dockUser=null,visibleDock=false;
+  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=36',location.href);
+  function releaseEvo(){
+    projector.attach(null);dockedEvo?.remove();dockedEvo=null;
+    visibleDock=false;ui.jobs=0;PPKEvoDisplay.show();
   }
+  function toDock(data){
+    if(dockedEvo)dockedEvo.contentWindow.postMessage(data,location.origin==='null'?'*':location.origin);
+  }
+  function outputLevel(){return ui.muted||!state.sound?0:ui.volume;}
+  function sendDockProfile(){
+    const u=dockUser?.role==='player'?dockUser:null;
+    toDock({type:'ppk:terminal:profile',profile:{name:u?.displayName||u?.login||'гость',guest:!u,
+      training:false,sound:false,effects:state.effects,volume:outputLevel()}});
+  }
+  function syncDock(){
+    const atStation=!journey||journey==='enter-evo'||(journey==='returning'&&dockedEvo);
+    const visible=sceneReady&&scene('getBay')&&state.evoAccepted&&ui.hinge&&ui.power&&!document.hidden&&atStation;
+    if(!visible){
+      if(visibleDock){
+        toDock({type:'ppk:evo:sleep'});projector.project(false);
+        if(dockedEvo)dockedEvo.hidden=true;
+      }
+      visibleDock=false;return;
+    }
+    if(!dockedEvo){
+      dockUser=window.PPKCollection?.stationUser?.()||null;
+      const target=sourceURL();
+      if(target.origin!==location.origin)return;
+      const frame=dockedEvo=document.createElement('iframe');
+      frame.id='room-evo-idle';frame.title='Проекция сети EVO-5';frame.allow='autoplay';
+      frame.inert=true;frame.tabIndex=-1;frame.dataset.owner=ownerKey(dockUser);frame.dataset.evo='1';
+      frame.addEventListener('load',()=>{
+        if(frame!==dockedEvo)return;
+        if(!visibleDock)toDock({type:'ppk:evo:sleep'});
+        else{sendDockProfile();scene('refreshEvo');}
+      });
+      projector.attach(frame);
+      frame.src=target.href;document.body.append(frame);
+    }
+    dockedEvo.hidden=false;projector.project(true);
+    if(!visibleDock){visibleDock=true;sendDockProfile();scene('refreshEvo');}
+  }
+  function monitorChange(id,note){
+    PPKEvoDisplay.message(note,id);
+    scene('refreshEvo');
+    if(id==='evoVolume')bayControls.querySelector('[data-object=evoVolume]')?.setAttribute('aria-valuenow',String(Math.round(ui.volume*100)));
+    else{updateBayControls();syncDock();}
+    clearTimeout(monitorTimer);monitorTimer=setTimeout(()=>scene('refreshEvo'),1910);
+  }
+  let saveMonitor=0;
+  function changeMonitor(value){
+    if(!Number.isFinite(value)||!ui.power||journey||panel)return;
+    ui.volume=Math.max(0,Math.min(1,value));ui.muted=false;ui.tab=1;
+    clearTimeout(saveMonitor);
+    saveMonitor=setTimeout(()=>{try{localStorage.setItem('evo.monitor',String(ui.volume));}catch{}},160);
+    toDock({type:'ppk:evo:audio',volume:outputLevel()});
+    monitorChange('evoVolume','ГРОМКОСТЬ');
+  }
+  function useStation(id){
+    if(id==='evoPower')ui.power=!ui.power;
+    else if(!ui.power)return;
+    if(id==='evoVolume'){changeMonitor(ui.volume>=.999?0:ui.volume+.1);return;}
+    let note='';
+    if(id==='evoPower'){note=ui.power?'ЗАПУСК':'';}
+    if(id==='evoAuto'){ui.auto=!ui.auto;if(ui.auto){ui.hinge=state.evoAccepted;ui.manual=false;}note=ui.auto?'АВТОПУСК':'ВРУЧНУЮ';}
+    if(id==='evoHinge'){ui.hinge=!ui.hinge;ui.manual=ui.hinge;note=ui.hinge?'ОТКРЫТЬ':'СЛОЖИТЬ';}
+    if(id==='evoPad'||id==='evoScanner')note=id==='evoPad'?'НЕТ КАРТЫ':'НЕТ НОСИТ.';
+    if(id==='evoLCD')ui.tab=(ui.tab+1)%3;
+    if(id.startsWith('evoTab'))ui.tab=Number(id.slice(-1));
+    if(['evoDimmer','evoBrighter','evoReset'].includes(id)){
+      ui.brightness=id==='evoReset'?1:Math.max(.45,Math.min(1.15,ui.brightness+(id==='evoDimmer'?-.13:.13)));
+      note='СВЕТ '+Math.round(ui.brightness*100)+'%';
+    }
+    if(frontKeys.includes(id)){
+      const n=frontKeys.indexOf(id);
+      if(n===6){ui.muted=!ui.muted;note=ui.muted?'БЕЗ ЗВУКА':'ЗВУК ВКЛ';}
+      else if(n<4){
+        const media=dockedEvo?.contentDocument?.querySelector('audio,video');
+        if(!media)note='НЕТ ЗАПИСИ';
+        else{
+          media.volume=outputLevel();
+          if(n===0)media.play().catch(()=>PPKEvoDisplay.message('НЕТ ЗАПИСИ'));
+          if(n===1)media.pause();
+          if(n>1&&Number.isFinite(media.duration))media.currentTime=Math.max(0,Math.min(media.duration,media.currentTime+(n===2?-10:10)));
+        }
+      }else note=n===4?'AI · РЕЗЕРВ':'MANU · РЕЗ.';
+    }else sound('evoKey');
+
+    toDock({type:'ppk:evo:audio',volume:outputLevel()});
+    monitorChange(id,note);
+  }
+
   let terminalFrame=null, terminalOrigin='', terminalUser=null, terminalWait=Promise.resolve(), terminalLoadTimer=0;
   let enteredFullscreen=false, requestedFullscreen=false;
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -155,10 +259,12 @@
     terminal:['Терминал','Нажмите','Перейти в архив сервера'],
     volume:['Громкость','Нажмите или прокрутите','Повернуть ручку телевизора'],
     tablet:['Планшет','Нажмите','Настройки и история просмотра'],
-    evoScreen:['Дисплей EVO-5','Нажмите','Подключиться к EVO-NET'],
+    evoScreen:['Голограмма EVO-5','Нажмите','Развернуть EVO-NET'],
+    evoVolume:['Громкость EVO-5','Потяните или прокрутите',()=>Math.round(100*ui.volume)+' %'],
+    ...Object.fromEntries(Object.entries(panelKeys).map(([id,[name,info]])=>[id,[name,'Нажмите',info]])),
     antennaLeft:['Левая антенна','Потяните в сторону','Наклонить антенну'],
     antennaRight:['Правая антенна','Потяните в сторону','Наклонить антенну'],
-    ...Object.fromEntries(frontKeys.map((id,i)=>[id,['Клавиша '+(i+1),'Нажмите','Нажать клавишу EVO-5']])),
+    ...Object.fromEntries(frontKeys.map((id,i)=>[id,[['Пуск','Пауза','Назад 10 с','Вперёд 10 с','AI · резерв','MANU · резерв','Отключить звук'][i],'Нажмите','EVO-5']])),
     dataCup:['Чашка данных','Нажмите',()=>state.evoAccepted?'Извлечь ЧД из станции':'Вставить ЧД конвоира в EVO-5'],
     lampEvo:['Масляная лампа у EVO-5','Нажмите',()=>state.lampEvo?'Опустить фитиль и погасить лампу':'Поднять и зажечь фитиль'],
     lampLeft:['Левая масляная лампа','Нажмите',()=>state.lampLeft?'Опустить фитиль и погасить лампу':'Поднять и зажечь фитиль'],
@@ -260,7 +366,7 @@
     // A quick tap acts immediately, without flashing the desktop tooltip.
     // Tape transport has its own long-press action and keeps its progress bar.
     const transport=Object.hasOwn(windDirections,id)||deckScan(id)||(id==='vcr' && activeVideo);
-    if (!id || !state.training || frontKeys.includes(id) || (touchInput && !inspecting && !transport)) {
+    if (!id || !state.training || (touchInput && !inspecting && !transport)) {
       tipRoute=null;
       if(!tip.hidden)projection.hide(tip);
       return;
@@ -285,7 +391,7 @@
       $('tip-name').textContent=name; $('tip-info').textContent=info; $('tip-action').textContent=action;
       const icons={tv:'tv',volume:'speaker',terminal:'terminal',vcr:'vcr',rewind:'vcr',forward:'vcr',tablet:'tablet',
         cabinetLamp:'lantern',cabinetTerminal:'terminal',cabinetNote:'guide',evoScreen:'evo',antennaLeft:'evo',antennaRight:'evo',dataCup:'cup',lampEvo:'lantern',lampLeft:'lantern',lampRight:'lantern',curtains:'curtain',ceilingSwitch:'switch'};
-      $('tip-icon').setAttribute('href','#ico-'+(icons[id]||'tape'));
+      $('tip-icon').setAttribute('href','#ico-'+(icons[id]||(id.startsWith('evo')||frontKeys.includes(id)?'evo':'tape')));
     }
     tip.classList.toggle('transport-tip',Object.hasOwn(windDirections,id));
     tip.hidden=false;
@@ -353,7 +459,8 @@
       if(scanned){cancel();return;}
     }
     cancel();
-    if (!use || frontKeys.includes(id)) return;
+    if (!use)return;
+    if(frontKeys.includes(id)){useStation(id);return;}
     activate(id);
   }
   const dialogs = ['welcome','tablet-panel','video-panel','radio-panel'];
@@ -546,7 +653,7 @@
     dismissNotice();
     document.body.classList.add('camera-travel');
     $('room-canvas').focus({preventScroll:true});
-    journey=name;
+    journey=name;syncDock();
     return ++journeySerial;
   }
   function fadeTo(opacity,duration){
@@ -560,12 +667,12 @@
     return motion.finished.catch(()=>{});
   }
   async function pushIntoDarkness(target,serial){
-    const time=state.effects?920:0;
+    const time=state.effects?1080:0;
     await Promise.all([
       scene('setShot',target,time),
       (async()=>{
-        if (time) await wait(490);
-        if (serial===journeySerial) await fadeTo(1,time?430:80);
+        if (time) await wait(615);
+        if (serial===journeySerial) await fadeTo(1,time?465:80);
       })()
     ]);
     return serial===journeySerial;
@@ -589,7 +696,7 @@
       if(terminalFrame.dataset.evo && terminalFrame.dataset.ready) {
         dockedEvo=terminalFrame;
         dockedEvo.dataset.owner=ownerKey(terminalUser);
-        dockedEvo.contentWindow.postMessage({type:'ppk:evo:sleep'},terminalOrigin==='null'?'*':terminalOrigin);
+        dockUser=terminalUser;visibleDock=false;projector.attach(dockedEvo);
         dockedEvo.id='room-evo-idle';
         dockedEvo.inert=true; dockedEvo.hidden=true;
       } else terminalFrame.remove();
@@ -602,14 +709,14 @@
     requestedFullscreen=false;enteredFullscreen=false;
     concealPanel();
     scene('setSuspended',false);
-    scene('setBoot',false);
+    syncDock();scene('setBoot',false);
     window.roomSound?.setAmbient?.(true);
     // Keep the curtain opaque through the first room paint after the resize.
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     if(serial!==journeySerial)return;
-    await Promise.all([scene('setShot',null,state.effects?840:0),fadeTo(0,state.effects?510:80)]);
+    await Promise.all([scene('setShot',null,state.effects?1020:0),fadeTo(0,state.effects?545:80)]);
     if(serial!==journeySerial)return;
-    journey=null;document.body.classList.remove('camera-travel');
+    journey=null;document.body.classList.remove('camera-travel');syncDock();
     finishDismissal();
   }
   function sendTerminalProfile() {
@@ -618,7 +725,7 @@
     const name = u?.displayName || u?.login || 'гость';
     terminalFrame.contentWindow.postMessage({
       type:'ppk:terminal:profile',
-      profile:{name, guest:!u, training:state.training, sound:state.sound, effects:state.effects, volume:state.volume}
+      profile:{name, guest:!u, training:state.training, sound:state.sound, effects:state.effects, volume:terminalFrame.dataset.evo?outputLevel():state.volume}
     }, terminalOrigin === 'null' ? '*' : terminalOrigin);
   }
   function leaveTerminal() {
@@ -627,10 +734,21 @@
     returnToRoom();
   }
   async function terminalMessage(event) {
+    if(dockedEvo&&event.source===dockedEvo.contentWindow&&event.origin===location.origin){
+      const type=event.data?.type;
+      if(type==='ppk:terminal:hello'){
+        if(visibleDock)sendDockProfile();else toDock({type:'ppk:evo:sleep'});
+      }
+      if(type==='ppk:evo:display'){
+        dockedEvo.dataset.ready='1';ui.jobs=Number(event.data.jobs)||0;
+        PPKEvoDisplay.show(event.data.page);scene('refreshEvo');
+      }
+      return;
+    }
     if (!terminalFrame || event.source!==terminalFrame.contentWindow || event.origin!==terminalOrigin) return;
     const type=event.data?.type;
     if (type==='ppk:evo:display' && terminalFrame.dataset.evo) {
-      window.PPKEvoDisplay?.show(event.data.page,event.data.points);
+      ui.jobs=Number(event.data.jobs)||0;PPKEvoDisplay.show(event.data.page);
       if(!terminalFrame.dataset.ready)terminalFrame.dispatchEvent(new Event('evo-ready'));
     } else if (type==='ppk:terminal:hello') {
       const frame=terminalFrame;
@@ -655,8 +773,7 @@
       await wait(state.effects?1450:540);
     }
     if(serial!==journeySerial || !await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
-    const target=new URL(evo ? (window.PPK_EVO_URL||'evo-net/index.html?v=35') :
-      (window.PPK_TERMINAL_URL||'terminal/index.html?v=34'),location.href);
+    const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=34',location.href);
     if(archiveId(id))target.hash=id;
     checkpoint(true);
     scene('setSuspended',true);
@@ -668,7 +785,7 @@
     }
     const resume=evo && !!dockedEvo;
     const frame=resume?dockedEvo:document.createElement('iframe');
-    if(resume)dockedEvo=null;
+    if(resume){projector.attach(null);dockedEvo=null;visibleDock=false;frame.removeAttribute('tabindex');}
     if(evo)frame.dataset.evo='1';
     frame.hidden=false; frame.inert=false;
     frame.id='room-terminal-screen';
@@ -689,7 +806,7 @@
       frame.focus({preventScroll:true});
       if(evo)frame.contentWindow.focus();
     }
-    if(resume){sendTerminalProfile();ready();return;}
+    if(resume){sendTerminalProfile();if(frame.dataset.ready){ready();return;}}
     // A cold font download may complete after the interactive graph is ready.
     if(evo)frame.addEventListener('evo-ready',ready,{once:true});
     frame.addEventListener('load',ready,{once:true});
@@ -698,7 +815,7 @@
       leaveTerminal();
       notice('Не удалось открыть терминал.',true);
     },evo?28000:15000);
-    document.body.append(frame);
+    if(!resume)document.body.append(frame);
   }
   async function openEvoScreen(){
     if(!canInteract('evoScreen') || journey)return;
@@ -896,7 +1013,9 @@
     if(/^audio[123]$/.test(id))return !window.PPKRadio.busy()&&window.PPKRadio.current()!==id;
     if(id==='radio'||deckKey(id))return !window.PPKRadio.busy();
     if(isCabinetPart(id))return !!window.PPKCabinet?.isOpen() && !!window.PPKCabinet.label(id);
-    return id!=='evoScreen' || (state.evoAccepted && performance.now()>=screenReadyAt);
+    if(id==='evoScreen')return !!(ui.power&&ui.hinge&&state.evoAccepted&&performance.now()>=screenReadyAt);
+    if(!ui.power&&(frontKeys.includes(id)||Object.hasOwn(panelKeys,id)||id==='evoVolume'))return id==='evoPower';
+    return true;
   }
   const keysDown = new Map();
   function depressKey(id) {
@@ -930,6 +1049,8 @@
   function operateCup() {
     if (performance.now()<evoBusyUntil) return;
     state.evoAccepted=!state.evoAccepted;
+    ui.hinge=ui.auto&&state.evoAccepted;ui.manual=false;ui.tab=0;
+    clearTimeout(dockTimer);dockTimer=setTimeout(syncDock,state.evoAccepted&&state.effects?window.PPK_EVO_TRAVEL_MS*.58:0);
     persist();
     const immediate=!state.effects;
     // A double tap must not undo a completed instant insertion. For animated
@@ -964,7 +1085,9 @@
       if (Math.abs(state[id])>=.99) tiltStep[id]=-Math.sign(state[id]);
       changeAntenna(id,state[id]+tiltStep[id]*.5);
     } else if (frontKeys.includes(id)) {
-      depressKey(id);liftKey(id);
+      depressKey(id);liftKey(id);useStation(id);
+    } else if (Object.hasOwn(panelKeys,id)||id==='evoVolume'){
+      useStation(id);
     } else if (Object.hasOwn(lampDefaults,id)) {
       state[id]=!state[id];
       applyLighting(!state.effects);
@@ -1060,7 +1183,7 @@
       await window.PPKIntro.revealRoom();
       $('scene-container').inert=false;
       $('scene-container').setAttribute('aria-busy','false');
-      sceneReady=true;
+      sceneReady=true;syncDock();
       if(missingPicture)notice('Не удалось прочитать видеокассету',true);
       if (!state.hideWelcome) welcomeTimer=setTimeout(()=>{
         welcomeDue=true;
@@ -1085,6 +1208,7 @@
       const id=button.dataset.object;
       button.disabled=!canInteract(id);
       button.setAttribute('aria-label',antennas.includes(id)||frontKeys.includes(id)?name:name+'. '+(typeof action==='function'?action():action));
+      if(id==='evoVolume')button.setAttribute('aria-valuenow',String(Math.round(ui.volume*100)));
       if(antennas.includes(id)) button.setAttribute('aria-valuenow',String(Math.round(state[id]*100)));
     }
   }
@@ -1096,7 +1220,8 @@
     }
     window.addEventListener('message',terminalMessage);
     window.addEventListener('ppk:collection-changed',event=>{
-      if(dockedEvo && dockedEvo.dataset.owner!==ownerKey(event.detail.user))releaseEvo();
+      dockUser=event.detail.user;
+      if(dockedEvo && dockedEvo.dataset.owner!==ownerKey(dockUser)){releaseEvo();syncDock();}
       if(!terminalFrame)return;
       terminalUser=event.detail.user;
       sendTerminalProfile();
@@ -1114,6 +1239,14 @@
           const value={ArrowLeft:state[id]-.25,ArrowRight:state[id]+.25,Home:-1,End:1}[event.key];
           if(value===undefined || window.roomGame.blocked())return;
           event.preventDefault();event.stopPropagation();changeAntenna(id,value);
+        });
+      }
+      if(id==='evoVolume'){
+        button.setAttribute('role','slider');button.setAttribute('aria-valuemin','0');button.setAttribute('aria-valuemax','100');
+        button.addEventListener('keydown',e=>{
+          const v={ArrowLeft:ui.volume-.05,ArrowRight:ui.volume+.05,Home:0,End:1}[e.key];
+          if(v===undefined||window.roomGame.blocked())return;
+          e.preventDefault();e.stopPropagation();changeMonitor(v);
         });
       }
       if(frontKeys.includes(id)) {
@@ -1135,7 +1268,9 @@
       if(!left && bayControls.contains(document.activeElement))$('room-canvas')?.focus({preventScroll:true});
       bayControls.hidden=!left;
     };
-    showBayControls(!!scene('getBay'));
+    window.addEventListener('ppkbaychange',()=>queueMicrotask(syncDock));
+    document.addEventListener('visibilitychange',syncDock);
+    showBayControls(!!scene('getBay'));queueMicrotask(syncDock);
     window.addEventListener('ppkbaychange',event=>showBayControls(event.detail));
     document.addEventListener('pointerdown',event=>{
       touchInput=event.pointerType==='touch';
@@ -1241,6 +1376,6 @@
       finishDismissal();
     });
   }
-  window.roomGame={canInteract,hover,press,release,cancel,activate,eject,ready,changeVolume,changeDeckVolume,radioNotice:notice,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || window.PPKRadio.busy() || !!(panel || journey || window.PPKCollection?.isOpen())};
+  window.roomGame={canInteract,changeMonitor,hover,press,release,cancel,activate,eject,ready,changeVolume,changeDeckVolume,radioNotice:notice,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || window.PPKRadio.busy() || !!(panel || journey || window.PPKCollection?.isOpen())};
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',bind,{once:true}); else bind();
 })();

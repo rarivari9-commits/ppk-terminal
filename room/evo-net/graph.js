@@ -121,7 +121,7 @@
   window.addEventListener('blur',()=>pointer=null);
   function tick(t){
     raf=0;if(!running||document.hidden)return;
-    if(grab||quiet||t-prev>=32){
+    if(grab||quiet||t-prev>=(window.evoProjecting?84:32)){
       if(!quiet)drift(t);
       draw(t);prev=t;
     }

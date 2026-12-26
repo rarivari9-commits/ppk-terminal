@@ -118,11 +118,12 @@ window.makeRoomCurtains = function makeRoomCurtains(T, scene) {
 
   const xyz=new T.Object3D();
   let progress=0,target=0,from=0,startTime=null,active=false;
+  let hem=0,hemFrom=0;
   function clothX(side,u,v,p) {
     const extent=side<0?center-left:right-center;
     const gathered=.30+.14*v+.012*Math.sin(v*Math.PI);
     // The free hem trails the leading rings slightly in mid travel.
-    const q=p-.061*Math.sin(Math.PI*p)*v;
+    const q=p+(hem-p)*v*v;
     const width=gathered+(extent-gathered+.058)*q;
     const sway=.014*Math.sin(v*3.4+u*14+side*.49)*v*(.4+Math.sin(p*Math.PI)*1.6)*Math.sin(u*Math.PI);
     return (side<0?left:right)-side*width*u+sway;
@@ -142,7 +143,8 @@ window.makeRoomCurtains = function makeRoomCurtains(T, scene) {
           const x=clothX(side,u,v,p);
           const y=3.557-v*2.123-.010*(1-fold)*((1-v)*.53+v*.83)
                  +.011*Math.sin(u*7.7+side*.8)*v**3;
-          const z=rodZ+.031+depth*fold+ripple+.026*v*v+(side>0?.017:0);
+          const billow=(p-hem)*Math.sin(u*Math.PI)*v*v;
+          const z=rodZ+.031+depth*fold+ripple+.026*v*v+(side>0?.017:0)+billow*.19;
           positions.setXYZ(k,x,y,z);
         }
       }
@@ -158,21 +160,26 @@ window.makeRoomCurtains = function makeRoomCurtains(T, scene) {
   }
   shape(0);
   function setProgress(value) {
-    progress=Math.max(0,Math.min(1,Number(value)||0));target=progress;from=progress;active=false;startTime=null;shape(progress);
+    progress=Math.max(0,Math.min(1,Number(value)||0));target=progress;from=progress;
+    hem=hemFrom=progress;active=false;startTime=null;shape(progress);
   }
   function setClosed(closed,instant=false) {
     const next=closed?1:0;
     if(instant){setProgress(next);return;}
     if(target===next)return;
-    from=progress;target=next;startTime=null;active=from!==target;
+    from=progress;hemFrom=hem;target=next;startTime=null;active=from!==target||hem!==target;
   }
   function update(time,effects=true) {
     if(!active)return progress;
     if(!effects){setProgress(target);return progress;}
     if(startTime===null || time<startTime)startTime=time;
-    const duration=.30+.66*Math.abs(target-from), elapsed=Math.min(1,Math.max(0,(time-startTime)/duration));
-    const t=elapsed*elapsed*(3-2*elapsed);
-    progress=from+(target-from)*t;shape(progress);
+    const {curtainMs,glide}=window.PPK_ROOM_MOTION;
+    const duration=curtainMs(Math.abs(target-from))*.001,elapsed=Math.min(1,Math.max(0,(time-startTime)/duration));
+    // Leading rings reach the stop before the weighted lower hems. Capture
+    // both positions above so a second tug can reverse a half-closed curtain.
+    progress=from+(target-from)*glide(elapsed/.91,.31);
+    hem=hemFrom+(target-hemFrom)*glide((elapsed-.04)/.96,.38);
+    shape(progress);
     if(elapsed===1)active=false;
     return progress;
   }

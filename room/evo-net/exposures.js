@@ -1,85 +1,35 @@
-// «Неприкрытая жестокость». A keyed portrait, moving vapour and a damaged
-// video feed. Nothing outside the projection surface participates in layout.
+// «Неприкрытая жестокость». A second exposure forces its way through the
+// wreck footage. The throat, eye and breath share the portrait's transform.
 (() => {
   'use strict';
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  const clamp = n => Math.max(0, Math.min(1, n));
-  const ease = n => n * n * (3 - 2 * n);
-  const ramp = (a,b,n) => ease(clamp((n-a)/(b-a)));
-  const sq = n => n*n;
-  const pulse = n => n < 0 || n >= 1 ? 0 : ramp(0,.1,n)*sq(1-n);
-  function surface(w,h) {
-    const canvas=document.createElement('canvas');
-    canvas.width=w;canvas.height=h;
-    return canvas.getContext('2d');
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  const clamp=n=>Math.max(0,Math.min(1,n));
+  const ease=n=>n*n*(3-2*n);
+  const ramp=(a,b,n)=>ease(clamp((n-a)/(b-a)));
+  const sq=n=>n*n;
+  const pulse=(time,start,length)=>{
+    const x=(time-start)/length;
+    return x<0||x>=1?0:ramp(0,.1,x)*(1-ramp(.22,1,x));
+  };
+
+  function surface(w,h){
+    const c=document.createElement('canvas');
+    c.width=Math.round(w);c.height=Math.round(h);
+    return c.getContext('2d');
   }
 
-  // Neutral-paper key in coordinates of the supplied 736 x 554 plate.
-  // The old plume runs through the hair. Rebuild that contour on its own
-  // layer, keeping the open blue mouth and the vermilion rim of the hands.
-  function portrait(img) {
-    const w=736,h=554, g=surface(w,h);
-    if(!g)return null;
-    g.drawImage(img,0,0,w,h);
-    try {
-      const px=g.getImageData(0,0,w,h), d=px.data;
-      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-        const i=4*(y*w+x);
-        const r=d[i], green=d[i+1], b=d[i+2];
-        const diff=Math.max(203-r,201-green,199-b);
-        const a=ramp(8,145,diff);
-        d[i+3]=255*a;
-        if(!a)continue;
-        d[i]=Math.max(3,203+(r-203)/a)*.74;
-        d[i+1]=Math.max(9,201+(green-201)/a)*.81;
-        d[i+2]=Math.max(13,199+(b-199)/a);
-        if(y<115 && x<365 && b-r>21){
-          const soot=ramp(362,343,x)*ramp(116,76,y);
-          d[i+1]*=1-.86*soot; d[i+2]*=1-.83*soot;
-        }
-      }
-      g.putImageData(px,0,0);
-    } catch {return null;}
-    g.globalCompositeOperation='destination-out';
-    g.fill(new Path2D('M0 0H362Q327 14 319 64Q312 95 331 112L309 120H0Z'));
-    g.globalCompositeOperation='source-over';
-    g.lineWidth=1.6;g.strokeStyle='#090f22db';
-    g.stroke(new Path2D('M351 11Q323 23 316 64C307 112 267 100 300 145M341 29C307 65 324 98 286 114M335 45Q317 76 326 130'));
-    // The thin dark opening below the face is the source of the breath.
-    g.fillStyle='#01091c';
-    g.fill(new Path2D('M356 107 Q365 99 377 103 Q385 101 392 107 Q382 117 374 117 Q363 117 356 107'));
-    g.strokeStyle='#287deaad';g.lineWidth=1.5;
-    g.stroke(new Path2D('M361 112 Q372 121 386 112 M359 105 Q367 101 374 102'));
-    const deep=g.createLinearGradient(0,276,0,550);
-    deep.addColorStop(0,'#00082600');deep.addColorStop(.7,'#000a2c15');deep.addColorStop(1,'#000b34a2');
-    g.globalCompositeOperation='source-atop';g.fillStyle=deep;g.fillRect(0,276,w,h-276);
-    // Complete the few pixels of scalp missing off the top of the original.
-    const head=surface(w,h+9);
-    head.fillStyle='#10131b';
-    head.fill(new Path2D('M357 12 Q381 -6 412 12V17H357Z'));
-    head.drawImage(g.canvas,0,9);
-    return head.canvas;
-  }
-  function dye(mask,color){
-    const g=surface(mask.width,mask.height);
-    g.drawImage(mask,0,0);
-    g.globalCompositeOperation='source-in';g.fillStyle=color;
-    g.fillRect(0,0,mask.width,mask.height);
-    return g.canvas;
-  }
-
-  // Continuous density field, evaluated only in the plume's small rectangle.
-  // Both axes are warped at successively shorter wavelengths. Narrow crests
-  // of the folded field catch light while the body stays translucent.
-  function vapour(small) {
-    const w=small?209:347,h=small?92:152;
-    const g=surface(w,h), px=g.createImageData(w,h), d=px.data;
+  // This is a separate, low-resolution fluid field. Flow time runs backwards
+  // with distance from the throat. The bright core follows the exhalation,
+  // then rolls into increasingly broad folds and evaporates in the trees.
+  function breath(small){
+    const w=small?203:369,h=small?95:173;
+    const g=surface(w,h),pixels=g.createImageData(w,h),d=pixels.data;
     let seed=7830;
     const grid=Float32Array.from({length:65536},()=>{
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
       return seed/2147483648-1;
     });
-    function noise(x,y) {
+    function noise(x,y){
       const a=Math.floor(x),b=Math.floor(y);
       const u=ease(x-a),v=ease(y-b);
       const l=a&255,r=(a+1)&255,up=(b&255)<<8,dn=((b+1)&255)<<8;
@@ -88,176 +38,217 @@
     }
     return time=>{
       for(let i=0;i<w;i++){
-        const x=i/w, k=x*10.4-time*1.91;
-        const expand=Math.sqrt(x), width=.013+.177*expand;
-        const lift=.092*x+expand*.055*Math.sin(k*1.22+time*.53);
-        const breath=.81+.18*Math.sin(k*1.13-time*.11);
-        const strength=ramp(-1,4,i)*(1-ramp(.53,.995,x))*breath;
+        const x=i/w,expand=Math.sqrt(x),t=time-x*(2.3+2*x);
+        const u=(x*10.4-time*2.35);
+        const wind=.7+.29*Math.sin(t*2.94)+.04*Math.sin(t*4.74);
+        const width=(.049+expand*.127)*(.71+.33*wind);
+        const lift=.105*x+.071*expand*Math.sin(1.15*u+time*.94)+.092*Math.sin(x*5);
+        const fade=ramp(0,.025,x)*(1-ramp(.42,.985,x));
+        const dissolve=fade*(.68+.37*wind);
+        const heat=1-ramp(.04,.44,x);
         for(let j=0;j<h;j++){
-          const idx=4*((j+1)*w-1-i);
-          const y=(j/h-.52)+lift;
-          const band=(1-ramp(.76,1,Math.abs(y)/(width*2.35)));
-          if(!band) {d[idx+3]=0;continue;}
-          const u=k+time*.13, v=y*11.5-time*.31;
-          const du=1.13*noise(u*.64+25,v*.71)+.37*noise(u*1.7+6,v*1.77+3);
+          const idx=4*((j+1)*w-1-i),y=(j/h-.52)+lift;
+          const band=1-ramp(1.6,2.52,Math.abs(y)/width);
+          if(!band){d[idx+3]=0;continue;}
+          const v=y*9.7-time*.41;
+          const du=1.38*noise(u*.61+25,v*.71)+.37*noise(u*1.7+6,v*1.77+3);
           const dv=.94*noise(u*.8,v*.83+13)+.29*noise(u*2.16+9,v*1.7+19);
-          const a=u+du*1.48, b=v+dv*1.53;
-          const billow=noise(a*1.26,b*1.48)+.43*noise(a*2.95,b*2.48)+.13*noise(a*6,b*5.8);
-          const fold=y/width+expand*(1.43*dv+1.23*billow);
-          const filaments=.59/(1+sq(8*(fold-.32*billow)))
-                         +.66/(1+sq(11*(fold+.69+billow*.26)))
-                         +.67/(1+sq(10*(fold-.73))) + .34/(1+sq(7*(fold-1.23+billow)));
-          const body=1/(1+sq(fold*1.27));
-          const rim=filaments*.67+body*.18+.14*billow;
-          const opacity=band*strength*(.75*body+.44*filaments+.06);
-          d[idx]=1+rim*46;d[idx+1]=40+rim*121;
-          d[idx+2]=157+rim*167;d[idx+3]=255*opacity*ramp(0,7,j);
+          const a=u+du*1.37,b=v+dv*1.74;
+          const cloud=noise(a*1.26,b*1.48)+.43*noise(a*2.95,b*2.48)+.13*noise(a*6,b*5.8);
+          const fold=y/width+expand*(1.72*dv+1.16*cloud);
+          const lace=.63/(1+sq(8*(fold-.32*cloud)))
+                    +.71/(1+sq(10*(fold+.74+cloud*.26)))
+                    +.65/(1+sq(9*(fold-.77)))+.42/(1+sq(8*(fold-1.23+cloud)));
+          const body=1/(1+sq(fold*1.24));
+          const light=(lace*.58+body*.37+.24*cloud+.15*heat)*(.58+.42*heat);
+          const alpha=band*dissolve*(.82*body+.48*lace+.06)*ramp(0,9,j)*ramp(h,h-9,j);
+          d[idx]=4+light*50;d[idx+1]=20+light*159;
+          d[idx+2]=98+light*195+55*heat;d[idx+3]=255*alpha;
         }
       }
-      g.putImageData(px,0,0);
+      g.putImageData(pixels,0,0);
       return g.canvas;
     };
   }
 
   function scenery(img,w,h){
-    const g=surface(w,h), fit=Math.max(w/img.naturalWidth,h/img.naturalHeight);
+    const g=surface(w,h),fit=Math.max(w/img.naturalWidth,h/img.naturalHeight);
     const sw=img.naturalWidth*fit,sh=img.naturalHeight*fit;
     g.drawImage(img,(w-sw)/2,(h-sh)/2,sw,sh);
-    const shade=g.createRadialGradient(w*.69,h*.26,h*.08,w*.66,h*.32,h*1.51);
-    shade.addColorStop(0,'#c7e4ff25');shade.addColorStop(.4,'#10203832');
-    shade.addColorStop(.77,'#06102594');shade.addColorStop(1,'#020818ce');
+    const shade=g.createRadialGradient(w*.68,h*.3,h*.04,w*.62,h*.35,h*1.49);
+    shade.addColorStop(0,'#ffecdb18');shade.addColorStop(.31,'#151e373b');
+    shade.addColorStop(.74,'#070d2090');shade.addColorStop(1,'#020818ba');
     g.fillStyle=shade;g.fillRect(0,0,w,h);
     return g.canvas;
   }
 
-  function interference(frame,img,forest) {
+  function interference(frame,img,forest){
     if(!frame.isConnected)return;
-    const cut=portrait(img);
-    if(!cut)return;
+    const plate=forest?.naturalWidth?forest:frame.querySelector('.shot-plate');
+    if(!plate?.naturalWidth)return;
     const small=frame.clientWidth<540;
     const w=Math.round(Math.max(540, Math.min(small?720:1152,
       frame.clientWidth*devicePixelRatio))/9)*9,h=w/2.25;
-    const out=surface(w,h), scene=surface(w,h), hold=surface(w,h);
-    const plate=forest?.naturalWidth?forest:frame.querySelector('.shot-plate');
-    if(!plate?.naturalWidth)return;
-    const woods=scenery(plate,w,h), plume=vapour(small);
-    const red=dye(cut,'#ee1c2a'),blue=dye(cut,'#126aff');
-    const rest=surface(cut.width,cut.height);
-    rest.globalAlpha=.55;rest.drawImage(red,2,1);rest.drawImage(blue,-2,0);
-    rest.globalAlpha=1;rest.drawImage(cut,0,0);
-    const light=scene.createRadialGradient(358,118,2,358,118,88);
-    light.addColorStop(0,'#57aaffd6');light.addColorStop(.18,'#0860ff91');
-    light.addColorStop(.48,'#0025a044');light.addColorStop(1,'#00004800');
+    // The top, bottom and left edges of the glass tear. No canvas is
+    // positioned to the right of the frame, even during the biggest jump.
+    const extra=Math.round(w*.12),above=Math.round(h*.2);
+    const out=surface(w+extra,h*1.5),scene=surface(w,h);
+    const woods=scenery(plate,w,h),plume=breath(small);
     out.canvas.className='shot-transmission';
+    out.translate(extra,above);
     frame.append(out.canvas);
     const style=getComputedStyle(frame);
-    let holdTime=-1,locked=false;
+    const glass=new Path2D(),bevel=Math.min(h*.14,15*w/Math.max(1,frame.clientWidth));
+    glass.moveTo(bevel,0);glass.lineTo(w,0);glass.lineTo(w,h-bevel);
+    glass.lineTo(w-bevel,h);glass.lineTo(0,h);glass.lineTo(0,bevel);glass.closePath();
+
+    // Ghost channels only need half-resolution alpha. The primary silhouette
+    // is painted at source resolution and already includes individual hairs.
+    function echo(color){
+      const g=surface(w*.55,w*.55*.75);
+      g.drawImage(img,0,0,g.canvas.width,g.canvas.height);
+      g.globalCompositeOperation='source-in';g.fillStyle=color;
+      g.fillRect(0,0,g.canvas.width,g.canvas.height);
+      return g.canvas;
+    }
+    const red=echo('#eb102e'),blue=echo('#017af8');
+    const heat=scene.createRadialGradient(681,257,2,681,257,155);
+    heat.addColorStop(0,'#049affc4');heat.addColorStop(.25,'#0060ff86');
+    heat.addColorStop(.53,'#0025a044');heat.addColorStop(1,'#00004800');
+    const eye=scene.createRadialGradient(731,102,1,731,102,48);
+    eye.addColorStop(0,'#e1faff');eye.addColorStop(.12,'#66c2ffb3');
+    eye.addColorStop(1,'#004bb000');
+
+    function silhouette(g,shock){
+      if(shock>.015){
+        g.globalAlpha=.54+.21*shock;
+        g.drawImage(red,4+31*shock,1,1448,1086);
+        g.drawImage(blue,-4-20*shock,0,1448,1086);
+        if(shock>.33){
+          g.globalAlpha=sq(shock)*.48;
+          g.drawImage(img,-178,21,1448,1086);
+        }
+        g.globalAlpha=1;
+      }
+      g.drawImage(img,0,0,1448,1086);
+    }
+
     function project(time,shock,calm){
+      out.clearRect(-extra,-above,out.canvas.width,out.canvas.height);
       const x=calm?0:clamp(.5+(parseFloat(style.getPropertyValue('--look-x'))||0))-.5;
       const y=calm?0:clamp(.5+(parseFloat(style.getPropertyValue('--look-y'))||0))-.5;
       scene.drawImage(woods,w*(x*.055-.04),h*(y*.06-.047),w*1.08,h*1.094);
-      const lean=calm?0:Math.sin(time*1.7)*1.4;
-      const px=w*(.689-.047*x),py=h*(.063-.06*y);
-      const size=h/538;
+      const breathCycle=Math.sin(time*2.94);
+      const cut=calm?1:ramp(2.54,2.65,time);
+      const lean=calm?0:Math.sin(time*1.34);
+      const lunge=calm?0:pulse(time,2.55,.59)*.23+sq(shock)*.24*cut;
+      const size=(.94+.23*cut+.017*lean+lunge)*h/1086;
+      const left=w*(.62-.048*x+.008*lean-lunge*.17)-682*size;
+      const top=h*(.063-.057*y-.014*breathCycle-lunge*.41);
+      // On the largest two jumps the hand and crown cross the glass too.
+      // Paint through the same transform, with no background outside it.
+      if(top<0){
+        out.save();
+        out.beginPath();out.rect(0,-above,w,above+1);out.clip();
+        out.translate(left,top);out.scale(size,size);
+        silhouette(out,shock);
+        out.restore();
+      }
       scene.save();
-      scene.translate(px-372*size,py+lean);
+      scene.translate(left,top);
       scene.scale(size,size);
-      const ghost=shock*shock;
-      if(shock>.012){
-        scene.globalAlpha=.55+.23*shock;
-        scene.drawImage(red,2+8*shock,1);
-        scene.globalAlpha=.57;
-        scene.drawImage(blue,-2-7*shock,0);
-        if(ghost>.01){
-          scene.globalAlpha=ghost*.39;
-          scene.drawImage(red,-91,3);
-          scene.globalAlpha=ghost*.7;
-          scene.drawImage(cut,-80,-2);
-        }
-        scene.globalAlpha=1;
-        scene.drawImage(cut,0,0);
-      }else scene.drawImage(rest.canvas,0,0);
+      silhouette(scene,shock);
       scene.globalCompositeOperation='lighter';
-      scene.globalAlpha=.46+.09*Math.sin(time*3.1);
-      scene.fillStyle=light;scene.fillRect(265,8,214,224);
+      scene.globalAlpha=.64+.22*breathCycle;
+      scene.fillStyle=heat;scene.fillRect(525,102,312,311);
+      scene.globalAlpha=.42+.54*sq(shock);
+      scene.fillStyle=eye;scene.fillRect(683,54,96,96);
       scene.globalAlpha=1;scene.globalCompositeOperation='source-over';
-      scene.drawImage(plume(time),374-722,118-165,722,317);
+      // End of the field lies inside the open jaws, just above the lower
+      // teeth. It cannot drift off the mouth during a camera pan or a jump.
+      scene.drawImage(plume(time),705-1410,245-.52*661,1410,661);
       scene.restore();
     }
 
-    // The incoming rows latch at different times. After sync, small groups
-    // of scanlines occasionally slip behind and show the buffered exposure.
-    const sectors=Array.from({length:64},(_,i)=>(Math.sin(i*37.27)*.35+.5+.14*Math.sin(i*.27)));
-    const glass=new Path2D(), bevel=Math.min(h*.14,15*w/Math.max(1,frame.clientWidth));
-    glass.moveTo(bevel,0);glass.lineTo(w,0);glass.lineTo(w,h-bevel);
-    glass.lineTo(w-bevel,h);glass.lineTo(0,h);glass.lineTo(0,bevel);glass.closePath();
-    function scan(time,shock,calm){
-      const progress=calm?1:ramp(1.83,3.28,time);
-      const sync=progress===1;
-      const edge=Math.round(.0165*w), fw=w-edge*2;
-      const fresh=scene.canvas;
-      out.clearRect(0,0,w,h);
-      if(sync){
-        out.save();
-        out.clip(glass);
-        out.drawImage(fresh,0,0);
-        out.restore();
-        if(!locked){
-          frame.classList.add('interference');
-          locked=true;
+    // One deterministic sequence for all scanline groups. The brightest
+    // strips come from the character, dragged clear of the picture.
+    const rows=Array.from({length:128},(_,i)=>.5+.34*Math.sin(i*37.27)+.15*Math.sin(i*.27));
+    const signal=n=>rows[n&127];
+    function tears(time,shock){
+      const phase=Math.floor(time*15),fresh=scene.canvas;
+      out.save();
+      out.globalAlpha=.34+.61*shock;
+      for(let i=0;i<42;i++){
+        const k=phase+i*11;
+        const top=Math.round(h*signal(k));
+        const thick=Math.ceil(h*(.002+.024*sq(signal(k+3))));
+        const left=signal(k+2)<.36;
+        const sx=left?0:Math.round(w*(.34+.29*signal(k+4)));
+        const span=Math.round(w*(.04+signal(k+9)*.26));
+        const dx=left?-w*(.02+.098*signal(k+8)):w*(signal(k+1)-.5)*.24;
+        out.drawImage(fresh,sx,top,span,thick,sx+dx*shock,top,span,thick);
+        if(i%4===0){
+          out.fillStyle=i%8?'#fb143abc':'#2384ffb5';
+          out.fillRect(sx+dx*shock,top-1,span*.7,1);
         }
       }
-      if(calm)return;
-      if(!sync||shock>.015){
-        const unit=h/64,phase=Math.floor(time*15),scanLine=(time*1.27)%1;
-        for(let band=0;band<64;band++){
-          const top=Math.round(unit*band),height=Math.round(unit*(band+1))-top;
-          if(!sync){
-            out.globalAlpha=ramp(0,.43,progress-.57*sectors[band]);
-            if(out.globalAlpha===0)continue;
-          }
-          const moment=sectors[(phase+band)%64];
-          const near=1/(1+sq((band/64-scanLine)*14));
-          const pull=(sectors[(phase+Math.floor(band/4))%64]-.5)*near;
-          const dx=Math.round(w*shock*((moment-.5)*.032+pull*.26));
-          const stale=moment<.16 && holdTime>=0 && shock>.25;
-          out.drawImage(stale?hold.canvas:fresh,edge,top,fw,height,edge+dx,top,fw,height);
-          // A run of pixels repeats on the read head's return stroke.
-          if(Math.abs(dx)>5 && moment>.52){
-            const sx=Math.round(w*(.68+pull*.5));
-            out.drawImage(fresh,sx,top,1,height,sx,top,dx*1.48,height);
-          }
-        }
-        out.globalAlpha=1;
+      // Echoes of the face leak across the title and past the top chamfer.
+      // No DOM text is replaced and none of these pixels intercept a tap.
+      for(let i=0;i<14;i++){
+        const k=i*7+phase;
+        const bottom=i%3!==0;
+        const destY=h*(bottom?1+signal(k+1)*.27:-.18*signal(k+1));
+        const destX=w*(bottom?-.07+.54*signal(k):.42+.32*signal(k));
+        const span=w*(.025+signal(k+3)*.214);
+        const sy=h*(.04+signal(k+4)*.33);
+        const thick=Math.max(1,h*(.003+.035*sq(signal(k+5)))*shock);
+        out.globalAlpha=shock*.84;
+        out.fillStyle=i%2?'#ff1238':'#006eff';
+        out.fillRect(destX-w*.018,destY+1,span*1.18,Math.max(1,thick*.58));
+        out.drawImage(fresh,w*.47,sy,span,thick,destX,destY,span,thick);
       }
-      if(shock>.08){
-        const px=Math.floor(w*.692),py=Math.floor(h*.22);
-        const hop=Math.floor(time*23);
-        out.globalAlpha=progress*shock*.93;
-        for(let n=0;n<18;n++){
-          const j=sectors[(n+hop)%64];
-          const top=py+Math.round(h*(j-.5)*.39);
-          const span=Math.round(w*(.05+j*.19));
-          const dx=Math.round(w*(sectors[(n*9+hop)%64]-.6)*.23*shock);
-          const rows=1+(n%5);
-          out.drawImage(fresh,px-span/2,top,span,rows,px-span/2+dx,top,span,rows);
-        }
-        out.globalAlpha=1;
-      }
-      if(time-holdTime>.2){hold.drawImage(fresh,0,0);holdTime=time;}
+      out.restore();
     }
 
-    let start=null,last=0;
-    let visible=true;
+    function scan(time,shock,calm){
+      const sync=calm?1:ramp(1.83,2.4,time);
+      out.save();out.clip(glass);
+      if(sync===1){
+        out.drawImage(scene.canvas,0,0);
+        if(!frame.classList.contains('interference'))frame.classList.add('interference');
+      }
+      if(shock>.01||sync<1){
+        const phase=Math.floor(time*18),head=(time*1.27)%1;
+        for(let band=0;band<64;band++){
+          const top=Math.round(h*band/64),thick=Math.round(h*(band+1)/64)-top;
+          if(sync<1){
+            out.globalAlpha=ramp(0,.32,sync-.68*signal(band));
+            if(!out.globalAlpha)continue;
+          }
+          const moment=signal(phase+band);
+          const near=1/(1+sq((band/64-head)*10));
+          const pull=(signal(phase+Math.floor(band/5))-.5)*near;
+          const dx=Math.round(w*shock*((moment-.5)*.022+pull*.35));
+          out.drawImage(scene.canvas,0,top,w,thick,dx,top,w,thick);
+          if(Math.abs(dx)>5&&moment>.52){
+            const sx=Math.round(w*(.61+pull*.5));
+            out.drawImage(scene.canvas,sx,top,1,thick,sx,top,dx*1.54,thick);
+          }
+        }
+      }
+      out.restore();
+      if(shock>.09)tears(time,shock);
+    }
+
+    let start=null,last=0,visible=true;
     const visibility=window.IntersectionObserver&&new IntersectionObserver(entries=>{
       visible=entries.some(e=>e.isIntersecting);
     });
     visibility?.observe(frame);
-    function update(now) {
+    function update(now){
       if(!frame.isConnected){visibility?.disconnect();return;}
       if(document.hidden||!visible||!frame.getClientRects().length){
-        setTimeout(()=>requestAnimationFrame(update),300);
-        return;
+        setTimeout(()=>requestAnimationFrame(update),300);return;
       }
       if(start===null)start=now;
       else if(now-last>750)start+=now-last;
@@ -268,9 +259,11 @@
       }
       last=now;
       if(t>=1.83){
+        const loop=t%13.4;
         const shock=calm?0:Math.max(
-          ramp(1.83,2.52,t)*(1-ramp(2.84,3.55,t)),
-          pulse(((t-5.15)%5.63)/.54),pulse(((t-7.45)%7.31)/.85)*.85
+          pulse(t,1.86,.64)*.68,pulse(t,2.52,.62),
+          pulse(loop,5.08,.65),pulse(loop,8.85,.54)*.6,
+          pulse(loop,9.43,.68)*.83,pulse(loop,12.67,.43)*.49
         );
         project(t,shock,calm);
         scan(t,shock,calm);

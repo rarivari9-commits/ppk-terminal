@@ -1,0 +1,45 @@
+/* One window onto the network. The projection glass takes the click; the
+   original iframe underneath is promoted in place on connection. */
+#room-evo-idle,#evo-light,#evo-projection {
+  position:fixed;top:0;left:0;transform-origin:0 0;margin:0;padding:0;
+  pointer-events:none;display:block;visibility:hidden;border:0;
+}
+#room-evo-idle {
+  width:960px;height:520px;z-index:3;isolation:isolate;
+  opacity:.92;
+  filter:brightness(1.68) saturate(1.1);
+}
+#room-evo-idle[hidden]{display:none}
+#evo-projection {
+  z-index:4;width:960px;height:520px;cursor:pointer;pointer-events:auto;
+  color:#90ffdb;background:linear-gradient(112deg,#71ffd228,#86ffde02 31%,#87ffdf0c 83%,#6dffdd26),
+    repeating-linear-gradient(#a7ffe319 0 1px,transparent 1px 5px);
+  outline:2px solid #70ffd259;box-shadow:0 0 47px #23ffbe25,inset 0 0 64px #13fbc43d;
+}
+#evo-projection::before,#evo-projection::after {
+  content:"";inset:-5px;position:absolute;pointer-events:none;
+}
+#evo-projection::before{
+  border:5px solid currentColor;
+  mask:conic-gradient(at 48px 24px,#0000 90deg,#000 0) 0 0/50% 50% no-repeat,
+       conic-gradient(from 180deg at calc(100% - 48px) calc(100% - 24px),#0000 90deg,#000 0) 100% 100%/50% 50% no-repeat;
+}
+#evo-projection::after{
+  background:linear-gradient(transparent 46%,#5affce20 49%,#b1ffed55 50%,transparent 50.6%) 0 100%/100% 230%;
+  animation:evo-sync 6s linear infinite;
+}
+#evo-projection:hover,#evo-projection:focus-visible{outline:4px solid #b2ffe3;box-shadow:0 0 66px #19ffc64f,inset 0 0 65px #4bfdb169}
+#evo-projection[data-job]::before{
+  content:attr(data-job);mask:none;inset:auto 0 8px auto;padding:10px 24px;
+  font:700 29px monospace;letter-spacing:2px;box-shadow:0 0 26px #22ffb3;
+  color:#05262a;background:#9effda;border:0;
+}
+#evo-light{
+  z-index:2;mix-blend-mode:screen;
+  background:linear-gradient(90deg,transparent 3%,#46ffb823 19%,transparent 26%,#68ffc930 60%,transparent 90%),
+   linear-gradient(0deg,#52faba97,#42efb22c 60%,#32ffbd02);
+}
+body.panel-open #evo-projection,body.camera-travel #evo-projection{pointer-events:none}
+#evo-projection.still::after{animation:none}
+@keyframes evo-sync{to{background-position:0 0}}
+@media(prefers-reduced-motion:reduce){#evo-projection::after{animation:none}}

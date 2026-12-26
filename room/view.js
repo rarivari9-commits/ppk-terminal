@@ -10,6 +10,31 @@ window.PPK_ROOM_VIEW = function roomView(aspect) {
 
 window.PPK_EVO_TRAVEL_MS = 4600;
 
+// Distance under a smooth acceleration, a level cruise, then matched braking.
+// The integral keeps velocity AND acceleration continuous at the joins.
+window.PPK_ROOM_MOTION = (() => {
+  function glide(t,ramp=.34) {
+    if(t<=0)return 0;
+    if(t>=1)return 1;
+    const edge=Math.min(t,1-t);
+    if(edge>=ramp)return (t-ramp*.5)/(1-ramp);
+    const u=edge/ramp, distance=ramp*u*u*u*(1-u*.5)/(1-ramp);
+    return t<.5?distance:1-distance;
+  }
+  // The cabinet track turns much faster as it comes alongside the shelf.
+  // Re-time the original path so filmed frames and their pick masks still fit.
+  function cabinet(t) {
+    const k=glide(t,.26);
+    return k+.18*Math.sin(Math.PI*k)+.037*Math.sin(2*Math.PI*k);
+  }
+  return {
+    glide,cabinet,
+    cabinetMs:1660,bayMs:1730,
+    vhsInMs:1160,vhsOutMs:890,
+    curtainMs:distance=>270+810*distance
+  };
+})();
+
 // A second real camera position at the workbench. Back away on narrow screens
 // so the data cup, projector and the wick wheel remain in the same composition.
 window.PPK_EVO_VIEW = function evoView(aspect) {

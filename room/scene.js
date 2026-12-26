@@ -608,7 +608,7 @@ function makeEnvironment(T, scene) {
       shadow.autoUpdate=false;shadow.needsUpdate=true;
     }
     const halo=glow(x,base+.21*s,z+.01,.99*s,0xffc67a,.54);
-    lamps.push({id,light,peak:light.intensity,halo,fire,wick,wheel:movingWheel,target:1,level:1});
+    lamps.push({id,light,peak:light.intensity,halo,fire,wick,wheel:movingWheel,target:1,level:1,control:1});
     batch(housing,g);
     contact(x,base+.002,z,.41*s,.36*s);
   }
@@ -659,7 +659,9 @@ function makeEnvironment(T, scene) {
   batch(basePlate,sw);
   sw.userData.highlightMeshes=[cap];
   sw.userData.tooltipAnchor=toggle.position.clone();
-  let ceilingLevel=1,ceilingTarget=1,curtainShade=0;
+  const ceiling={target:1,level:1,control:1};
+  const ember=new T.Color(0xff782e),hotBulb=bulbGlass.emissive.clone(),warmBeam=pendant.color.clone();
+  let ceilingLevel=1,curtainShade=0;
   // A tapered additive shaft becomes visible only just below the pendant.
   const volumeG=new T.ConeGeometry(.90,1.96,44,1,true);
   const volumeM=new T.ShaderMaterial({uniforms:{strength:{value:1}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.FrontSide,
@@ -716,16 +718,39 @@ function makeEnvironment(T, scene) {
       void main(){gl_FragColor=vec4(light,.5*(1.-smoothstep(.08,.5,length(gl_PointCoord-.5))));}`
   }));
   scene.add(flecks);
+  function switchLight(unit,value,immediate){
+    if(typeof value!=='boolean')return;
+    const goal=Number(value);
+    if(immediate){
+      unit.control=unit.level=goal;unit.motion=null;
+    }else if(unit.target!==goal){
+      // Capture the visible state, including a half-turn of the wick wheel.
+      unit.motion={from:unit.level,control:unit.control,age:0};
+    }
+    unit.target=goal;
+  }
   function setLighting(values,immediate=false){
-    if(typeof values.ceilingSwitch==='boolean'){
-      ceilingTarget=Number(values.ceilingSwitch);
-      if(immediate)ceilingLevel=ceilingTarget;
+    switchLight(ceiling,values.ceilingSwitch,immediate);
+    for(const lamp of lamps)switchLight(lamp,values[lamp.id],immediate);
+  }
+  function warmUp(unit,dt,animate){
+    const move=unit.motion;
+    if(!move)return;
+    const bulb=unit===ceiling,on=unit.target;
+    const duration=bulb?(on?.36:.29):(on?.56:.41);
+    const t=animate?Math.min(duration,move.age+dt):duration;
+    move.age=t;
+    if(t>=duration){
+      unit.level=unit.control=on;unit.motion=null;return;
     }
-    for(const lamp of lamps){
-      if(typeof values[lamp.id]!=='boolean')continue;
-      lamp.target=Number(values[lamp.id]);
-      if(immediate)lamp.level=lamp.target;
-    }
+    const {glide}=window.PPK_ROOM_MOTION;
+    unit.control=move.control+(on-move.control)*glide(t/(bulb?.135:.355),.42);
+    // Close the switch before the filament warms. A wick takes longer to
+    // catch and briefly flares as the fuel starts to climb.
+    const lag=bulb?.061:on?.096:.032;
+    const u=glide((t-lag)/(duration-lag),.41);
+    const flare=!bulb&&on?.118*(1-move.from)*Math.sin(Math.PI*u)**2:0;
+    unit.level=move.from+(on-move.from)*u+flare;
   }
   function update(time,effects=true){
     const animate=effects!==false;
@@ -734,19 +759,18 @@ function makeEnvironment(T, scene) {
     // Cold light from the window falls with the actual aperture as the panels meet.
     if(drapes)setCurtainShade(drapes.update(time,effects));
     interior?.update(time,effects);
+    warmUp(ceiling,dt,animate);
+    ceilingLevel=ceiling.level;
     const opening=1-curtainShade, daylight=opening*.79+opening*opening*.21;
     flecks.visible=animate&&(daylight>.03||ceilingLevel>.03);
     flecks.material.uniforms.age.value=time;
     flecks.material.uniforms.cold.value=daylight;
     flecks.material.uniforms.warm.value=ceilingLevel;
     if(animate&&daylight>.025&&time-lastSnow>.045 || lastSnow<0){snow(time);lastSnow=time;}
-    const age=(v,goal,rate)=>{
-      const next=animate?v+(goal-v)*(1-Math.exp(-dt*rate)):goal;
-      return Math.abs(next-goal)<.001?goal:next;
-    };
-    ceilingLevel=age(ceilingLevel,ceilingTarget,ceilingTarget?15:22);
-    update.shelfPower.value=ceilingLevel;
-    toggle.rotation.x=(ceilingLevel-.5)*1.34;
+    update.shelfPower.value=ceiling.control*.3+ceilingLevel*.7;
+    toggle.rotation.x=(ceiling.control-.5)*1.34;
+    bulbGlass.emissive.copy(ember).lerp(hotBulb,ceilingLevel);
+    pendant.color.copy(ember).lerp(warmBeam,Math.sqrt(ceilingLevel));
     pendant.intensity=36*ceilingLevel;
     warmBounce.intensity=4.6*ceilingLevel;
     bulbGlass.emissiveIntensity=3.2*ceilingLevel;
@@ -761,12 +785,13 @@ function makeEnvironment(T, scene) {
     ambient.intensity=.066+.21*daylight+.26*ceilingLevel;
     for(let i=0;i<lamps.length;i++){
       const lamp=lamps[i];
-      lamp.level=age(lamp.level,lamp.target,lamp.target?10:12);
+      warmUp(lamp,dt,animate);
       const wave=animate?Math.sin(time*8.3+i*16)*.051+Math.sin(time*12.42+i*7)*.031+Math.cos(time*22.16+i)*.014:0;
-      lamp.wheel.rotation.z=(1-lamp.level)*2.5;
-      lamp.wick.position.y=.153+.005*lamp.level;
+      lamp.wheel.rotation.z=(1-lamp.control)*2.5;
+      lamp.wick.position.y=.153+.005*lamp.control;
       lamp.fire.visible=lamp.level>.007;
-      lamp.fire.scale.set(.58+.42*lamp.level,.035+lamp.level*(1+wave*1.5),.63+.37*lamp.level);
+      const flare=lamp.motion&&lamp.target?Math.sin(Math.PI*lamp.level)**2*.23:0;
+      lamp.fire.scale.set(.58+.42*lamp.level,.035+lamp.level*(1+wave*1.5)+flare,.63+.37*lamp.level);
       lamp.fire.rotation.z=animate?wave*1.22:0;
       lamp.fire.position.y=.155+.009*lamp.level;
       lamp.light.intensity=lamp.peak*lamp.level*(1+wave);
@@ -779,6 +804,7 @@ function makeEnvironment(T, scene) {
   if(drapes)roomControls.curtains=drapes.object;
   update.objects=roomControls;
   update.shelfPower={value:ceilingLevel};
+  update.moving=()=>!!ceiling.motion||!!drapes?.moving||lamps.some(lamp=>!!lamp.motion);
   update.batchStatic=group=>batch(group,group,true);
   update.curtains=drapes;
   update.setLighting=setLighting;
@@ -1005,14 +1031,14 @@ function makeProps(T, scene) {
   for(let i=0;i<fasciaPos.count;i++)fasciaUV.setXY(i,(fasciaPos.getX(i)+.945)/1.89,(fasciaPos.getY(i)-.034)/.226);
   mesh(vcr,fasciaGeometry,enamel(vcrFace),0,0,inletZ);
   // The shutter pivots at its upper edge; the cassette travels horizontally under it.
-  const door=new T.Group();door.position.set(inletX,inletTop,inletZ-.005);vcr.add(door);
-  const doorFace=body(door,0,-.064,0,.704,.127,.012,.006,graphite);
+  const door=new T.Group();door.position.set(inletX,inletTop-.004,inletZ-.005);vcr.add(door);
+  const doorFace=body(door,0,-.064,0,.704,.127,.007,.004,graphite);
   doorFace.userData.articulated=true;
   const shutterPrint=image(384,70,(c,w,h)=>{
     c.fillStyle='#343a34';c.fillRect(0,0,w,h);c.fillStyle='#646b60';c.fillRect(4,3,w-8,2);
     text(c,'▼',w/2,h*.49,15,'#aeb4a6','center'); c.fillStyle='#202722';c.fillRect(3,h-10,w-6,4);
   });
-  front(door,0,-.064,.0068,.692,.116,enamel(shutterPrint)).userData.articulated=true;
+  front(door,0,-.064,.004,.692,.116,enamel(shutterPrint)).userData.articulated=true;
   for(const x of [inletLeft+.004,inletRight-.004])body(vcr,x,.145,.18,.009,.12,.59,.001,rubber);
   body(vcr,.37,.152,.527,.422,.101,.018,.005,ink);
   const counter=image(256,48,()=>{});
@@ -1060,8 +1086,8 @@ function makeProps(T, scene) {
   function updateWindKeys(now){
     for(const key of windKeys){
       if(key.depth===key.target)continue;
-      const t=Math.min(1,(now-windStarted)/(key.target?65:120));
-      key.depth=key.start+(key.target-key.start)*t*(2-t);
+      const t=window.PPK_ROOM_MOTION.glide((now-windStarted)/(key.target?90:135),.39);
+      key.depth=key.start+(key.target-key.start)*t;
       key.cap.position.z=capZ-stroke*key.depth;
       key.print.color.copy(restingPrint).lerp(engagedPrint,key.depth);
     }
@@ -1076,11 +1102,13 @@ function makeProps(T, scene) {
       key.start=key.depth;
       key.target=Number(key.direction===wanted);
     }
-    if(snap)updateWindKeys(now+120);
+    if(snap)updateWindKeys(now+135);
   }
   wheel(vcr,-.872,.078,.532,.009,.009,red);
   body(vcr,-.028,.063,.531,.055,.017,.015,.003,graphite);
-  const slot=vcr.localToWorld(new T.Vector3(inletX,.15,inletZ));
+  // The runners pass 2 mm above the neighbouring cassette on the bench.
+  // Leave 11 mm above the label for the fully raised shutter and its hinge.
+  const slot=vcr.localToWorld(new T.Vector3(inletX,.161,inletZ));
   const transport={door,timerGlass,setDoor(angle){door.rotation.x=angle;},setTime:setCounter};
   // Sloped keyboard with individual stepped keycaps and printed legends.
   const terminal=register('terminal',1.20,1.03,-.29,-.235);
@@ -1210,40 +1238,36 @@ function makeProps(T, scene) {
   // parallel to the guides, with the tape registered to the deck's rotation.
   const railAxis=new T.Vector3(0,0,1).applyQuaternion(vcr.quaternion);
   const cradle=slot.clone().addScaledVector(railAxis,.425);
-  const carry=cradle.clone();carry.y+=.18;
   const desks={};
   for(const id of ['tape1','tape2']){
-    const tape=objects[id],lift=tape.position.clone();lift.y=carry.y;
-    desks[id]={position:tape.position.clone(),rotation:tape.quaternion.clone(),lift};
+    const tape=objects[id];
+    desks[id]={position:tape.position.clone(),rotation:tape.quaternion.clone(),hover:0};
   }
-  function ease(r){r=Math.min(1,Math.max(0,r));return r*r*(3-2*r);}
+  transport.pickup=id=>{desks[id].hover=objects[id].position.y-desks[id].position.y;};
   transport.poseTape=(id,phase)=>{
-    const tape=objects[id],desk=desks[id];
+    const tape=objects[id],desk=desks[id],glide=window.PPK_ROOM_MOTION.glide;
     tape.visible=phase<1;
-    if(phase<.22){
-      const k=ease(phase/.22);
-      tape.position.lerpVectors(desk.position,desk.lift,k);
-      tape.quaternion.copy(desk.rotation);
+    // Overlap the lift, turn and approach. The hand levels the leading edge
+    // before contact; the rollers then draw the cassette down the slot axis.
+    if(phase<.59){
+      const t=phase/.59,reach=glide((t-.085)/.83,.41);
+      const lift=glide(t/.48,.42),lower=glide((t-.46)/.54,.4);
+      tape.position.lerpVectors(desk.position,cradle,reach);
+      tape.position.y=T.MathUtils.lerp(desk.position.y+desk.hover,cradle.y+.151,lift)-.151*lower;
+      tape.position.z+=.048*(lift-lower);
+      tape.quaternion.slerpQuaternions(desk.rotation,vcr.quaternion,reach);
+      tape.rotateX(.088*(lift-lower));
+      tape.rotateZ((id==='tape1'?.055:-.048)*(lift-lower));
       return 0;
     }
-    if(phase<.48){
-      const k=ease((phase-.22)/.26);
-      tape.position.lerpVectors(desk.lift,carry,k);
-      tape.quaternion.slerpQuaternions(desk.rotation,vcr.quaternion,k);
-      return 0;
-    }
+    desk.hover=0;
     tape.quaternion.copy(vcr.quaternion);
-    if(phase<.62){
-      tape.position.lerpVectors(carry,cradle,ease((phase-.48)/.14));
-      return 0;
-    }
-    const offset=T.MathUtils.lerp(.425,-.425,ease((phase-.62)/.38));
+    const offset=T.MathUtils.lerp(.425,-.425,glide((phase-.59)/.41,.29));
     tape.position.copy(slot).addScaledVector(railAxis,offset);
-    // The leading corner depresses the flap. Once the trailing edge has
-    // cleared its sweep the spring returns it inside the empty aperture.
-    const contact=Math.max(0,.184-offset);
-    const opening=Math.min(1.49,Math.atan2(contact,.014));
-    const trailingClearance=ease((offset+.412)/.09);
+    // The intake cam starts lifting the shutter just before the leading
+    // edge reaches it. The spring waits for the entire sweep to clear.
+    const opening=1.558*glide((.386-offset)/.291,.335);
+    const trailingClearance=glide((offset+.423)/.120,.30);
     return opening*trailingClearance;
   };
   // Portable set with a steel liner, separately hinged door, spring keys,
@@ -1338,7 +1362,7 @@ function makeProps(T, scene) {
       body(key,0,0,0,.105,.069,.041,.007,shell);
       const top=facePatch(key,0,0,.021,u,425,134,86);
       key.userData.tooltipAnchor=new T.Vector3(0,0,.021);
-      buttons.push({key,uv:top.geometry.attributes.uv,pressed:false});
+      buttons.push({key,uv:top.geometry.attributes.uv,pressed:false,depth:0});
     }
     const knob=mount('volume',deckX(855),deckY(402),.184);
     wheel(knob,0,0,.011,.068,.018,caseTrim);
@@ -1398,10 +1422,11 @@ function makeProps(T, scene) {
   // The door rotates about its lower edge. At full tilt, bring the
   // cassette over the opening before lowering it into the guides.
   const openAngle=.75;
-  const audioSlot=radio.localToWorld(new T.Vector3(.03,.307,.248));
-  const atDoor=radio.localToWorld(new T.Vector3(.03,.506,.396));
-  const mounted=radio.quaternion.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2+openAngle));
-  function audioTransport(){
+  const railPoint=new T.Vector3(),axisX=new T.Vector3(1,0,0),railRotation=new T.Quaternion();
+  let lastAudioUpdate=null;
+  function audioTransport(time,effects){
+    const dt=lastAudioUpdate===null?0:Math.max(0,time-lastAudioUpdate);
+    lastAudioUpdate=time;
     for(const [i,part] of buttons.entries()){
       const {key,uv}=part;
       const pressed=!!window.PPKRadio.pressedKey?.(piano[i]);
@@ -1412,20 +1437,32 @@ function makeProps(T, scene) {
         uv.needsUpdate=true;
         part.pressed=pressed;
       }
-      key.position.z=pressed?.186:.201;
-      key.rotation.x=pressed?.09:-.1;
+      const end=Number(pressed),rate=pressed?37:25;
+      part.depth=effects?end+(part.depth-end)*Math.exp(-dt*rate):end;
+      if(Math.abs(part.depth-end)<.004)part.depth=end;
+      key.position.z=.201-.015*part.depth;
+      key.rotation.x=-.1+.19*part.depth;
     }
-    doorHinge.rotation.x=openAngle*(window.PPKRadio.lid?.()||0);
+    const angle=openAngle*(window.PPKRadio.lid?.()||0);
+    doorHinge.rotation.x=angle;
     for(const c of cassettes){
       const f=window.PPKRadio.travel(c.id);if(f===c.last)continue;
-      c.last=f;c.mesh.visible=f<.84;
-      const t=Math.min(1,f/.64),approach=t*t*(3-2*t);
-      c.mesh.position.copy(c.pos).lerp(atDoor,approach);
-      c.mesh.position.y+=Math.sin(Math.PI*t)*.245;
-      c.mesh.quaternion.copy(c.q).slerp(mounted,approach);
-      c.mesh.scale.setScalar(1-.17*approach);
-      const slide=T.MathUtils.clamp((f-.64)/.2,0,1);
-      c.mesh.position.lerp(audioSlot,slide*slide*(3-2*slide));
+      c.last=f;c.mesh.visible=f<.96;
+      const {glide}=window.PPK_ROOM_MOTION;
+      const approach=glide(f/.586,.38),turn=glide((f-.062)/.519,.42);
+      const slide=glide((f-.586)/.21,.36);
+      // The guide belongs to the hinge. Once seated, shell and cassette
+      // follow the same pivot until the edge disappears behind the cover.
+      railPoint.set(0,.307-.205*slide,-.024).applyAxisAngle(axisX,angle).add(doorHinge.position);
+      radio.localToWorld(railPoint);
+      c.mesh.position.lerpVectors(c.pos,railPoint,approach);
+      const lift=glide(f/.288)-glide((f-.246)/.34);
+      c.mesh.position.y+=.231*lift;
+      c.mesh.position.z+=.071*lift;
+      railRotation.setFromAxisAngle(axisX,Math.PI/2+angle).premultiply(radio.quaternion);
+      c.mesh.quaternion.slerpQuaternions(c.q,railRotation,turn);
+      c.mesh.rotateZ(-.072*lift);
+      c.mesh.scale.setScalar(1-.17*turn);
     }
   }
   // Combine rigid parts sharing a finish into a single draw. Keep the video
@@ -1454,8 +1491,8 @@ function makeProps(T, scene) {
   const phosphorSample=[.49,.90,.84,2.35,0,0];
   const termSpill=new T.PointLight(0x8eb389,0,1.3,2);scene.add(termSpill);termSpill.position.set(1.16,1.57,.28);
   function update(time,effects=true,video=null){
-    updateWindKeys(performance.now());
-    audioTransport();
+    updateWindKeys(performance.now()+(effects?0:135));
+    audioTransport(time,effects);
     if(radioFace.update())deckMap.needsUpdate=true;
     idlePhase.value=effects?time:0;idlePower.value=effects?1:0;
     if(booting){
@@ -1472,7 +1509,10 @@ function makeProps(T, scene) {
     spill.position.set(-.77+phosphorSample[4],1.91+phosphorSample[5],.63);
     spill.intensity=phosphorSample[3];
   }
-  return {objects,screen,setBoot,terminalScreen,slot,transport,setWindKey,screenLight:spill,update};
+  function moving(){
+    return windKeys.some(key=>key.depth!==key.target)||buttons.some(part=>part.depth!==Number(part.pressed));
+  }
+  return {objects,screen,setBoot,terminalScreen,slot,transport,setWindKey,screenLight:spill,update,moving};
 }
 
 function startInteractiveRoom() {
@@ -1521,7 +1561,7 @@ function startInteractiveRoom() {
   const ray = new T.Raycaster();
   const normalized = new T.Vector2();
   const isAntenna=id=>id==='antennaLeft'||id==='antennaRight';
-  const isEvoKey=id=>/^key[1-6]$/.test(id);
+  const isEvoKey=id=>/^key[1-7]$/.test(id);
   const subjects=Object.entries(objects).filter(([id])=>id!=='evo');
   const cabinetIds=new Set(Object.keys(cabinet.objects));
   const cabinetRoots=Object.values(cabinet.objects);
@@ -1547,7 +1587,9 @@ function startInteractiveRoom() {
   const cabinetEyeOffset=new T.Vector3(), cabinetAimOffset=new T.Vector3();
   let bayOpen=false, bayProgress=0, bayMove=null;
   const bayEyeOffset=new T.Vector3(),bayAimOffset=new T.Vector3();
-  const smoother=t=>t*t*t*(10+t*(-15+6*t));
+  const timing=window.PPK_ROOM_MOTION;
+  let settling=false;
+  let dialAngle=objects.volume.rotation.z;
   let evoAccepted=false, evoProgress=0, evoMove=null;
   const baySubjects=new Set([...Object.keys(station.objects),'lampEvo']);
   const normalTarget=new T.Vector3(), normalEye=new T.Vector3();
@@ -1556,6 +1598,7 @@ function startInteractiveRoom() {
   let effects=true, hovered=null, inserted=null, video=null, videoMat=null, videoMap=null;
   let down=null, yaw=0, prev=0, time=0, started=false, antennaShadowAt=0;
   const pan = new T.Vector2(), target = new T.Vector3();
+  const sightLine=new T.Vector3(),nextLine=new T.Vector3();
   for(const [id, group] of subjects) {
     homes[id]=group.position.clone(); levels[id]=0;
     highlight[id]=[];
@@ -1659,7 +1702,7 @@ function startInteractiveRoom() {
   }
   function hoverAt(x,y,pointerType) {
     const id=getHit(x,y,pointerType);
-    canvas.style.cursor = isAntenna(id)||id==='deck-volume'?'ew-resize':id?'pointer':(down?'grabbing':'grab');
+    canvas.style.cursor = isAntenna(id)||id==='deck-volume'||id==='evoVolume'?'ew-resize':id?'pointer':(down?'grabbing':'grab');
     game.hover(id,x,y,pointerType);
     return id;
   }
@@ -1667,6 +1710,17 @@ function startInteractiveRoom() {
     if(down && down.pointer!==e.pointerId) return;
     changed=true;
     if(down && (down.drag || Math.hypot(e.clientX-down.x,e.clientY-down.y)>down.slop)) {
+      if(down.id==='evoVolume'){
+        if(!down.drag)game.cancel();
+        down.drag=true;game.changeMonitor(down.dial+(e.clientX-down.x+down.y-e.clientY)/175);
+        canvas.style.cursor='ew-resize';return;
+      }
+      if(down.id==='evoHinge'){
+        if(!down.drag)game.cancel();down.drag=true;
+        const delta=e.clientX-down.x;
+        if(Math.abs(delta)>10 && (delta>0)!==PPKEvoDisplay.panel.hinge)game.activate('evoHinge');
+        return;
+      }
       if(down.id==='deck-volume'){
         if(!down.drag)game.cancel();
         down.drag=true;
@@ -1700,6 +1754,7 @@ function startInteractiveRoom() {
     dropHover();
     const id=hoverAt(e.clientX,e.clientY,e.pointerType);
     down={x:e.clientX,y:e.clientY,id,pointer:e.pointerId,yaw,drag:false,slop:e.pointerType==='touch'?12:9};
+    if(id==='evoVolume')down.dial=PPKEvoDisplay.panel.volume;
     if(id==='deck-volume')down.dial=window.PPKRadio.volume();
     if(isAntenna(id)){
       down.tilt=game.getAntenna(id);
@@ -1727,6 +1782,7 @@ function startInteractiveRoom() {
   });
   canvas.addEventListener('wheel',e=>{
     const id=getHit(e.clientX,e.clientY);
+    if(id==='evoVolume'){e.preventDefault();game.changeMonitor(PPKEvoDisplay.panel.volume+(e.deltaY<0?.05:-.05));}
     if(id==='deck-volume'){e.preventDefault();game.changeDeckVolume(window.PPKRadio.volume()+(e.deltaY<0?4:-4));}
     if(id==='volume'){e.preventDefault();game.changeVolume(e.deltaY<0?.08:-.08);}
   },{passive:false});
@@ -1915,7 +1971,7 @@ function startInteractiveRoom() {
   const travel={tape1:0,tape2:0};
   let motorRunning=false,lastMotorTime=0;
   function insert(id,animate=true) {
-    if(id===inserted)return;
+    if(id===inserted&&(animate||!motorRunning))return;
     inserted=id;changed=true;
     if(!animate||!effects){
       for(const key of Object.keys(travel)){
@@ -1927,26 +1983,30 @@ function startInteractiveRoom() {
       renderer.shadowMap.needsUpdate=true;
       return;
     }
+    if(id&&!travel[id])props.transport.pickup(id);
     lastMotorTime=performance.now();motorRunning=true;
   }
   function updateDeck(now) {
     props.transport.setTime(video?.currentTime||0);
     if(!motorRunning)return;
     let remaining=Math.max(0,(now-lastMotorTime)/1000);
-    lastMotorTime=now;
+    lastMotorTime=Math.max(lastMotorTime,now);
     // Retract the previous tape completely before moving its replacement.
     // A new command reverses the in-flight tape along the same physical path.
     while(remaining>0){
       const outgoing=Object.keys(travel).find(key=>key!==inserted&&travel[key]>0);
       const key=outgoing||inserted;
       if(!key||(!outgoing&&travel[key]>=1)){motorRunning=false;break;}
-      const target=outgoing?0:1, duration=outgoing?.82:1.02;
+      const target=outgoing?0:1, duration=(outgoing?timing.vhsOutMs:timing.vhsInMs)*.001;
       const required=Math.abs(target-travel[key])*duration;
       const used=Math.min(remaining,required);
-      travel[key]=used===required?target:travel[key]+(outgoing?-1:1)*used/duration;
+      const previous=travel[key];
+      travel[key]=used===required?target:previous+(outgoing?-1:1)*used/duration;
       props.transport.setDoor(props.transport.poseTape(key,travel[key]));
       remaining-=used;
-      if(travel[key]===target)renderer.shadowMap.needsUpdate=true;
+      // Refresh the contact shadow at lift-off, on the guide, and at rest.
+      if(travel[key]===target||Math.floor(travel[key]*3)!==Math.floor(previous*3))
+        renderer.shadowMap.needsUpdate=true;
     }
   }
   const destination=new T.Vector3(), planeCenter=new T.Vector3(), tubeNormal=new T.Vector3();
@@ -1959,7 +2019,7 @@ function startInteractiveRoom() {
     }
     glass.getWorldPosition(planeCenter);
     tubeNormal.set(0,0,1).applyQuaternion(glass.getWorldQuaternion(rotation));
-    const halfHeight=id==='tv'?.40:id==='evoScreen'?Math.max(.122,.15/camera.aspect):.31;
+    const halfHeight=id==='tv'?.40:id==='evoScreen'?Math.max(.202,.37/camera.aspect):.31;
     const distance=halfHeight/Math.tan(T.MathUtils.degToRad(camera.fov/2));
     destination.copy(planeCenter).addScaledVector(tubeNormal,distance*1.13);
   }
@@ -1967,7 +2027,9 @@ function startInteractiveRoom() {
     if(shot?.finish)shot.finish();
     const previousPosition=camera.position.clone(), previousTarget=target.clone();
     return new Promise(finish=>{
-      shot={id,from:previousPosition,target:previousTarget,since:performance.now(),duration:Math.max(0,duration),finish};
+      const direction=previousTarget.sub(previousPosition);
+      shot={id,from:previousPosition,distance:direction.length(),direction:direction.normalize(),
+        since:performance.now(),duration:Math.max(0,duration),finish};
       changed=true;
       if(!duration){
         viewFor(id);target.copy(planeCenter);camera.position.copy(destination);camera.lookAt(target);camera.updateMatrixWorld();
@@ -1989,7 +2051,7 @@ function startInteractiveRoom() {
     cabinetAimOffset.set(target.x-pose.x,target.y-pose.y,target.z-pose.z);
     yaw=0;
     cabinetMove=!immediate&&effects?{from:cabinetProgress,to:end,start:performance.now(),
-      duration:Math.max(180,Math.abs(end-cabinetProgress)*1420)}:null;
+      duration:Math.max(230,Math.abs(end-cabinetProgress)*timing.cabinetMs)}:null;
     if(!cabinetMove){
       cabinetProgress=end;if(open)yaw=0;
       updateView(performance.now(),1);
@@ -2008,14 +2070,16 @@ function startInteractiveRoom() {
     const previous=bayOpen;
     // Capture the last damped orbit instead of snapping to a neutral pose.
     const blend=(a,b)=>T.MathUtils.lerp(a,b,bayProgress);
+    const bend=Math.sin(Math.PI*bayProgress);
     bayEyeOffset.set(camera.position.x-blend(framing.eyeX,bayFraming.eyeX),
-      camera.position.y-blend(framing.eyeY,bayFraming.eyeY),camera.position.z-blend(framing.eyeZ,bayFraming.eyeZ));
+      camera.position.y-blend(framing.eyeY,bayFraming.eyeY)-bend*.175,
+      camera.position.z-blend(framing.eyeZ,bayFraming.eyeZ)-bend*.24);
     bayAimOffset.set(target.x-blend(framing.x,bayFraming.x),target.y-blend(framing.y,bayFraming.y),target.z-blend(framing.z,bayFraming.z));
     yaw=0;
     bayOpen=open;hovered=null;game.cancel();game.hover(null,0,0);pan.set(0,0);
     const end=Number(open);
     bayMove=!immediate&&effects?{start:performance.now(),from:bayProgress,to:end,
-      duration:Math.max(220,1590*Math.abs(end-bayProgress))}:null;
+      duration:Math.max(230,timing.bayMs*Math.abs(end-bayProgress))}:null;
     if(!bayMove)bayProgress=end;
     if(!open)yaw=0;
     if(!bayMove){
@@ -2028,7 +2092,7 @@ function startInteractiveRoom() {
   const disposeNavigation=window.PPK_BAY_CONTROLS(canvas,{
     inBay:()=>bayOpen, move:setBay, blocked:()=>autoFallback||game.blocked()||!!shot||!!bayMove||!!cabinetMove,
     canSwipe:(opening,e)=>{
-      if(isAntenna(down?.id)||down?.id==='deck-volume')return false;
+      if(isAntenna(down?.id)||['evoVolume','evoHinge','deck-volume'].includes(down?.id))return false;
       if(bayOpen||camera.aspect>=.92)return true;
       if(opening)return yaw<=-.95;
       return e.pointerType!=='touch'||yaw>=1.55;
@@ -2037,37 +2101,42 @@ function startInteractiveRoom() {
   function updateView(now,smooth){
     const inTransit=!!bayMove||!!cabinetMove;
     let offsetWeight=0,bayWeight=0;
+    settling=false;
     if(cabinetMove){
-      const t=Math.min(1,(now-cabinetMove.start)/cabinetMove.duration);
-      const ease=t*t*t*(10+t*(-15+6*t));
+      const t=T.MathUtils.clamp((now-cabinetMove.start)/cabinetMove.duration,0,1);
+      const ease=cabinetMove.to?timing.cabinet(t):1-timing.cabinet(1-t);
       cabinetProgress=T.MathUtils.lerp(cabinetMove.from,cabinetMove.to,ease);
       offsetWeight=1-ease;
       if(t===1){cabinetMove=null;if(cabinetOpen)yaw=0;}
     }
     if(bayMove){
-      const t=Math.min(1,(now-bayMove.start)/bayMove.duration);
-      bayProgress=T.MathUtils.lerp(bayMove.from,bayMove.to,smoother(t));
-      bayWeight=1-smoother(t);
+      const t=T.MathUtils.clamp((now-bayMove.start)/bayMove.duration,0,1);
+      const k=timing.glide(t,.32);
+      // Spend more time in the final, foreshortened metre of the approach.
+      const ease=k+(bayMove.to?.082:-.082)*Math.sin(k*Math.PI);
+      bayProgress=T.MathUtils.lerp(bayMove.from,bayMove.to,ease);
+      bayWeight=1-ease;
       if(t===1)bayMove=null;
     }
     if(cabinetProgress)window.PPK_CABINET_TRAVEL_VIEW(camera.aspect,cabinetProgress,cabinetPose,framing,cabinetFraming);
     const nextFov=cabinetProgress?cabinetPose.fov:T.MathUtils.lerp(framing.fov,bayFraming.fov,bayProgress);
     if(camera.fov!==nextFov){camera.fov=nextFov;camera.updateProjectionMatrix();}
+    const parallax=effects&&!inTransit&&!shot?.id;
     normalTarget.copy(homeAim);normalTarget.x+=yaw;
-    normalEye.set(framing.eyeX+yaw*.60+(effects?pan.x*.07:0),framing.eyeY+(effects?-pan.y*.04:0),framing.eyeZ);
+    normalEye.set(framing.eyeX+yaw*.60+(parallax?pan.x*.07:0),framing.eyeY+(parallax?-pan.y*.04:0),framing.eyeZ);
     if(bayProgress){
       normalTarget.x=T.MathUtils.lerp(normalTarget.x,bayFraming.x,bayProgress);
-      normalTarget.y=T.MathUtils.lerp(normalTarget.y,bayFraming.y,bayProgress);
+      normalTarget.y=T.MathUtils.lerp(normalTarget.y,bayFraming.y+.125*evoProgress*evoProgress*(3-2*evoProgress),bayProgress);
       normalTarget.z=T.MathUtils.lerp(normalTarget.z,bayFraming.z,bayProgress);
-      normalEye.x=T.MathUtils.lerp(normalEye.x,bayFraming.eyeX+pan.x*(effects?.025:0),bayProgress);
-      normalEye.y=T.MathUtils.lerp(normalEye.y,bayFraming.eyeY-pan.y*(effects?.018:0),bayProgress);
+      normalEye.x=T.MathUtils.lerp(normalEye.x,bayFraming.eyeX+pan.x*(parallax?.025:0),bayProgress);
+      normalEye.y=T.MathUtils.lerp(normalEye.y,bayFraming.eyeY-pan.y*(parallax?.018:0),bayProgress);
       normalEye.z=T.MathUtils.lerp(normalEye.z,bayFraming.eyeZ,bayProgress);
     }
     if(cabinetProgress){
       const homeWeight=1-cabinetProgress;
       normalTarget.set(cabinetPose.x+yaw*homeWeight,cabinetPose.y,cabinetPose.z);
       normalEye.set(cabinetPose.eyeX+yaw*.60*homeWeight, cabinetPose.eyeY, cabinetPose.eyeZ);
-      if(effects){
+      if(parallax){
         normalEye.x+=pan.x*.07*homeWeight;
         normalEye.y-=pan.y*(.04-.02*cabinetProgress);
         normalEye.z+=pan.x*.035*cabinetProgress;
@@ -2086,14 +2155,24 @@ function startInteractiveRoom() {
     if(!shot){
       const amount=inTransit?1:smooth;
       target.lerp(normalTarget,amount);camera.position.lerp(normalEye,amount);
+      settling=target.distanceToSquared(normalTarget)+camera.position.distanceToSquared(normalEye)>2e-7;
     }else{
       viewFor(shot.id);
       if(shot.finish){
-        const progress=Math.min(1,(now-shot.since)/Math.max(1,shot.duration));
-        const k=smoother(progress);
-        target.lerpVectors(shot.target,planeCenter,k);
-        camera.position.lerpVectors(shot.from,destination,k);
+        const progress=effects?T.MathUtils.clamp((now-shot.since)/Math.max(1,shot.duration),0,1):1;
+        const k=timing.glide(progress,.39);
+        // Interpolate the sight direction independently of focus distance.
+        // Logarithmic travel prevents a sudden zoom at the glass. The blend
+        // with linear distance keeps the initial sideways move readable.
+        nextLine.subVectors(planeCenter,destination);
+        const endDistance=nextLine.length(),ratio=endDistance/Math.max(.001,shot.distance);
+        const travel=Math.abs(ratio-1)<.001?k:(Math.pow(ratio,k)-1)/(ratio-1);
+        const along=T.MathUtils.lerp(k,travel,.65);
+        camera.position.lerpVectors(shot.from,destination,along);
+        sightLine.lerpVectors(shot.direction,nextLine.normalize(),k).normalize();
+        target.copy(camera.position).addScaledVector(sightLine,T.MathUtils.lerp(shot.distance,endDistance,along));
         if(progress===1){
+          camera.position.copy(destination);target.copy(planeCenter);
           const {id,finish}=shot;shot=id?{id,finish:null}:null;finish();
         }
       }else{target.copy(planeCenter);camera.position.copy(destination);}
@@ -2182,19 +2261,32 @@ function startInteractiveRoom() {
     frameId=0;
     if(document.hidden||suspended)return;
     schedule();
-    const moving=shot?.finish||bayMove||cabinetMove||evoMove||motorRunning||down||changed||window.PPKRadio.busy();
-    if(now-lastDraw<(moving?14:31))return;
+    const moving=shot?.finish||bayMove||cabinetMove||evoMove||motorRunning||down||changed||settling||
+      updateRoom.moving()||props.moving()||window.PPKRadio.busy();
+    // Sample every display frame during movement, including the final part
+    // of a drag or lamp fade. Only the unattended room has a 30 Hz budget.
+    const idleStep=1000/30;
+    if(!moving&&now-lastDraw<idleStep-.7)return;
     if(started&&!effects&&!changed&&!window.PPKRadio.busy()&&!boot&&!shot?.finish&&!bayMove&&!cabinetMove&&evoProgress===Number(evoAccepted)&&!motorRunning&&(!video||video.paused))return;
-    changed=false;lastDraw=now;
+    changed=false;lastDraw=moving||now-lastDraw>idleStep*2?now:lastDraw+idleStep;
     const elapsed=prev?Math.min(.16,(now-prev)/1000):.033;
     const dt=elapsed;prev=now;time+=elapsed;clock.value=time;
-    const smooth=effects?1-Math.exp(-dt*6.8):1;
+    const smooth=effects?1-Math.exp(-dt*(down?.drag?17:10.4)):1;
     updateView(now,smooth);
+    const dial=objects.volume.rotation;
+    if(dial.z!==dialAngle){
+      dial.z=T.MathUtils.lerp(dial.z,dialAngle,effects?1-Math.exp(-dt*24):1);
+      if(Math.abs(dial.z-dialAngle)<.001)dial.z=dialAngle;
+      else settling=true;
+    }
     adjustQuality(now);if(autoFallback)return;
     for(const [id,o] of subjects){
       if(hovered!==id&&levels[id]===0)continue;
-      levels[id]+=(Number(hovered===id)-levels[id])*smooth;
+      const keepFlat=motorRunning&&(id==='tape1'||id==='tape2');
+      const goal=Number(hovered===id&&!keepFlat);
+      levels[id]+=(goal-levels[id])*(keepFlat&&effects?1-Math.exp(-dt*30):smooth);
       if(levels[id]<.0005)levels[id]=0;
+      if(Math.abs(goal-levels[id])>.01)settling=true;
       
       const a=levels[id]*(effects?.87+.13*Math.sin(time*4):1);
       highlight[id].forEach(([mat,base,strength])=>{
@@ -2207,8 +2299,8 @@ function startInteractiveRoom() {
     updateDeck(now);
     advanceEvo(now);
     if(video){updateTitle();updateCaptions();}
-    station.setScreenHover(levels.evoScreen);
-    station.update(time,effects);
+    station.setScreenHover(levels.evoLCD);
+    station.update(time,effects,camera,bayProgress>.96);
     // The full station is still searchable from the desk. Cull it as a
     // group when the camera is reading the cabinet on the opposite wall.
     objects.evo.visible=objects.dataCup.visible=cabinetProgress<.8;
@@ -2220,6 +2312,7 @@ function startInteractiveRoom() {
   }
   const api = {
     setVideo,insert,setTracking,setBay,getBay:()=>bayOpen,setEvo,
+    refreshEvo(){changed=true;schedule();},
     refreshRadio(shadow=false){if(shadow)renderer.shadowMap.needsUpdate=true;if(!bayOpen&&!cabinetOpen){changed=true;schedule();}},
     setCabinet,getCabinet:()=>cabinetOpen,setCabinetContent,
     present(){
@@ -2247,9 +2340,22 @@ function startInteractiveRoom() {
     setBoot:value=>{boot=!!value;props.setBoot(boot);changed=true;},
     setHover:id=>{hovered=id;changed=true;},
     setSuspended:value=>{samplingSince=0;sampleFrames=0;suspended=value;cancelAnimationFrame(frameId);frameId=0;prev=0;changed=true;schedule();},
-    setVolume:value=>{objects.volume.rotation.z=.95-value*4.5;changed=true;},
+    setVolume:value=>{
+      dialAngle=.95-value*4.5;
+      if(!started||!effects)objects.volume.rotation.z=dialAngle;
+      changed=true;
+    },
     setWindKey:direction=>{props.setWindKey(direction,!effects);changed=true;},
-    setEffects:value=>{effects=!!value;if(!effects){if(bayMove)setBay(bayOpen,true);if(cabinetMove)setCabinet(cabinetOpen,true);if(evoProgress!==Number(evoAccepted))setEvo(evoAccepted,true);}crtEffects.value=Number(effects);changed=true;},
+    setEffects:value=>{
+      effects=!!value;
+      if(!effects){
+        if(bayMove)setBay(bayOpen,true);
+        if(cabinetMove)setCabinet(cabinetOpen,true);
+        if(motorRunning)insert(inserted,false);
+        if(evoProgress!==Number(evoAccepted))setEvo(evoAccepted,true);
+      }
+      crtEffects.value=Number(effects);changed=true;
+    },
 
   };
   window.roomScene=api;

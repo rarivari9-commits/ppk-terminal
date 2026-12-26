@@ -93,7 +93,7 @@
   }
   function loop(now){
     raf=0;if(quiet||hidden||document.hidden)return;
-    if(!broken&&now-last>=(inside?32:w*h>65000?29:15))paint(now);
+    if(!broken&&now-last>=(window.evoProjecting?160:inside?32:w*h>65000?29:15))paint(now);
     raf=requestAnimationFrame(loop);
   }
   function wake(){if(!raf&&!quiet&&!hidden&&!document.hidden)raf=requestAnimationFrame(loop);}

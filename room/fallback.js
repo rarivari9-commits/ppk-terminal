@@ -117,6 +117,7 @@ function makeBakedTube(layout, refresh) {
 // A baked view of the same room for browsers that cannot create a WebGL context.
 window.buildRoomFallback = function buildRoomFallback(canvas) {
   const layout = window.PPK_FALLBACK_LAYOUT;
+  const timing=window.PPK_ROOM_MOTION;
   const {width, height} = layout;
   // The photographed pick map contains detached fragments on the TV base.
   // Expanding that entire box for touch made most of the screen a dial.
@@ -134,9 +135,12 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   const poster = document.getElementById('room-backdrop');
   const emptyDesk = new Image();
   const spriteSheet = new Image();
-  const keys=['key1','key2','key3','key4','key5','key6'];
+  const keys=['key1','key2','key3','key4','key5','key6','key7'];
   const antennas=['antennaLeft','antennaRight'];
-  const stationControls=['dataCup','evoScreen',...keys,...antennas];
+  const monitor=window.PPKEvoDisplay.panel;
+  const stationControls=['dataCup','evoScreen','evoLCD','evoVolume','evoPower','evoAuto',
+    'evoPad','evoScanner','evoHinge','evoBrighter','evoDimmer','evoReset',
+    'evoTab0','evoTab1','evoTab2',...keys,...antennas];
   const bayControls=[...stationControls,'lampEvo'];
   const antennaAngles={antennaLeft:0,antennaRight:0}, keyDepths={};
   const acceptedHome=layout.acceptedPartRuns || {};
@@ -177,6 +181,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   let inBay=false, requestedBay=false, bayTicket=0, bayMoving=null, bayPending=false, bayLightFade=null;
   let bayPan=null, bayFraming=null, lastBay=null;
   let stationLamp=true, accepted=false, stationProgress=0, stationMotion=null;
+  let hingeLevel=0,hingeTick=0,orbit=0;
   let screenGleam=0, screenPaintedAt=0;
   const bayCache=new Map();
   const bayPanes=bayLayout?.windowPanes;
@@ -285,8 +290,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function advanceShot(t){
     if(!shotMove)return;
     const p=clamp((t-shotMove.start)/shotMove.duration,0,1);
-    const a=p*p*(3-2*p),{from,to}=shotMove;
-    view={x:from.x+(to.x-from.x)*a,y:from.y+(to.y-from.y)*a,scale:from.scale+(to.scale-from.scale)*a};
+    const k=timing.glide(p,.39),{from,to}=shotMove;
+    const ratio=to.scale/from.scale,scale=from.scale*Math.pow(ratio,k);
+    const a=Math.abs(ratio-1)<.001?k:(scale-from.scale)/(to.scale-from.scale);
+    view={x:from.x+(to.x-from.x)*a,y:from.y+(to.y-from.y)*a,scale};
     if(p===1)finishShot();
   }
   function rounded(r, radius = 4) {
@@ -431,8 +438,25 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     for(const id of sorted){
       const pose=frameIndex(id,t),frames=layout.transport[id];
       if(pose>=1||!frames)continue;
-      const f=frames[Math.min(frames.length-1,Math.round(pose*(frames.length-1)))];
-      if(f && onDesk(f[2],f[3],f[4],f[5]))ctx.drawImage(state.sprites,f[0],f[1],f[4],f[5],f[2],f[3],f[4],f[5]);
+      const {glide}=timing;
+      // Re-register the four free-flight poses from the photographed strip.
+      // Only move the shell. Frames that include the deck flap stay on its axis.
+      if(pose<.59&&frames.length===32){
+        const t=pose/.59,reach=glide((t-.085)/.83,.41);
+        const up=glide(t/.48,.42),down=glide((t-.46)/.54,.4);
+        const at=i=>frames[0][i]+(frames[7][i]-frames[0][i])*up+
+          (frames[15][i]-frames[7][i])*reach+(frames[19][i]-frames[15][i])*down;
+        const x=at(2),y=at(3),w=at(4),h=at(5);
+        const f=frames[Math.round(t*19)];
+        if(onDesk(x,y,w,h))ctx.drawImage(state.sprites,f[0],f[1],f[4],f[5],x,y,w,h);
+      }else{
+        const k=frames.length===32?19+12*(pose-.59)/.41:pose*(frames.length-1);
+        const a=Math.floor(k),f=frames[a],next=frames[a+1];
+        if(!f)continue;
+        const u=k-a;
+        const x=f[2]+(next?next[2]-f[2]:0)*u,y=f[3]+(next?next[3]-f[3]:0)*u;
+        if(onDesk(x,y,f[4],f[5]))ctx.drawImage(state.sprites,f[0],f[1],f[4],f[5],x,y,f[4],f[5]);
+      }
     }
   }
   function drawState(t,bundle){
@@ -510,9 +534,13 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     stationLamp=values.lampEvo!==false;
     const bits=(values.lampLeft?1:0)|(values.lampRight?2:0)|(values.ceilingSwitch?4:0);
     if(bits!==lightBits){
+      const previous=lightBits,turningBack=lightFade&&bits===lightFade.from;
+      const ceiling=(bits^previous)&4;
       lightBits=bits;
       if(!instant)stateFor(bits+(curtainClosed?8:0));
-      lightFade=instant||!effects?null:{from:displayBits,start:null};
+      const duration=ceiling?(bits&4?360:290):((bits&~previous)?560:410);
+      lightFade=instant||!effects?null:{from:turningBack?previous:displayBits,start:null,
+        progress:turningBack?1-lightFade.progress:0,duration};
     }
     if(instant)displayBits=bits;
     refresh();
@@ -527,7 +555,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       curtainAmount=target;curtainMove=null;
     }else{
       stateFor(lightBits);stateFor(lightBits|8);curtainSheet(lightBits);
-      curtainMove={from:curtainAmount,to:target,start:null,duration:Math.max(100,Math.abs(target-curtainAmount)*880)};
+      curtainMove={from:curtainAmount,to:target,start:null,duration:timing.curtainMs(Math.abs(target-curtainAmount))};
     }
     refresh();
   }
@@ -537,7 +565,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       if(stateReady(stateFor(lightBits))&&stateReady(stateFor(lightBits|8))&&hasImage(curtainSheet(lightBits))){
         if(m.start===null)m.start=t;
         const u=Math.max(0,Math.min(1,(t-m.start)/m.duration));
-        curtainAmount=m.from+(m.to-m.from)*u*u*(3-2*u);
+        curtainAmount=m.from+(m.to-m.from)*timing.glide(u,.36);
         if(u===1)curtainMove=null;
       }
     }
@@ -548,8 +576,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       return;
     }
     if(lightFade&&lightFade.from!==lightBits && !curtainMove){
-      if(lightFade.start===null)lightFade.start=t;
-      const u=Math.min(1,(t-lightFade.start)/200);
+      if(lightFade.start===null)lightFade.start=t-lightFade.progress*lightFade.duration;
+      lightFade.progress=clamp((t-lightFade.start)/lightFade.duration,0,1);
+      const u=timing.glide(lightFade.progress,.42);
       const previous=stateFor(lightFade.from+(curtainAmount>=.5?8:0));
       if(u<1 && stateReady(previous)){
         drawState(t,previous);ctx.globalAlpha=u;drawState(t,next);ctx.globalAlpha=1;
@@ -591,21 +620,20 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const bits=Number(stationLamp)|(lightBits&1?2:0)|(lightBits&4)|(curtainClosed?8:0);
     if(!bayCache.has(bits)){
       bayCache.set(bits,{bits, photo:loadAsset('env-evo-room-'+bits+'.webp'),
-        sprites:stationAtlas??=loadAsset('evo-atlas-29.webp')});
+        sprites:stationAtlas??=loadAsset('evo-atlas-36.webp')});
       if(bayCache.size>2)for(const k of bayCache.keys()){
         if(k!==bits && k!==lastBay?.bits){bayCache.delete(k);break;}
       }
     }
     const bundle=bayCache.get(bits);
-    if(vw<vh*1.78 && !bundle.border)bundle.border=loadAsset('env-evo-border-'+bits+'.webp');
+    if(vw*9<vh*16 && !bundle.border)bundle.border=loadAsset('env-evo-border-'+bits+'.webp');
     return bundle;
   }
   function decodeBay(bundle){
-    const images=[bundle.photo,bundle.sprites];
-    if(bundle.border)images.push(bundle.border);
-    return Promise.all(images.map(img=>img.decode()));
+    return Promise.all([bundle.photo,bundle.sprites].map(img=>img.decode()));
   }
-  function bayReady(bundle){return stateReady(bundle)&&(!bundle.border||hasImage(bundle.border));}
+  // Portrait margins are optional. A late margin must never hide the station.
+  function bayReady(bundle){return stateReady(bundle);}
   function snapshotLayer(){
     const still=document.createElement('canvas');still.width=layer.width;still.height=layer.height;
     still.getContext('2d').drawImage(layer,0,0);return still;
@@ -634,6 +662,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(!bayLayout || (requestedBay===open && !(instant&&bayMoving)))return;
     const ticket=++bayTicket;
     requestedBay=open; bayPending=false; bayMoving=null;bayLightFade=null;
+    hingeTick=0;
+    if(!open)window.PPKEvoProjection.hide();
     window.dispatchEvent(new CustomEvent('ppkbaychange',{detail:open}));
     window.roomGame?.cancel(); window.roomGame?.hover(null);
     selected=null;canvas.style.cursor='';
@@ -671,7 +701,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(Number.isFinite(from))stationProgress=clamp(from,0,1);
     const to=Number(value);
     if(instant||!effects||Math.abs(to-stationProgress)<.0001){
-      stationProgress=to;stationMotion=null;
+      stationProgress=to;stationMotion=null;hingeTick=0;
     }else stationMotion={from:stationProgress,to,start:performance.now(),duration:Math.abs(to-stationProgress)*(window.PPK_EVO_TRAVEL_MS||4600)};
     refresh();
   }
@@ -679,27 +709,12 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(!tile)return;
     const [sx,sy,x,y,w,h]=tile;ctx.drawImage(img,sx,sy,w,h,x,y,w,h);
   }
-  function drawSignal(img,tile,t){
-    if(!effects){drawTile(img,tile);return;}
-    const [sx,sy,x,y,w,h]=tile;
-    const seconds=t*.001,bob=1.8*Math.sin(seconds*1.4), drift=Math.sin(seconds*.95)*1.5;
-    const tear=(seconds*.38)%1;
-    ctx.save();
-    ctx.globalAlpha=.96+.04*Math.sin(seconds*3.3);
-    for(let row=0;row<h;row+=5){
-      const height=Math.min(5,h-row);
-      const scan=row/h;
-      const shear=Math.sin(scan*8+seconds*2.6)*1.25;
-      const slip=Math.max(0,1-Math.abs(scan-tear)*26)*3.4;
-      ctx.drawImage(img,sx,sy+row,w,height,x+drift+shear+slip,y+bob+row,w,height);
-    }
-    ctx.restore();
-  }
-  // The unlit plate, moving parts and projected controls share the
-  // WebGL station's camera. Reuse this one atlas for every lighting state.
+  // The status display and interactive projection share state with WebGL.
+  // Only the moving components are baked into the transparent workbench atlas.
   function drawEvoScreen(t){
-    if(!accepted||stationMotion||stationProgress!==1)return;
-    const target=Number(selected==='evoScreen');
+    if(!monitor.power || (stationProgress<=.57 && t>=monitor.until))return;
+    PPKEvoDisplay.paint(stationProgress,effects);
+    const target=Number(selected==='evoLCD');
     const dt=Math.min(80,Math.max(0,t-screenPaintedAt));screenPaintedAt=t;
     screenGleam=effects?target+(screenGleam-target)*Math.exp(-dt/70):target;
     const picture=PPKEvoDisplay.canvas,[tl,tr,bl,br]=bayLayout.glass;
@@ -711,9 +726,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       (bl[0]-tl[0])/picture.height,(bl[1]-tl[1])/picture.height,tl[0],tl[1]);
     ctx.drawImage(picture,0,0);
     ctx.restore();
-    ctx.lineJoin='round';ctx.strokeStyle='#76d4ff';ctx.globalAlpha=.35+screenGleam*.65;
+    ctx.lineJoin='round';ctx.strokeStyle='#7affa9';ctx.globalAlpha=.24+screenGleam*.55;
     ctx.lineWidth=1+screenGleam;
-    ctx.shadowColor='#29a7fc';ctx.shadowBlur=screenGleam*11;
+    ctx.shadowColor='#29fcab';ctx.shadowBlur=screenGleam*11;
     ctx.stroke();ctx.restore();
   }
   // The original room plates include a fixed cabinet and drive. Cache a
@@ -752,7 +767,13 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const shade=ctx.createRadialGradient(0,0,50,0,0,344);
     shade.addColorStop(0,'#000d');shade.addColorStop(.71,'#0009');shade.addColorStop(1,'#0000');
     ctx.fillStyle=shade;ctx.fillRect(-350,-350,700,700);ctx.restore();
-    const rotor=Math.round(clamp((p-.62)/.345,0,1)*(L.rotor.length-1));
+    const opening=monitor.power&&monitor.hinge || p<1&&p>.62&&hingeLevel>0;
+    const desired=monitor.manual&&monitor.power?1:opening?clamp((p-.62)/.38,0,1):0;
+    const dt=clamp((t-hingeTick)*.001,0,.1);
+    if(!hingeTick||!effects||stationMotion)hingeLevel=desired;
+    else hingeLevel+=clamp(desired-hingeLevel,-dt*.89,dt*.89);
+    hingeTick=t;
+    const rotor=Math.round(hingeLevel*(L.rotor.length-1));
     const drive=clamp(p/.626,0,1)*(L.drive.length-1);
     // Interpolate projected positions between baked poses. The cap comes
     // to rest before the plug reaches its socket, in both directions.
@@ -772,24 +793,26 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(light<.92)ctx.filter='brightness('+light+')';
     for(const id of antennas)drawTile(atlas,antennaPose(id).tile);
     drawTile(atlas,L.base);
+    drawTile(atlas,L.volume[Math.round(monitor.volume*(L.volume.length-1))]);
+    if(!monitor.hinge)drawTile(atlas,L.folded);
+    if(!monitor.power){drawTile(atlas,L.off);drawTile(atlas,L.dark);}
     for(const id of keys)if(keyDepths[id]>.35)drawTile(atlas,L.keys[id]);
     drawTile(atlas,L.rotor[rotor]);
+    if(rotor===L.rotor.length-1){
+      if(effects)orbit=(orbit+dt*.42/(Math.PI*2))%1;
+      drawTile(atlas,L.orbit[Math.floor(orbit*L.orbit.length)]);
+    }
     move(L.drive,drive);
     move(L.cap,Math.min(drive,L.cap.length-1));
     ctx.restore();
     drawEvoScreen(t);
-    if(p>.882){
-      ctx.save();
-      const f=clamp((p-.882)/.118,0,1);
-      ctx.globalCompositeOperation='lighter';
-      const beam=ctx.createLinearGradient(0,274,0,100);
-      beam.addColorStop(0,'rgba(70,255,177,'+f*.23+')');beam.addColorStop(1,'rgba(30,217,155,0)');
-      ctx.fillStyle=beam;ctx.beginPath();ctx.moveTo(736,279);ctx.lineTo(751,279);
-      ctx.lineTo(866,100);ctx.lineTo(622,100);ctx.closePath();ctx.fill();
-      ctx.translate(0,110*(1-f));ctx.scale(1,f);
-      drawSignal(atlas,L.signal,t);
-      ctx.restore();
-    }
+    if(p>.882 && hingeLevel>.87 && monitor.power && monitor.hinge && !bayMoving){
+      const [x,y]=L.lens[rotor],m=ctx.getTransform();
+      const k=clamp((hingeLevel-.87)/.13,0,1);
+      window.PPKEvoProjection.place(currentBounds.left+(m.a*x+m.c*y+m.e)/dpr,
+        currentBounds.top+(m.b*x+m.d*y+m.f)/dpr,k*k*(3-2*k),effects,
+        Math.min(3.1,currentBayView().scale/bayFraming.scale));
+    }else window.PPKEvoProjection.hide();
   }
   function drawBay(t){
     const state=bayState();
@@ -856,8 +879,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.fillStyle='#0b0f10';ctx.fillRect(0,0,vw,vh);
-    const phase=bayMoving?clamp((t-bayMoving.start)/700,0,1):1;
-    const mix=phase**3*(10+phase*(-15+6*phase));
+    const phase=bayMoving?clamp((t-bayMoving.start)/920,0,1):1;
+    const mix=timing.glide(phase,.42);
     ctx.save();
     if(bayMoving)ctx.translate(-bayMoving.sign*(1-mix)*vw*.19,0);
     if(inBay)drawBay(t);else drawHome(t);
@@ -869,10 +892,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       if(phase>=1)bayMoving=null;
     }
     if(bayLightFade){
-      const p=clamp((t-bayLightFade.start)/280,0,1);
+      const p=clamp((t-bayLightFade.start)/460,0,1);
       if(p>=1||!effects)bayLightFade=null;
       else{
-        ctx.save();ctx.globalAlpha=1-p*p*(3-2*p);
+        ctx.save();ctx.globalAlpha=1-timing.glide(p,.42);
         ctx.drawImage(bayLightFade.still,0,0,vw,vh);ctx.restore();
       }
     }
@@ -975,14 +998,14 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       const [x,y,w,h]=objects[id],p=window.PPKRadio.travel(id),recorded=id==='audio3';
       if(!recorded&&!p)continue;
       if(!recorded&&lastState)showWood(id,x,y,w,h,lastState.photo);
-      if(p>=.86)continue;
+      if(p>=.801)continue;
       ctx.save();
-      const t=Math.min(1,p/.66),f=t*t*(3-2*t);
-      const u=clamp((p-.66)/.2,0,1),slide=u*u*(3-2*u);
-      ctx.translate(x+w/2+(246-x-w/2)*f,y+h/2+(524-y-h/2)*f-40*Math.sin(f*Math.PI)+26*slide);
+      const f=timing.glide(p/.586,.38),slide=timing.glide((p-.586)/.21,.36);
+      const lift=timing.glide(p/.288)-timing.glide((p-.246)/.34);
+      ctx.translate(x+w/2+(246-x-w/2)*f,y+h/2+(524-y-h/2)*f-40*lift+26*slide);
       ctx.rotate((recorded?-.048:.026)*(1-f));
       ctx.scale((w/94)*(1-.32*f),1+f*1.25);
-      ctx.globalAlpha=clamp((.86-p)*14,0,1);
+      ctx.globalAlpha=1-timing.glide((p-.724)/.077);
       ctx.fillStyle='#05050680';ctx.beginPath();ctx.ellipse(-4,8,50,7,0,0,Math.PI*2);ctx.fill();
       ctx.fillStyle='#090b0a';ctx.beginPath();ctx.moveTo(-47,1);ctx.lineTo(47,-11);ctx.lineTo(47,-3);
       ctx.lineTo(27,11);ctx.lineTo(-47,11);ctx.closePath();ctx.fill();
@@ -1029,7 +1052,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(document.hidden||suspended)return;
     const motion=window.PPKRadio.busy()||cabinet.busy()||bayMoving||bayLightFade||stationMotion||shotMove||(!inBay&&(travel.length||curtainMove||lightFade));
     const live=motion||(!inBay&&!video?.paused&&video)||effects;
-    const step=motion?1000/60:video&&!video.paused?1000/30:1000/20;
+    const step=motion?0:video&&!video.paused?1000/30:1000/20;
     if(dirty || t-lastDraw>=step-.5){
       dirty=false;advanceShot(t);paint(t);lastDraw=t;
     }
@@ -1125,7 +1148,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   window.PPK_BAY_CONTROLS?.(canvas,{
     inBay:()=>requestedBay, blocked:()=>blocked()||!!shot, move:open=>setBay(open),
     canSwipe:(opening,e)=>{
-      if(e){const target=hit(e);if(antennas.includes(target)||target==='deck-volume')return false;}
+      if(e){const target=hit(e);if(antennas.includes(target)||target==='deck-volume'||target==='evoHinge'||target==='evoVolume')return false;}
       if(vw>=vh*.92)return true;
       if(opening)return panCenter<=vw/(overview.scale*2)+2;
       if(inBay||e.pointerType!=='touch')return true;
@@ -1138,6 +1161,16 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if (pointer === e.pointerId && pressOrigin) {
       const dx = e.clientX-pressOrigin.x, dy = e.clientY-pressOrigin.y;
       const slop=e.pointerType==='touch'?12:9;
+      if(pressOrigin.id==='evoHinge'){
+        if(!panning&&Math.abs(dx)>slop){panning=true;window.roomGame.cancel();}
+        if(panning&&Math.abs(dx)>slop&&(dx>0)!==monitor.hinge)window.roomGame.activate('evoHinge');
+        return;
+      }
+      if(pressOrigin.id==='evoVolume'){
+        if(!panning && Math.hypot(dx,dy)>slop){panning=true;window.roomGame.cancel();}
+        if(panning)window.roomGame.changeMonitor(pressOrigin.gain+(dx-dy)/150);
+        return;
+      }
       if(pressOrigin.id==='deck-volume'){
         if(!panning && Math.hypot(dx,dy)>slop){panning=true;window.roomGame.cancel();}
         if(panning)window.roomGame.changeDeckVolume(pressOrigin.gain+(dx-dy)*.65,false);
@@ -1180,6 +1213,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     pointer = e.pointerId;
     pressOrigin = {x:e.clientX,y:e.clientY,id,center:inBay?bayPan:panCenter};
     if(id==='deck-volume')pressOrigin.gain=window.PPKRadio.volume();
+    if(id==='evoVolume')pressOrigin.gain=monitor.volume;
     if(antennas.includes(id)){
       pressOrigin.angle=antennaAngles[id];
       const height=(inBay?bayBox(id)[3]*bayFraming.scale:homeBox(id)[3]*view.scale);
@@ -1222,9 +1256,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(blocked())return;
     const id=hit(e);
     if(id==='deck-volume'){e.preventDefault();window.roomGame.changeDeckVolume(window.PPKRadio.volume()+(e.deltaY<0?4:-4));}
+    if(id==='evoVolume'){e.preventDefault();window.roomGame.changeMonitor(monitor.volume+(e.deltaY<0?.05:-.05));}
     if(id==='volume'){e.preventDefault();window.roomGame?.changeVolume(e.deltaY<0?.08:-.08);}
   },{passive:false});
   return {
+    refreshEvo:refresh,
     refreshRadio(){if(!inBay&&!cabinet.active())refresh();},
     anchor(id) {
       if(cabinet.active()||cabinet.busy()){
@@ -1274,7 +1310,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     },
     setHover(id) {
       selected = id!=='evo'?id:null;
-      canvas.style.cursor = selected ? (antennas.includes(selected)?'ew-resize':'pointer') : '';
+      canvas.style.cursor = selected ? (antennas.includes(selected)||selected==='evoVolume'?'ew-resize':'pointer') : '';
       refresh();
     },
     setVideo(element) {
@@ -1301,9 +1337,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         let resume=now;
         for(const id of tapeNames.filter(key=>key!==next)){
           const from=startPositions[id];
-          if(from>0){const duration=Math.max(90,from*820);travel.push({id,from,to:0,start:now,duration});resume=Math.max(resume,now+duration);}
+          if(from>0){const duration=Math.max(90,from*timing.vhsOutMs);travel.push({id,from,to:0,start:now,duration});resume=Math.max(resume,now+duration);}
         }
-        if(next && startPositions[next]<1)travel.push({id:next,from:startPositions[next],to:1,start:resume,duration:Math.max(90,(1-startPositions[next])*1020)});
+        if(next && startPositions[next]<1)travel.push({id:next,from:startPositions[next],to:1,start:resume,duration:Math.max(90,(1-startPositions[next])*timing.vhsInMs)});
       }
       inserted=next;refresh();
     },

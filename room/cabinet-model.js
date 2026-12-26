@@ -32,6 +32,14 @@ window.PPK_CABINET_PANELS=[
   [-1.47,-.15,2.2485,1.8515],[-1.47,-.15,1.7885,1.4305],[-1.47,-.15,1.3695,1.0115],
   [-.10,.53,2.2485,1.8515],[-.10,.53,1.7885,1.0115],[-1.47,.53,.9485,.6715]
 ];
+// Each removable board carries four diffused chips. The copper links leave
+// a wider break at the end of each board, also visible on the 2D track.
+window.PPK_CABINET_CELLS = function cabinetCells(x0,x1) {
+  const width=x1-x0-.18, count=Math.max(2,Math.round(width/.208));
+  const step=width/count, pitch=step/4.42;
+  return Array.from({length:count*4},(_,i)=>
+    x0+.09+(Math.floor(i/4)+.5)*step+(i%4-1.5)*pitch);
+};
 window.PPK_CABINET_ART = function cabinetArt(item){
   const canvas=document.createElement('canvas'),kind=item.kind||'cassette';
   const c=canvas.getContext('2d'),accent=/^#[a-f\d]{6}$/i.test(item.color)?item.color:'#a87349';
@@ -79,7 +87,7 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
   const g=new T.Group();
   g.name='Стенд коллекционных находок';
   scene.add(g);g.position.set(5.20,-.268,2.38);g.rotation.y=-Math.PI/2;
-  // A diffuse strip lights the surfaces in its own wooden bay. Use one
+  // A row of emitters lights the surfaces in its own wooden bay. Use one
   // shared dimmer, not six new lights affecting the entire room. This
   // material survives independent hover-material clones and static batching.
   const power=env.shelfPower;
@@ -113,7 +121,9 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
           // A shallow reflector washes the printed tray names and top sign.
           float front=smoothstep(.204,.25,shelfP.z);
           float label=front*(y>2.28 ? .60 : (y<.65 ? .13 : .34));
-          float scatter=edge*reach*(.45+1.6*facing)*step(y,2.251);
+          float nearRail=1.-smoothstep(.0,.105,dy);
+          float scatter=edge*reach*(.45+1.6*facing)*step(y,2.251)
+            *(1.+.16*nearRail*cos((shelfP.x-leftEnd)*126.));
           reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.94,.985,1.)*
             (label+scatter)*shelfPower*smoothstep(.57,.665,y);
         }
@@ -186,19 +196,26 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
     c.fillText('и рассмотреть вблизи.',54,220,w-96);
   },memo);
   box(-.84,.68,.161,.59,.032,.058,brass);
-  // Recessed aluminium channels. A milky diffuser wraps the lower edge
-  // so it can also be seen from below the upper tiers.
-  const diffuser=new T.MeshStandardMaterial({color:0x848887,emissive:0xe9f7ff,roughness:.42});
+  // Dark baffles, nickel collars and small frosted lenses. All chips on all
+  // six rails share a single batch and a single dimmer, including when off.
+  const diffuser=new T.MeshStandardMaterial({color:0xbeb695,emissive:0xd9f4ff,roughness:.53});
   diffuser.onBeforeCompile=shader=>{
     shader.uniforms.shelfPower=power;
     shader.fragmentShader='uniform float shelfPower;\n'+shader.fragmentShader
-      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance*=2.6*shelfPower;');
+      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance*=1.83*shelfPower;');
   };
   for(const [x0,x1,y] of window.PPK_CABINET_PANELS){
     const x=(x0+x1)/2,w=x1-x0-.14;
-    box(x,y-.009,.207,w+.014,.018,.065,iron);
-    box(x,y-.013,.228,w,.013,.028,diffuser).castShadow=false;
-    for(const s of [-1,1])box(x+s*(w*.5-.006),y-.012,.209,.013,.023,.067,black);
+    box(x,y-.011,.209,w+.014,.022,.066,iron);
+    box(x,y-.016,.232,w,.023,.026,black);
+    for(const cx of window.PPK_CABINET_CELLS(x0,x1)){
+      box(cx,y-.017,.232,.033,.020,.030,iron).castShadow=false;
+      box(cx,y-.019,.236,.021,.014,.026,diffuser).castShadow=false;
+    }
+    for(const s of [-1,1]){
+      box(x+s*(w*.5-.006),y-.014,.211,.022,.029,.075,black);
+      box(x+s*(w*.5-.006),y-.015,.249,.009,.009,.004,brass);
+    }
   }
   // Blue-grey steel bedside cabinet. Sloped terminal, drawer pulls and enamel edges.
   const tx=1.32;for(const x of [tx-.49,tx+.49])for(const z of [-.119,.28])box(x,.08,z,.075,.16,.075,iron);

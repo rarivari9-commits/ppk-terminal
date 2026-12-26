@@ -2,6 +2,7 @@
 // is photographed on the same dolly as the live renderer. Share one 2D canvas
 // with the desk; the coordinates used for picking are the coordinates painted.
 window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,refresh}) {
+  const timing=window.PPK_ROOM_MOTION;
   const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
   const ready=im=>im?.complete&&im.naturalWidth>0;
   let content=window.PPKCabinet?.snapshot()||{items:[],page:0,pages:1,lamp:true};
@@ -55,7 +56,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
       if(open)bundle();
     }else {
       const b=bundle();track(b);activeMasks(b.name,lighting().bits);
-      motion={from:progress,to:target,since:null,duration:Math.max(180,1200*Math.abs(target-progress))};
+      motion={from:progress,to:target,since:null,duration:Math.max(230,timing.cabinetMs*Math.abs(target-progress))};
     }
     refresh();
   }
@@ -68,7 +69,8 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
       if(activeMasks(b.name,lighting().bits).some(im=>!im.complete))return;
       motion.since=t;
     }
-    const p=clamp((t-motion.since)/motion.duration,0,1),ease=p*p*(3-2*p);
+    const p=clamp((t-motion.since)/motion.duration,0,1);
+    const ease=motion.to?timing.cabinet(p):1-timing.cabinet(1-p);
     progress=motion.from+(motion.to-motion.from)*ease;
     if(p===1)motion=null;
   }
@@ -141,6 +143,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     };
   }
   const ledCurve=[12,13,14,44,47,48,98,101,103,156,158,159,201,204,205,235,239,241];
+  const cells=window.PPK_CABINET_PANELS.map(([x0,x1])=>window.PPK_CABINET_CELLS(x0,x1));
   function illuminate(c,l,fr,b,p,base){
     const xy=project(l,fr,p);
     function quad(x0,y0,x1,y1,z){
@@ -162,7 +165,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
       shield.addColorStop(0,'#ffffff');shield.addColorStop(1,'#655955');
       c.fillStyle=shield;c.fill();c.restore();
     }
-    for(const [x0,x1,top,bottom] of window.PPK_CABINET_PANELS){
+    for(const [index,[x0,x1,top,bottom]] of window.PPK_CABINET_PANELS.entries()){
       const x=(x0+x1)/2;
       if(b.power){
         c.save();quad(x0,top,x1,bottom);c.clip();
@@ -178,12 +181,18 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
         edge.addColorStop(.84,'#120d0b00');edge.addColorStop(1,'#120d0b77');
         c.globalCompositeOperation='source-over';c.fillStyle=edge;c.fill();c.restore();
       }
-      c.fillStyle=b.power?'#465051':'#131514';quad(x0+.058,top,x1-.058,top-.021,.233);c.fill();
-      c.save();
-      if(b.power){
-        c.shadowBlur=Math.min(13,fr.w*.005);c.shadowColor='#cef2ff';
+      c.fillStyle=b.power?'#586161':'#242927';quad(x0+.058,top,x1-.058,top-.027,.233);c.fill();
+      c.fillStyle='#14191b';quad(x0+.065,top-.005,x1-.065,top-.027,.245);c.fill();
+      c.save();c.beginPath();
+      // Build a single path so the travelling view needs just one soft shadow per rail.
+      for(const cx of cells[index]){
+        c.moveTo(...xy(cx-.011,top-.012,.249));c.lineTo(...xy(cx+.011,top-.012,.249));
+        c.lineTo(...xy(cx+.011,top-.026,.249));c.lineTo(...xy(cx-.011,top-.026,.249));c.closePath();
       }
-      c.fillStyle=b.power?'#effbff':'#333633';quad(x0+.08,top-.006,x1-.08,top-.018,.24);c.fill();
+      if(b.power){
+        c.shadowBlur=Math.min(9,fr.w*.0035);c.shadowColor='#a9eaff';
+      }
+      c.fillStyle=b.power?'#ecfaff':'#75694f';c.fill();
       c.restore();
     }
     c.restore();
@@ -294,8 +303,8 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
       if(opacity<.998)travelFrame(trackImage,l,k0,1,frac,fr,1);
       travelFrame(trackImage,l,k1,0,1-frac,fr,opacity);
       if(progress>.91)still(b.still,(progress-.91)/.09);
-    }else if(previous&&ready(previous.still)&&previous.name===b.name&&t-blendSince<200&&effects){
-      still(previous.still);still(b.still,(t-blendSince)/200);
+    }else if(previous&&ready(previous.still)&&previous.name===b.name&&t-blendSince<420&&effects){
+      still(previous.still);still(b.still,timing.glide((t-blendSince)/420,.41));
     }else{previous=null;still(b.still);}
     if(progress>=.9999)paintShelves(b,l,fr);
     else if(progress>.22){

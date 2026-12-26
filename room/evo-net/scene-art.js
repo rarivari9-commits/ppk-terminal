@@ -118,7 +118,7 @@
       picture(camera,src,'riders');
       if(chosen&&!reduce.matches)ice=source('hoarfrost');
     }else if(id==='winter'&&chosen){
-      next=source('static');forest=source('signal');
+      next=source('wraith');forest=source('signal');
     }else if(id==='depot'&&chosen){
       const album=layer(stage,'memory');
       next=picture(album,extra('heiress'),'second');

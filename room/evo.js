@@ -1,60 +1,3 @@
-// Both cameras use the same low-resolution blue phosphor display. Only a
-// section code and the node positions can leave the personal terminal.
-window.PPKEvoDisplay=(()=>{
-  const canvas=document.createElement('canvas');
-  canvas.width=600;canvas.height=440;
-  const c=canvas.getContext('2d');
-  let revision=0;
-  const pages={home:'СЕТЬ',files:'АРХИВ',team:'РЕЕСТР',health:'СОСТОЯНИЕ',pack:'ИНВЕНТАРЬ',login:'АНКЕТА',trade:'ТОРГОВЛЯ',tasks:'ЗАДАНИЯ',garage:'ТРАНСПОРТ',armory:'ОРУЖИЕ'};
-  function show(page='home',points){
-    if(!Object.hasOwn(pages,page))return;
-    c.setTransform(2,0,0,2,0,0);
-    const warm=['trade','tasks','garage','armory'].includes(page);
-    c.fillStyle=warm?'#201509':'#061522';c.fillRect(0,0,300,220);
-    for(let i=0;i<300;i+=4)for(let j=0;j<220;j+=4){
-      const offset=j-132-33*Math.cos(i*.021)-13*Math.sin(.056*i);
-      c.fillStyle=(warm?'rgba(255,185,88,':'rgba(104,199,255,')+(.055+.52/(1+offset*offset*.0017)*(.55+.45*Math.sin(offset*.39+i*.021)))+')';
-      c.fillRect(i,j,3,3);
-    }
-    c.fillStyle=warm?'#ffdc9b':'#94e3ff';c.textAlign='left';c.font='bold 23px monospace';c.fillText('EVO-5',16,32);
-    c.textAlign='right';c.font='bold 17px monospace';c.fillText(pages[page],282,32);
-    c.fillStyle=warm?'#9c6528':'#367199';c.fillRect(16,43,266,2);
-    c.strokeStyle=warm?'#e7ae65':'#5eafe4';c.lineWidth=2;
-    if(page==='home'){
-      const nodes=Array.isArray(points)&&points.length===7&&points.every(a=>Array.isArray(a)&&a.length===2&&a.every(n=>Number.isFinite(n)&&n>=0&&n<=1))?
-          points:[[.258,.205],[.111,.641],[.395,.708],[.602,.268],[.854,.187],[.646,.702],[.887,.617]];
-      const pos=nodes.map(([x,y])=>[16+x*268,58+y*145]);
-      c.beginPath();for(const [x,y] of pos.slice(0,3))c.lineTo(x,y);c.closePath();c.stroke();
-      c.beginPath();for(const i of [3,4,6,5])c.lineTo(...pos[i]);c.closePath();c.strokeStyle='#e7ae65';c.stroke();c.strokeStyle='#5eafe4';
-      c.fillStyle='#beefff';
-      for(const [i,[x,y]] of pos.entries()){
-        if(i===3){c.fillStyle='#ffdc9b';c.strokeStyle='#e7ae65';}
-        c.beginPath();c.arc(x,y,16,0,Math.PI*2);c.stroke();
-        c.beginPath();c.arc(x,y,10,0,Math.PI*2);c.shadowColor='#63ccff';c.shadowBlur=22;c.fill();c.shadowBlur=0;
-      }
-    }else if(page==='health'||page==='pack'){
-      c.save();c.lineWidth=13;c.lineCap='round';c.strokeStyle='#98dcff';
-      c.beginPath();c.arc(61,74,7,0,Math.PI*2);c.moveTo(61,98);c.lineTo(61,135);
-      for(const side of [-1,1]){
-        c.moveTo(61+side*13,99);c.lineTo(61+side*39,128);
-        c.moveTo(61+side*8,145);c.lineTo(61+side*15,192);
-      }
-      c.stroke();c.restore();
-      c.fillStyle='#5daddd';
-      for(let j=0;j<7;j++){
-        if(page==='pack'){
-          for(let x=0;x<8;x++)c.strokeRect(121+x*20,62+j*20,17,17);
-        }else c.fillRect(128,68+j*19,150-j%3*25,6);
-      }
-    }else{
-      c.fillStyle=warm?'#e7ae65':'#6eb6df';
-      for(let j=0;j<5;j++){c.strokeRect(18,62+j*29,13,13);c.fillRect(46,66+j*29,215-j%3*14,6);}
-    }
-    c.fillStyle='#00081042';for(let j=0;j<220;j+=4)c.fillRect(0,j,300,1);
-    revision++;canvas.dispatchEvent(new Event('paint'));
-  }
-  show();return {show,canvas,get revision(){return revision;}};
-})();
 // EVO-5 on the western end of the workbench. Geometry uses metres, +Z faces the operator.
 window.makeEvoStation = function makeEvoStation(T,scene) {
   const tau=Math.PI*2;
@@ -85,6 +28,8 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   const nickel=coat(0x707b7a,.68,.42),keyIvory=coat(0xc7c7b9,.18),gold=coat(0xdcb65c,.52);
   const orange=coat(0xde6742),stripeGreen=coat(0x56eac5),lime=coat(0xb3c968);
   const greenGlow=new T.MeshBasicMaterial({color:0x88ffd3,toneMapped:false});
+  keyIvory.emissive.setHex(0x28251f);graphite.emissive.setHex(0x060707);
+  silver.emissive.setHex(0x141717);orange.emissive.setHex(0x2a0802);
   blue.roughness=.38;blue.emissive.setHex(0x062237);
   paleBlue.roughness=.42;paleBlue.emissive.setHex(0x072437);
   deepBlue.emissive.setHex(0x031527);
@@ -152,84 +97,113 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
       bevelThickness:bevel,bevelSegments:2,curveSegments:14});
     g.rotateX(-Math.PI/2);mesh(chassis,g,mat,0,y+bevel,0);
   }
-  for(const x of [-.693,.693])for(const z of [-.39,.39]){
-    cyl(chassis,x,.032,z,.048,.053,.064,rubber,20);
-    cyl(chassis,x,.058,z,.049,.048,.021,nickel,20);
+  // Suspended steel subframe, split air intakes and anti-vibration feet.
+  for(const x of [-.694,.694])for(const z of [-.39,.39]){
+    cyl(chassis,x,.026,z,.052,.043,.052,rubber,20);
+    cyl(chassis,x,.052,z,.044,.044,.024,silver,20);
+    cyl(chassis,x,.066,z,.063,.050,.014,graphite,20);
   }
-  casting(.062,.065,1.56,.96,.069,rubber);
+  casting(.063,.066,1.56,.958,.069,rubber);
   casting(.113,.184,1.60,.983,.084,blue);
   casting(.295,.021,1.59,.979,.082,paleBlue);
   casting(.314,.013,1.252,.817,.076,deepBlue,.311,.009);
-  // Raised tricolour tapes follow the deck, bend across the front bevel and
-  // wrap down the enamel, in front of the side air intake.
-  for(const [i,mat] of [stripeGreen,orange,gold].entries()){
-    const z=-.45+i*.034,x=.747-i*.034;
-    const points=[[-.686,.319,z],[x-.048,.319,z],[x,.319,z+.041],[x,.319,.48],[x,.308,.494],[x,.293,.504],[x,.131,.504]];
-    for(let j=1;j<points.length;j++){
-      const a=vec(...points[j-1]),b=vec(...points[j]),mid=a.clone().lerp(b,.5),v=b.sub(a);
-      const m=box(chassis,mid.x,mid.y,mid.z,.032,.005,v.length()+.002,mat);
-      if(v.y)m.rotation.x=-Math.atan2(v.y,v.z);
-      else m.rotation.y=Math.atan2(v.x,v.z);
-    }
-    // Same stripes on the raised deck behind the bore.
-    if(i>0)box(chassis,-.28,.328,z,.686,.002,.031,mat);
-  }
-  for(const x of [-.743,.638])for(const z of [-.35,.392]){
-    const bolt=cyl(chassis,x,.319,z,.013,.013,.011,nickel,12);
-    box(chassis,x,.325,z,.017,.002,.003,rubber).rotation.y=x>0?.7:-.3;
-  }
-  // Sloped, recessed control block with a keyed return spring under each cap.
-  const fascia=group(chassis,-.033,.207,.506);fascia.rotation.x=-.37;
-  const fasciaPlate=group(fascia,0,0,.026);fasciaPlate.rotation.x=Math.PI/2;
-  panel(fasciaPlate,0,0,0,1.316,.043,.175,.038,graphite);
-  panel(fasciaPlate,.095,.023,.005,.822,.015,.136,.021,rubber);
-  for(let i=0;i<6;i++){
-    const x=-.253+i*.125,id='key'+(i+1);
-    const key=group(evo);controls[id]=keys[id]=key;
-    key.position.set(x,.201,.553);key.rotation.x=.40;
-    const cap=i===5?orange:keyIvory;
-    panel(key,0,0,.032,.114,.044,.116,.025,cap);
-    panel(key,0,.022,.03,.100,.009,.099,.022,cap);
-    for(let j=0;j<3;j++)box(key,0,.027,.049+j*.009,.046-j*.007,.003,.003,i===5?gold:silver);
-    key.userData.tooltipAnchor=vec(0,.009,.055);
-    box(fascia,x+.033,-.006,.052,.118,.074,.019,rubber);
-  }
-  const keyRest=Object.fromEntries(Object.keys(keys).map(k=>[k,0]));
-  const keyDepth={...keyRest};
-  function positionKey(id,d){
-    const key=keys[id];
-    key.position.z=.553-.014*d;key.position.y=.201-.011*d;
-    key.rotation.x=.40+.235*d;
-  }
-  function setKey(id,depth){
-    if(!keys[id])return;
-    keyRest[id]=Math.max(0,Math.min(1,depth));
-  }
-  const legends=texture(1024,64,(c,w,h)=>{
-    c.fillStyle='#e7e5cd';c.font='bold 34px monospace';c.textAlign='center';
-    ['▷','□','◁◁','▷▷','АI','MANU'].forEach((a,i)=>c.fillText(a,(i+.5)*w/6,43));
-  });
-  decal(fascia,.093,.052,.058,.75,.035,legends);
   for(const side of [-1,1]){
-    for(let j=0;j<20;j++)box(chassis,side*(.157+j*.025),.091,.487,.012,.030,.006,graphite).rotation.z=-.31;
-    const jack=cyl(fascia,side*.611,.037,.048,.011,.011,.006,nickel,10);jack.rotation.x=Math.PI/2;
+    panel(chassis,side*.398,.092,.478,.428,.042,.023,.005,graphite);
+    for(let i=0;i<23;i++)box(chassis,side*(.205+i*.0176),.092,.492,.009,.033,.007,rubber).rotation.z=-.29;
+    for(const z of [-.334,.342])box(chassis,side*.813,.212,z,.004,.161,.004,deepBlue);
+    for(let i=0;i<4;i++)cyl(chassis,side*(.018+i*.034),.091,.482,.007,.007,.013,nickel,10).rotation.x=Math.PI/2;
   }
-  const knob=group(fascia,-.54,-.003,.045);knob.rotation.x=Math.PI/2;
+  // One continuous strip of enamel per circuit, including the return over the front edge.
+  const stripeMaterials=[stripeGreen,orange,gold];
+  for(const [i,mat] of stripeMaterials.entries()){
+    const z=-.46+i*.032,x=.76-i*.032;
+    const points=[[-.704,.318,z],[-.65,.318,z],[-.60,.329,z],[-.07,.329,z],[.01,.329,z-.02],[.64,.329,z-.02],
+      [x,.329,z+.065],[x,.329,.09],[x-.048,.329,.161],[x-.209,.329,.288],[x-.169,.33,.396],
+      [.682-i*.032,.318,.459],[.712-i*.032,.309,.493],[.712-i*.032,.294,.505],[.712-i*.032,.126,.505]];
+    const path=new T.CatmullRomCurve3(points.map(p=>vec(...p)),false,'centripetal');
+    const strip=[],index=[];
+    for(let j=0;j<=96;j++){
+      const v=path.getPoint(j/96),t=path.getTangent(j/96);
+      const n=(j>79?vec(1,0,0):vec(t.z,0,-t.x).normalize()).multiplyScalar(.0158);
+      strip.push(...v.clone().sub(n).toArray(),...v.add(n).toArray());
+      if(j){const k=j*2;index.push(k-2,k,k-1,k-1,k,k+1);}
+    }
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(strip,3));geo.setIndex(index);geo.computeVertexNormals();
+    const tape=mat.clone();tape.side=T.DoubleSide;tape.emissive.copy(mat.color).multiplyScalar(.22);
+    mesh(chassis,geo,tape).castShadow=false;
+  }
+  function screw(g,x,y,z){
+    cyl(g,x,y,z,.009,.01,.004,nickel,10);
+    box(g,x,y+.0024,z,.013,.001,.002,rubber).rotation.y=(x+z)*4;
+  }
+  for(const x of [-.739,.729])for(const z of [-.351,.399])screw(chassis,x,.318,z);
+  const state=PPKEvoDisplay.panel;
+  const strokeParts=[];
+  function button(id,parent,x,y,z,axis='y'){
+    const obj=controls[id]=group(parent,x,y,z);
+    obj.userData.tooltipAnchor=vec(0,.01,0);
+    strokeParts.push({id,obj,axis,rest:obj.position[axis]});return obj;
+  }
+  // Sloped fascia. Interactive parts are siblings of the batched casing to retain their hit targets.
+  const fascia=group(evo,-.038,.206,.502);fascia.rotation.x=-.415;
+  const face=group(fascia,0,0,.027);face.rotation.x=Math.PI/2;
+  panel(face,0,0,0,1.335,.053,.192,.044,graphite);
+  panel(face,.097,.025,.003,.878,.023,.166,.019,rubber);
+  panel(face,.097,.036,.009,.858,.009,.135,.012,graphite);
+  const pitch=.119;
+  for(let i=0;i<7;i++){
+    const x=.097+(i-3)*pitch,id='key'+(i+1),cap=i===6?orange:keyIvory;
+    panel(face,x,.041,.013,.115,.012,.12,.011,rubber);
+    const key=keys[id]=controls[id]=group(fascia,x,.024,.076);
+    key.userData.tooltipAnchor=vec(0,.02,.055);
+    box(key,0,-.015,.009,.092,.035,.057,nickel);
+    cyl(key,0,.002,0,.02,.02,.099,graphite,14).rotation.z=Math.PI/2;
+    panel(key,0,.004,.048,.109,.032,.136,.038,cap);
+    panel(key,0,.021,.047,.099,.009,.122,.034,cap);
+    for(let a=0;a<2;a++)for(let b=0;b<3;b++)
+      cyl(key,(b-1)*.018,.027,.077+a*.014,.0045,.004,.0035,cap,8);
+    box(key,-.042,.027,.039,.002,.001,.04,i===6?gold:silver);
+  }
+  const keyRest=Object.fromEntries(Object.keys(keys).map(k=>[k,0])),keyDepth={...keyRest};
+  function positionKey(id,d){
+    const key=keys[id];key.position.y=.024-.009*d;key.rotation.x=.392+.265*d;
+  }
+  function setKey(id,depth){if(keys[id])keyRest[id]=Math.max(0,Math.min(1,depth));}
+  const legends=texture(1024,64,(c,w,h)=>{
+    c.textAlign='center';c.font='bold 43px monospace';
+    ['▶','Ⅱ','◀◀','▶▶','AI','MANU','◼'].forEach((a,i)=>{
+      c.fillStyle=i===6?'#ff7850':'#fff8df';c.fillText(a,(i+.5)*w/7,49);
+    });
+  });
+  decal(face,.097,.044,-.066,pitch*7,.037,legends,true);
+  for(const x of [-.627,.621])screw(face,x,.028,-.033);
+  const scale=texture(256,256,c=>{
+    c.translate(128,128);c.fillStyle='#efeede';
+    for(let j=-12;j<=12;j++){c.save();c.rotate(j*.19);c.fillRect(-2,-124,4,j%3===0?16:9);c.restore();}
+  });
+  decal(face,-.534,.029,.008,.179,.179,scale,true);
+  const knob=controls.evoVolume=group(fascia,-.534,-.008,.061);knob.rotation.x=Math.PI/2;
+  knob.userData.tooltipAnchor=vec(0,.08,0);
   cyl(knob,0,.009,0,.066,.070,.019,nickel,40);
   cyl(knob,0,.044,0,.060,.062,.060,rubber,40);
-  for(let i=0;i<28;i++)box(knob,.060*Math.cos(i*tau/28),.043,.060*Math.sin(i*tau/28),.004,.047,.004,graphite);
-  cyl(knob,0,.078,0,.051,.056,.014,silver,40);
-  cyl(knob,0,.085,0,.035,.038,.003,keyIvory,40);
-  box(knob,-.014,.088,.024,.006,.003,.031,graphite).rotation.y=-.62;
+  for(let i=0;i<32;i++)box(knob,.060*Math.cos(i*tau/32),.043,.060*Math.sin(i*tau/32),.004,.047,.004,graphite);
+  cyl(knob,0,.078,0,.055,.059,.014,silver,40);
+  cyl(knob,0,.085,0,.039,.04,.003,keyIvory,40);
+  ring(knob,0,.087,0,.032,.001,graphite);
+  box(knob,0,.088,-.03,.008,.004,.041,graphite);
+  box(knob,0,.091,-.042,.004,.003,.014,ruby);
+  const led=new T.MeshBasicMaterial({color:0xff4320,toneMapped:false});
   for(let i=0;i<2;i++){
-    const control=group(fascia,-.414,.033-.065*i,.054);control.rotation.x=Math.PI/2;
-    cyl(control,0,0,0,.030,.032,.018,rubber,24);
-    ring(control,0,.011,0,.015,.0018,i?nickel:orange,.1,5.55);
-    if(!i)box(control,.009,.012,.003,.017,.002,.004,ruby);
+    const control=button(i?'evoAuto':'evoPower',fascia,-.406,.039-.076*i,.059,'z');control.rotation.x=Math.PI/2;
+    cyl(control,0,.004,0,.032,.035,.017,rubber,28);
+    cyl(control,0,.014,0,.027,.029,.009,graphite,28);
+    if(!i){ring(control,0,.02,0,.015,.002,led,2.07,tau-1);box(control,0,.02,-.013,.004,.003,.018,led);}
+    else decal(control,0,.02,0,.049,.022,ink('AUTO',70),true);
   }
-  panel(chassis,.080,.329,.391,.49,.014,.046,.013,silver);
-  decal(chassis,.08,.337,.39,.458,.043,ink('EVO-5    //    SCAN    EW 5000   ▏▊▏▍▎',48,'#18262f'),true);
-  const badge=decal(chassis,-.814,.213,.137,.457,.107,ink('EW  5000  /  EVO-5',60));
+  panel(chassis,.095,.33,.396,.439,.009,.042,.012,silver);
+  decal(chassis,.095,.336,.396,.42,.035,ink('EVO-5    //    SCAN    EW 5000   ▏▊▏▍▎',55,'#132932'),true);
+  const badge=decal(chassis,-.814,.218,.088,.442,.105,ink('EW  5000  /  EVO-5',68));
   badge.rotation.y=-Math.PI/2;
   // Hinged radio paddles bolt to the rear wall, clear of the card socket.
   for(const [i,x] of [-.654,-.092].entries()){
@@ -259,71 +233,79 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
       const pin=cyl(cheek,0,.032,z,.013,.013,.013,nickel,12);pin.rotation.z=Math.PI/2;
     }
   }
-  panel(chassis,-.055,.334,.286,.475,.014,.119,.018,graphite);
-  panel(chassis,-.055,.346,.286,.451,.011,.097,.016,deepBlue);
-  for(let j=0;j<9;j++)box(chassis,-.228+j*.044,.354,.286,.022,.004,.047,graphite);
-  const readHead=group(chassis,-.251,.361,.39);readHead.rotation.x=1.13;
-  panel(chassis,-.251,.337,.39,.113,.025,.113,.023,graphite);
-  cyl(readHead,0,.051,0,.009,.011,.011,ruby,18);
-  cyl(readHead,0,0,0,.044,.05,.055,rubber,24);
-  cyl(readHead,0,.031,0,.031,.036,.017,nickel);
-  cyl(readHead,0,.043,0,.024,.024,.009,coat(0xa6432b,.28,.22));
-  // An inclined monochrome service display, LCD bars cut into a dark hood.
-  const lcd=group(chassis,-.583,.415,.133);lcd.rotation.x=.395;
-  // A sloping pedestal supports the back of the screen down to the lid.
-  const supportProfile=new T.Shape(),depthFront=.157,depthBack=-.159;
-  const underside=z=>lcd.position.y-.026/Math.cos(lcd.rotation.x)-z*Math.tan(lcd.rotation.x);
-  supportProfile.moveTo(-depthFront,.308);
-  supportProfile.lineTo(-depthBack,.308);
-  supportProfile.lineTo(-depthBack,underside(depthBack));
-  supportProfile.lineTo(-depthFront,underside(depthFront));supportProfile.closePath();
-  const support=new T.ExtrudeGeometry(supportProfile,{depth:.304,bevelEnabled:false});
-  support.rotateY(Math.PI/2);mesh(chassis,support,deepBlue,lcd.position.x-.152,0,lcd.position.z);
-  panel(lcd,0,0,0,.346,.057,.414,.038,blue);
-  panel(lcd,0,.029,-.021,.312,.019,.315,.019,graphite);
-  for(let j=0;j<8;j++)box(lcd,-.067+j*.019,.034,-.192,.01,.004,.014,rubber);
-  for(let i=0;i<3;i++)ring(chassis,-.574,.33,.41,.018+i*.009,.0015,keyIvory,.6,1.94);
-  panel(chassis,-.574,.33,.413,.048,.006,.023,.005,silver);
-  panel(lcd,0,.040,-.021,.297,.020,.282,.019,rubber);
-  const lcdMap=new T.CanvasTexture(PPKEvoDisplay.canvas);
-  lcdMap.colorSpace=T.SRGBColorSpace;lcdMap.anisotropy=4;
-  PPKEvoDisplay.canvas.addEventListener('paint',()=>{lcdMap.needsUpdate=true;});
-  const glass=decal(lcd,0,.052,-.021,.269,.252,lcdMap,true,true);
-  controls.evoScreen=glass;glass.userData.tooltipAnchor=vec(0,0,0);
-  // Unpowered glass reflects the room. The display traces and edge light
-  // share the circuit, so neither is visible while the contact is open.
-  const litGlass=glass.material;
-  const reflection=texture(128,128,c=>{
-    const grad=c.createLinearGradient(0,0,128,118);
-    grad.addColorStop(0,'#4b5860');grad.addColorStop(.34,'#303c42');
-    grad.addColorStop(.54,'#262f35');grad.addColorStop(1,'#192125');
-    c.fillStyle=grad;c.fillRect(0,0,128,128);
-  });
-  const coldGlass=new T.MeshStandardMaterial({map:reflection,color:0x858e8e,metalness:.12,roughness:.31});
-  glass.userData.highlightMeshes=[];
-  const gasket=texture(512,440,c=>{
-    c.strokeStyle='#82d5ff';c.shadowColor='#259ae6';c.lineJoin='round';
-    for(const blur of [24,10,3]){
-      c.shadowBlur=blur;c.globalAlpha=blur===3?.9:.76;c.lineWidth=blur===3?2.9:4.6;
-      c.beginPath();c.roundRect(68,68,376,304,8);c.stroke();
+  // Short-range induction pad. The side-by-side radio arcs are inlaid in the lid.
+  const pad=button('evoPad',evo,-.588,.33,.383);
+  panel(pad,0,0,0,.273,.012,.147,.029,deepBlue);
+  panel(pad,0,.006,0,.266,.007,.14,.026,blue);
+  const mark=texture(404,200,(c,w,h)=>{
+    c.strokeStyle='#e3f7de';c.lineWidth=4;c.lineCap='round';
+    c.translate(w*.5,h*.5);
+    for(let i=0;i<2;i++){
+      for(let j=0;j<3;j++){c.beginPath();c.arc(0,0,53+j*15,-.65,.65);c.stroke();}
+      for(const sign of [-1,1]){c.beginPath();c.moveTo(143,sign*72);c.lineTo(170,sign*72);c.lineTo(170,sign*49);c.stroke();}
+      c.rotate(Math.PI);
     }
+    c.fillStyle='#edebdc';c.fillRect(-28,-15,56,30);
+    c.fillStyle='#5180aa';c.fillRect(-28,-10,56,6);
   });
-  const glow=decal(lcd,0,.056,-.021,.383,.365,gasket,true,true);
-  glow.userData.passthrough=true;glow.material.depthWrite=false;glow.receiveShadow=false;
+  decal(pad,0,.011,0,.249,.119,mark,true);
+  // Hooded IR sensor, alternating rings behind the smoked outer glass.
+  const scanner=button('evoScanner',evo,-.315,.338,.357);
+  panel(scanner,0,0,0,.162,.018,.155,.026,deepBlue);
+  const head=group(scanner,0,.049,-.015);head.rotation.x=1.03;
+  cyl(head,0,0,0,.050,.055,.064,graphite);
+  cyl(head,0,.033,0,.043,.045,.009,rubber);
+  ring(head,0,.038,0,.039,.003,nickel);
+  cyl(head,0,.037,0,.033,.033,.004,coat(0x56180f,.32,.13));
+  const ir=new T.MeshBasicMaterial({color:0xe54012,toneMapped:false});
+  ring(head,0,.04,0,.018,.002,ir);
+  const pupil=mesh(head,new T.SphereGeometry(.014,16,8),ir,0,.04,0);pupil.scale.y=.35;
+  for(const s of [-1,1])screw(scanner,s*.064,.01,.036);
+  decal(scanner,0,.012,.065,.09,.019,ink('IR  SCAN',73),true);
+  // Rocker on its own two rails. The two trim switches and reset bar lie in the stripe field.
+  const toggle=controls.evoHinge=group(evo,.629,.34,.175);
+  panel(toggle,0,0,0,.211,.014,.063,.021,rubber);
+  const slider=group(toggle);
+  panel(slider,0,.014,0,.155,.022,.053,.021,keyIvory);
+  for(const side of [-1,1])screw(slider,side*.063,.025,0);
+  decal(slider,0,.026,0,.108,.037,texture(288,80,c=>{
+    c.font='bold 43px monospace';c.fillStyle='#283541';c.fillText('OFF   ON',39,57);
+    for(let i=0;i<2;i++){c.fillStyle=i?'#0c996c':'#d94c27';c.fillText(i?'▶':'◀',i?249:2,56);}
+  }),true);
+  for(let i=0;i<2;i++){
+    const aux=button(i?'evoBrighter':'evoDimmer',evo,.494+i*.134,.339,.274);
+    cyl(aux,0,0,0,.035,.038,.015,graphite,20);cyl(aux,0,.012,0,.027,.029,.019,silver,20);
+    box(aux,0,.023,0,.024,.002,.004,rubber);if(i)box(aux,0,.023,0,.004,.002,.023,rubber);
+  }
+  const flat=button('evoReset',evo,.467,.34,.367);
+  panel(flat,0,0,0,.157,.012,.053,.018,rubber);
+  panel(flat,0,.01,0,.135,.017,.041,.013,keyIvory);
+  box(flat,0,.02,0,.094,.001,.005,nickel);
+  // Sensor status display on a wedge casting. The glass is independent of the three page keys.
+  const lcd=group(chassis,-.592,.421,.047);lcd.rotation.x=.446;
+  const profile=new T.Shape();
+  profile.moveTo(-.176,.31);profile.lineTo(.18,.31);profile.lineTo(.18,.472);profile.lineTo(-.176,.316);profile.closePath();
+  const support=new T.ExtrudeGeometry(profile,{depth:.30,bevelEnabled:false});
+  support.rotateY(Math.PI/2);mesh(chassis,support,deepBlue,lcd.position.x-.15,0,lcd.position.z);
+  panel(lcd,0,0,0,.346,.065,.443,.045,blue);
+  panel(lcd,0,.033,-.027,.307,.022,.342,.024,deepBlue);
+  panel(lcd,0,.045,-.024,.29,.012,.314,.021,rubber);
+  for(let j=0;j<8;j++)box(lcd,-.067+j*.019,.054,-.187,.012,.005,.012,silver).rotation.y=-.35;
+  for(const x of [-.149,.149])for(const z of [-.164,.136])screw(lcd,x,.037,z);
+  const map=new T.CanvasTexture(PPKEvoDisplay.canvas);
+  map.colorSpace=T.SRGBColorSpace;map.generateMipmaps=false;map.minFilter=T.LinearFilter;
+  PPKEvoDisplay.canvas.addEventListener('paint',()=>{map.needsUpdate=true;});
+  const glass=decal(lcd,0,.052,-.023,.266,.285,map,true,true);
+  controls.evoLCD=glass;glass.userData.highlightMeshes=[];
+  for(let i=0;i<3;i++){
+    const item=button('evoTab'+i,lcd,(i-1)*.093,.037,.172);
+    panel(item,0,0,0,.078,.01,.029,.013,graphite);
+    panel(item,0,.007,0,.064,.012,.02,.009,silver);
+  }
+  const coldGlass=coat(0x1d3039,.36,.19),brightGlass=glass.material;
   let lcdOn=false;
-  function setScreenPower(powered){
-    lcdOn=!!powered;
-    glass.material=lcdOn?litGlass:coldGlass;
-    glow.visible=lcdOn;
-    setScreenHover(0);
-  }
-  function setScreenHover(level){
-    if(!lcdOn)return;
-    const intensity=Math.max(0,Math.min(1,level));
-    litGlass.color.setScalar(.60+intensity*.75);
-    glow.material.opacity=.11+.89*intensity;
-  }
-  for(let i=0;i<3;i++)panel(lcd,-.087+i*.087,.036,.161,.064,.014,.023,.008,silver);
+  function setScreenPower(on){lcdOn=!!on;}
+  function setScreenHover(level){brightGlass.color.setScalar(.91+.32*(level||0));}
   // Open-centred receptacle: the gold fingers travel between four metal
   // rails, with the dark cavity floor below the seated tip.
   const dockX=-.374,dockZ=-.199,dockTop=.385;
@@ -335,138 +317,13 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   box(chassis,dockX-.052,.386,dockZ,.007,.002,.043,orange);
   decal(chassis,dockX,.331,dockZ+.078,.152,.04,ink('ЧД  /  INPUT',60),true);
   box(chassis,dockX,.352,dockZ,.059,.006,.016,rubber);
-  // Deep, open projector well with a silver race and inspection slots.
-  const liner=new T.CylinderGeometry(.301,.301,.268,64,1,true);
-  liner.scale(-1,1,1);
-  const bore=mesh(chassis,liner,graphite,cx,.191,cz);
-  bore.material.side=T.DoubleSide;
-  cyl(chassis,cx,.061,cz,.305,.302,.015,rubber,56);
-  ring(chassis,cx,.326,cz,.311,.011,nickel);ring(chassis,cx,.328,cz,.328,.004,gold);
-  for(let i=0;i<36;i++){
-    const a=i*tau/36;
-    box(chassis,cx+.304*Math.sin(a),.298,cz+.304*Math.cos(a),.014,.041,.01,rubber).rotation.y=a;
-  }
-  const post=group(evo,cx,0,cz),platform=group(post);
-  cyl(platform,0,0,0,.282,.273,.024,deepBlue,48);
-  ring(platform,0,.012,0,.255,.014,silver);
-  ring(platform,0,.013,0,.209,.004,graphite);
-  cyl(platform,0,.02,0,.123,.145,.031,rubber,36);
-  // Independent pivoting struts, always spanning the same two hinge axes.
-  const collar=group(post),carriage=group(collar,0,-.106,0),links=[];
-  panel(carriage,0,0,0,.324,.046,.132,.034,nickel);
-  for(const side of [-1,1]){
-    const link=group(post);links.push(link);
-    panel(link,0,0,0,.054,1,.088,.018,silver);
-    box(link,side*.028,0,0,.004,.74,.032,nickel);
-    const strut=cyl(link,0,0,-.079,.013,.013,1,graphite,12);
-    for(const [g,z,y] of [[platform,.065,.052],[carriage,-.025,-.028]]){
-      const pin=cyl(g,side*.068,y,z,.041,.041,.080,graphite,20);pin.rotation.z=Math.PI/2;
-      const hub=cyl(g,side*.111,y,z,.025,.025,.01,silver,20);hub.rotation.z=Math.PI/2;
-    }
-  }
-  const halves=[];
-  for(const side of [-1,1]){
-    const moving=group(collar,side*.078,.005,0);
-    const skin=group(moving,-side*.078,0,0);skin.scale.setScalar(.942);
-    // Three.js spherical longitude has x=-cos(phi); each piece covers one side of X=0.
-    const lon=side<0?-Math.PI/2:Math.PI/2;
-    const shell=new T.SphereGeometry(.303,36,26,lon,Math.PI,.256,Math.PI*.82);
-    const casing=mesh(skin,shell,blue);
-    const seam=side>0?-Math.PI/2:Math.PI/2;
-    for(const [outer,inner,y,mat] of [[.093,.078,.297,gold],[.078,.055,.299,silver],[.056,.045,.295,rubber]]){
-      const trim=mesh(skin,new T.RingGeometry(inner,outer,30,1,seam,Math.PI),mat,0,y,0);
-      trim.rotation.x=-Math.PI/2;
-    }
-    for(const theta of [.42,.465]){
-      const r=.304*Math.sin(theta);
-      ring(skin,0,.304*Math.cos(theta),0,r,.0018,deepBlue,seam,Math.PI);
-    }
-    const liner=mesh(skin,new T.SphereGeometry(.291,32,24,lon,Math.PI,.249,Math.PI*.823),graphite);liner.material.side=T.DoubleSide;
-    const rim=cyl(skin,0,.288,0,.084,.091,.023,gold,30);
-    // Replace full collar with a matching half-sector opening.
-    rim.geometry.dispose();rim.geometry=new T.CylinderGeometry(.084,.091,.023,22,1,true,side>0?0:Math.PI,Math.PI);
-    for(const f of [-1,1]){
-      const pts=[];
-      for(let j=0;j<=20;j++){
-        const a=.257+(Math.PI*.82)*j/20;
-        pts.push(vec(0,.301*Math.cos(a),f*.301*Math.sin(a)));
-      }
-      mesh(skin,new T.TubeGeometry(new T.CatmullRomCurve3(pts),24,.006,6,false),nickel);
-    }
-    for(let i=0;i<4;i++){
-      const a=.64+i*.135,b=side*(.04+.165*i);
-      const pos=vec(side*.302*Math.sin(a)*Math.cos(b),.302*Math.cos(a),.302*Math.sin(a)*Math.sin(b));
-      const hole=mesh(skin,new T.CircleGeometry(.006,9),graphite,pos.x,pos.y,pos.z);
-      hole.quaternion.setFromUnitVectors(vec(0,0,1),pos.normalize());
-    }
-    for(const phi of [lon+.18,lon+Math.PI-.18]){
-      const line=[];
-      for(let i=0;i<=14;i++){
-        const theta=.51+i*.134;
-        line.push(vec(-.304*Math.cos(phi)*Math.sin(theta),.304*Math.cos(theta),.304*Math.sin(phi)*Math.sin(theta)));
-      }
-      mesh(skin,new T.TubeGeometry(new T.CatmullRomCurve3(line),16,.0018,4,false),deepBlue);
-    }
-    for(let j=0;j<7;j++){
-      const phi=lon+.35+j*.295,theta=.62;
-      const v=vec(-Math.cos(phi)*Math.sin(theta),Math.cos(theta),Math.sin(phi)*Math.sin(theta));
-      const screw=mesh(skin,new T.CircleGeometry(.0055,9),nickel,v.x*.304,v.y*.304,v.z*.304);
-      screw.quaternion.setFromUnitVectors(vec(0,0,1),v);
-    }
-    const lip=mesh(skin,new T.SphereGeometry(.305,32,2,lon,Math.PI,.256,.105),silver);
-    lip.material.side=T.DoubleSide;
-    // The curved interior rails turn into a visible yoke as the shells separate.
-    for(const z of [-.09,.07]){
-      rod(skin,[side*.057,-.144,z],[side*.238,-.068,z],.012,nickel);
-      const pivot=cyl(skin,side*.22,-.077,z,.027,.027,.021,silver,18);
-      pivot.rotation.x=Math.PI/2;
-    }
-    // Factory alignment witness and painted double-chevron on each outside cheek.
-    const mark=texture(160,112,(c)=>{
-      c.strokeStyle='#f4e5ba';c.lineWidth=6;c.beginPath();c.arc(80,34,22,.12,5.9);c.stroke();
-      c.fillStyle='#ec9459';c.fillRect(76,4,7,12);
-      c.lineWidth=7;c.strokeStyle='#ec9459';
-      for(const x of [54,80,106]){c.beginPath();c.moveTo(x,71);c.lineTo(x-11,81);c.lineTo(x,91);c.stroke();}
-    });
-    const outward=vec(side*.64,.28,.71).normalize(),at=outward.clone().multiplyScalar(.306);
-    const insignia=decal(skin,at.x,at.y,at.z,.089,.066,mark);
-    insignia.quaternion.setFromUnitVectors(vec(0,0,1),outward);
-    halves.push(moving);
-  }
-  const optic=group(collar);
-  const head=group(optic);head.rotation.x=-.36;
-  mesh(head,new T.SphereGeometry(.127,30,20),graphite,0,.002,-.028);
-  const hoop=mesh(head,new T.TorusGeometry(.123,.007,8,40),nickel,0,0,-.021);hoop.rotation.y=.76;
-  const barrel=group(head);barrel.rotation.x=Math.PI/2;
-  cyl(barrel,0,-.020,0,.114,.094,.132,graphite);
-  cyl(barrel,0,.045,0,.101,.110,.024,nickel);cyl(barrel,0,.062,0,.080,.084,.017,rubber);
-  cyl(barrel,0,.073,0,.061,.067,.010,stripeGreen);
-  const aperture=group(collar,0,.263,0);
-  cyl(aperture,0,0,0,.043,.039,.025,rubber,28);
-  ring(aperture,0,.013,0,.036,.0025,stripeGreen);
-  const coverGlass=mesh(aperture,new T.SphereGeometry(.029,18,8),stripeGreen,0,.008,0);coverGlass.scale.y=.35;
-  const lens=mesh(barrel,new T.SphereGeometry(.05,24,14),greenGlow,0,.081,0);lens.scale.y=.52;
-  const pupil=cyl(barrel,0,.106,0,.021,.023,.008,stripeGreen,28);
-  const focus=cyl(barrel,0,.112,0,.010,.013,.005,greenGlow,20);
-  const fork=group(optic);
-  for(const s of [-1,1]){
-    rod(fork,[s*.104,-.099,-.035],[s*.111,-.007,.008],.014,nickel);
-    const bearing=cyl(fork,s*.110,-.005,.006,.028,.028,.021,graphite);bearing.rotation.z=Math.PI/2;
-  }
-  // Split jaw extension rails under the gimbal. The optical axis stays
-  // centred while the two shells travel on opposite lead screws.
-  const sliders=[];
-  for(const side of [-1,1]){
-    const slider=group(collar);sliders.push(slider);
-    panel(slider,0,0,0,.17,.028,.052,.014,silver);
-    const pivot=cyl(slider,side*.074,0,.034,.022,.022,.02,graphite,20);pivot.rotation.x=Math.PI/2;
-  }
-  for(let i=0;i<12;i++){
-    const a=tau*i/12;
-    box(barrel,.091*Math.cos(a),.057,.091*Math.sin(a),.006,.004,.012,silver).rotation.y=-a;
-  }
-  ring(barrel,0,.085,0,.055,.002,greenGlow);
-  const glint=mesh(barrel,new T.SphereGeometry(.009,12,8),keyIvory,-.022,.104,-.015);
+
+  const mechanism=window.makeEvoGimbal(T,{evo,cx,cz});
+  // Aim for the centre of the virtual screen at the start of the full-screen dolly.
+  const focus=controls.evoScreen=group(evo,.24,1.202,-.01);
+  focus.rotation.set(-.48,-.4,0,'YXZ');
+  focus.userData.pickBounds={min:[-.01,-.01,-.01],max:[.01,.01,.01]};
+  focus.userData.tooltipAnchor=vec(0,0,0);
   // The carrier is one thin, faceted solid. The top artwork belongs to its
   // actual face, so no nearly coplanar plates compete for the same pixels.
   const dataCup=group(scene);dataCup.name='Чашка данных';
@@ -584,49 +441,6 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   box(cap,0,-.014,0,.048,.002,.015,rubber);
   for(let n=0;n<5;n++)box(cap,-.016+n*.008,-.015,0,.004,.001,.012,gold);
   dataCup.userData.highlightMeshes=[];
-  // Hologram is part of the projected scene; no HUD or tutorial-dependent DOM.
-  const holo=group(evo,cx,1.085,cz+.008);
-  const message=texture(1024,276,(c,w,h)=>{
-    const cX=w/2;
-    c.textAlign='center';c.textBaseline='middle';
-    // Optical reticle, broken rings and registration marks frame the two-line receipt.
-    const halo=c.createRadialGradient(512,135,10,512,135,410);halo.addColorStop(0,'rgba(19,114,86,.36)');halo.addColorStop(1,'rgba(24,118,94,0)');
-    c.fillStyle=halo;c.fillRect(0,0,w,h);
-    c.strokeStyle='rgba(112,255,203,.68)';c.lineWidth=3;
-    for(const side of [-1,1]){
-      const edge=cX+side*310;c.beginPath();c.moveTo(edge-side*56,42);c.lineTo(edge,42);c.lineTo(edge+side*20,64);c.stroke();
-      c.beginPath();c.moveTo(edge-side*64,225);c.lineTo(edge,225);c.lineTo(edge+side*16,210);c.stroke();
-      for(let j=0;j<4;j++){c.globalAlpha=1-j*.17;c.fillStyle='#79ffc1';c.fillRect(edge-side*(12+j*13),236,7,3);}
-      c.globalAlpha=1;
-    }
-    c.font='bold 60px monospace';c.shadowColor='#1ff9ae';c.shadowBlur=6;c.fillStyle='#adffdb';
-    c.fillText('ЧД КОНВОИРА',cX,97,w-140);
-    c.font='bold 82px Arial,sans-serif';c.fillStyle='#cbfff0';c.fillText('ПРИНЯТА',cX,176,w-140);
-    c.shadowBlur=0;
-    c.globalCompositeOperation='destination-out';c.fillStyle='rgba(0,0,0,.105)';
-    for(let y=0;y<h;y+=5)c.fillRect(0,y,w,1);
-  });
-  const uniforms={map:{value:message},clock:{value:0},on:{value:0},level:{value:0}};
-  const labelMat=new T.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:T.DoubleSide,toneMapped:false,
-    vertexShader:'varying vec2 st; void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`uniform sampler2D map; uniform float clock,on,level; varying vec2 st;
-      void main(){
-        float y=st.y;
-        float tracking=exp(-65.*abs(y-fract(clock*.29+.27)));
-        float wobble=(sin(y*13.+clock*2.)*.0027+tracking*.012*sin(clock*17.))*on;
-        vec2 p=st+vec2(wobble,.003*on*sin(clock*1.7+st.x*6.));
-        vec4 src=texture2D(map,p);
-        float echo=texture2D(map,p+vec2(.005+tracking*.004,0.)*on).a*.27*on;
-        float a=max(echo,src.a)*level;
-        if(a<.008)discard;
-        gl_FragColor=vec4(mix(vec3(.18,.85,.79),src.rgb,src.a/max(src.a+echo,.01))*(1.+tracking*.11*on),a);
-      }`});
-  const label=mesh(holo,new T.PlaneGeometry(1.23,.332),labelMat,0,.082,0);
-  label.name="EVO floating receipt";label.userData.passthrough=true;
-  label.rotation.x=-.07;label.castShadow=false;label.receiveShadow=false;
-  const rayMat=new T.MeshBasicMaterial({color:0x67ffb3,transparent:true,opacity:.031,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,toneMapped:false});
-  const beamGeo=new T.CylinderGeometry(.32,.021,1,24,1,true);
-  const beam=mesh(evo,beamGeo,rayMat);beam.userData.passthrough=true;beam.scale.z=.29;
   const home=vec(-4.42,1.054,.736),approach=vec(-4.65+dockX,1.03+dockTop+.141,dockZ);
   const arc=new T.CubicBezierCurve3(home,vec(-4.355,1.86,.825),vec(-4.98,1.89,-.117),approach);
   const homeRotation=new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2,-1.34,0,'YXZ'));
@@ -636,8 +450,8 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   const capArc=new T.CubicBezierCurve3(detached,vec(-4.60,1.147,.79),vec(-4.7,1.155,.785),capHome);
   const inverseCup=new T.Quaternion(),offset=vec(0,0,0);
   const capRest=new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2,-.91,0,'YXZ'));
-  const up=vec(0,1,0);
-  let last=-1,signal=0,previousTime=0;
+
+  let last=-1,previousTime=0;
   const ease=(value,start,end)=>{
     const f=Math.max(0,Math.min(1,(value-start)/(end-start)));return f*f*f*(10+f*(-15+6*f));
   };
@@ -659,51 +473,49 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     inverseCup.copy(dataCup.quaternion).invert();
     cap.position.copy(offset).sub(dataCup.position).applyQuaternion(inverseCup);
     cap.quaternion.copy(homeRotation).slerp(capRest,park).premultiply(inverseCup);
-    const extension=ease(p,.62,.802),unfold=ease(p,.742,.92),reveal=ease(p,.79,.965);
-    collar.position.y=.343+.379*extension;
-    platform.position.y=.082+.247*extension;
-    const v=vec(0,collar.position.y-.134-platform.position.y-.052,-.09);
-    links.forEach((link,i)=>{
-      link.position.set((i?1:-1)*.067,platform.position.y+.052,.065).addScaledVector(v,.5);
-      link.scale.y=v.length();link.quaternion.setFromUnitVectors(up,v.clone().normalize());
-    });
-    halves.forEach((half,i)=>{
-      const side=i?1:-1;half.rotation.z=-side*.174*unfold;
-      half.position.x=side*(.080+.139*unfold);half.position.y=.003+.023*unfold;
-      sliders[i].position.set(side*(.079+.099*unfold),-.105,0);
-    });
-    aperture.position.y=.263-.155*unfold;aperture.visible=unfold<.45;
-    optic.position.y=.047*reveal;
-    head.rotation.x=-Math.PI*.5+1.14*reveal;
-    holo.visible=beam.visible=p>.882;
-    signal=ease(p,.882,1);
-    holo.scale.set(.80+.20*signal,.045+.955*signal,1);
-    update(0,false);
+    if(p===0||p===1)hingeLevel=p*Number(state.power&&state.hinge);
   }
-  function update(time,effects=true){
+  const lensPoint=vec(0,0,0);
+  let hingeLevel=0,previousHinge=-1,wasLit=false;
+  function update(time,effects=true,camera,inView=true){
     const dt=time>previousTime?Math.min(.1,time-previousTime):0;previousTime=time;
+    const blend=effects?1-Math.exp(-dt*29):1;
     for(const id in keys){
       if(keyDepth[id]===keyRest[id])continue;
-      keyDepth[id]+= (keyRest[id]-keyDepth[id])*(effects?1-Math.exp(-dt*38):1);
+      keyDepth[id]+= (keyRest[id]-keyDepth[id])*blend;
       if(Math.abs(keyDepth[id]-keyRest[id])<.01)keyDepth[id]=keyRest[id];
       positionKey(id,keyDepth[id]);
     }
-    if(!holo.visible)return;
-    const wave=effects?.98+.02*Math.sin(time*3.1):1;
-    head.rotation.y=effects?.105*Math.sin(time*1.35)*signal:0;
-    holo.position.x=cx+(effects?.007*Math.sin(time*1.4):0);
-    holo.position.y=1.101+(effects?.012*Math.sin(time*1.65):0);
-    uniforms.level.value=signal*wave;uniforms.clock.value=time;uniforms.on.value=Number(effects);
-    const base=collar.position.y+optic.position.y+.05,top=holo.position.y+.04;
-    beam.position.set(cx,(base+top)/2,cz+.06);beam.scale.y=top-base;beam.rotation.x=-.21;
-    rayMat.opacity=.061*signal*wave;
+    const now=performance.now();
+    const down=Math.sin(Math.PI*Math.min(1,Math.max(0,(now-state.stamp)/205)));
+    for(const {id,obj,axis,rest} of strokeParts)obj.position[axis]=rest-(effects&&state.touch===id?.008*down:0);
+    knob.rotation.y+=((.5-state.volume)*4.56-knob.rotation.y)*blend;
+    slider.position.x+=((state.hinge?.023:-.023)-slider.position.x)*blend;
+    led.color.setHex(state.power?0xff4920:0x5b170d);
+    ir.color.setHex(state.power?state.touch==='evoScanner'&&now<state.until?0xffad6e:0xe34725:0x441e15);
+    const lit=state.power&&(lcdOn||last>.57||now<state.until);
+    if(lit!==wasLit){glass.material=lit?brightGlass:coldGlass;wasLit=lit;}
+    if(inView&&lit)PPKEvoDisplay.paint(last,effects);
+    const opening=state.power&&state.hinge||last<1&&last>.62&&previousHinge>0;
+    const desired=state.manual&&state.power?1:opening?Math.min(1,Math.max(0,(last-.62)/.38)):0;
+    if(last>0&&last<1||!effects)hingeLevel=desired;
+    else hingeLevel+=Math.sign(desired-hingeLevel)*Math.min(Math.abs(desired-hingeLevel),dt*.89);
+    if(previousHinge!==hingeLevel){mechanism.setProgress(hingeLevel);previousHinge=hingeLevel;}
+    mechanism.update(time,effects);
+    if(camera&&inView&&hingeLevel>.87&&lit&&last>.9){
+      camera.updateMatrixWorld();
+      mechanism.lens.getWorldPosition(lensPoint).project(camera);
+      const left=(1+lensPoint.x)*.5*innerWidth,top=(1-lensPoint.y)*.5*innerHeight;
+      const zoom=Math.max(1,Math.min(3.1,2.48/camera.position.distanceTo(focus.getWorldPosition(lensPoint))));
+      window.PPKEvoProjection?.place(left,top,ease(hingeLevel,.87,1),effects,zoom);
+    }else window.PPKEvoProjection?.hide();
   }
   // Merge non-articulated parts per material; moving pivots and their shadows stay independent.
   function batch(parts){
     parts.updateWorldMatrix(true,true);
     const inverse=parts.matrixWorld.clone().invert(),buckets=new Map();
     parts.traverse(o=>{
-      if(!o.isMesh||Array.isArray(o.material)||o.material.transparent)return;
+      if(o.parent?.parent===lcd||!o.isMesh||Array.isArray(o.material)||o.material.transparent)return;
       if(!buckets.has(o.material))buckets.set(o.material,[]);buckets.get(o.material).push(o);
     });
     for(const [material,items] of buckets){
@@ -726,9 +538,10 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     }
     part.removeFromParent();geo.dispose();
   }
-  for(const part of [chassis,plug,cap,platform,carriage,...halves,head,fork,...Object.values(keys),...Object.values(antennas)])batch(part);
+  for(const part of [chassis,face,knob,plug,cap,...Object.values(keys),...Object.values(antennas)])batch(part);
   dataCup.userData.highlightMeshes.length=0;
   for(const group of [plug,cap])group.traverse(o=>{if(o.isMesh)dataCup.userData.highlightMeshes.push(o);});
+  Object.keys(keys).forEach(id=>positionKey(id,0));
   setProgress(0);setScreenPower(false);
-  return {objects:{evo,dataCup,...controls},hologram:label,setProgress,setScreenPower,setScreenHover,update,setAntenna,setKey};
+  return {objects:{evo,dataCup,...controls},hologram:focus,setProgress,setScreenPower,setScreenHover,update,setAntenna,setKey};
 };

@@ -221,6 +221,9 @@
   function pressedKey(id){
     return held===id||(!held&&(id==='play'&&moving()||id==='pause'&&!moving()&&hub()>0&&!audio.ended));
   }
+  function behindGlass(){
+    return transfer&&travel(transfer.entry.id)>=.799?transfer.entry:tape;
+  }
   function makeFace(canvas){
     const c=canvas.getContext('2d');
     const scale=canvas.width/W,base=etch(scale);
@@ -230,7 +233,8 @@
       const seconds=hub(),fraction=clamp(seconds/duration(),0,1),playing=moving();
       c.setTransform(scale,0,0,scale,0,0);
       c.clearRect(0,0,W,H);c.drawImage(base,0,0,W,H);
-      if(!tape){
+      const visibleTape=behindGlass();
+      if(!visibleTape){
         rect(365,98,346,206,grad(365,98,365,304,'#060908','#1e2826','#101111'),8,'#67685a');
         for(const x of [453,623]){
           ring(x,211,27,'#0c0f0f','#333e38',3);ring(x,211,15,'#161b18','#8b8b72',2);
@@ -242,9 +246,9 @@
         label('ВСТАВЬТЕ КАССЕТУ',538,144,21,'#c2bb95','bold','monospace');
       }else{
         rect(387,118,302,63,'#d7cdb1',4);
-        rect(387,155,302,19,tape.color);rect(387,176,302,4,tape.color);
+        rect(387,155,302,19,visibleTape.color);rect(387,176,302,4,visibleTape.color);
         c.save();c.textAlign='center';c.textBaseline='middle';c.font='italic bold 22px Georgia, serif';
-        c.fillStyle='#252823';c.fillText(tape.name,536,137,284);c.restore();
+        c.fillStyle='#252823';c.fillText(visibleTape.name,536,137,284);c.restore();
       // Supply and take-up reels have complementary tape areas. Angular speed
       // follows the inverse of the winding radius, also when scrubbed manually.
       for(let i=0;i<2;i++){
@@ -308,10 +312,11 @@
       const canvas=document.createElement('canvas');
       canvas.width=600;canvas.height=336;
       const draw=makeFace(canvas);
-      let version=-1;
+      let version=-1,visible=null;
       desk={canvas,update(){
-        if(version===rev)return false;
-        version=rev;draw();return true;
+        const faceTape=behindGlass();
+        if(version===rev&&visible===faceTape)return false;
+        visible=faceTape;version=rev;draw();return true;
       }};
       desk.update();
     }
@@ -352,7 +357,7 @@
   function loop(now){
     anim=0;
     if(document.hidden)return;
-    const fps=!effects?10:panel.hidden?10:24;
+    const fps=!effects?10:panel.hidden?12:30;
     if(now-lastPaint>=1000/fps-1){
       lastPaint=now;
       sync();
@@ -547,8 +552,7 @@
     if(!transfer)return 0;
     const f=travel(transfer.entry.id);
     // Raise the hatch, hold it during the slide, then seat the latch.
-    const u=clamp(Math.min(f/.24,(1-f)/.19),0,1);
-    return u*u*(3-2*u);
+    return window.PPK_ROOM_MOTION.glide(Math.min(f/.266,(1-f)/.196),.42);
   }
   panel.onkeydown=e=>{
     if(e.key==='Tab')panel.classList.add('radio-keyboard');
@@ -616,16 +620,20 @@
     return Number(tape?.id===id);
   }
   function move(entry,enter){
-    const ms=effects?(panel.hidden?950:490):1;
+    const ms=effects?(panel.hidden?(enter?1190:1010):690):1;
     transfer={entry,enter,since:performance.now(),ms};
     rack();noise(enter?'audio1':'tape');window.roomScene?.refreshRadio(true);
     if(!panel.hidden&&effects){
       caddy.hidden=false;caddy.style.setProperty('--label',entry.color);
       caddy.firstElementChild.textContent=entry.name;
-      const steps=[{transform:'translate(-20%,145%) scale(1.13) rotate(-8deg)',opacity:0},
-        {transform:'translate(0,42%) scale(1.18) rotate(-3deg)',opacity:1,offset:.46},
-        {transform:'none',opacity:1}];
-      caddy.animate(steps,{duration:ms,direction:enter?'normal':'reverse',easing:'cubic-bezier(.36,.02,.56,1)'});
+      const steps=[
+        {transform:'translate(-15%,124%) scale(1.07) rotate(-7deg)',opacity:0},
+        {transform:'translate(-8%,75%) scale(1.16) rotate(-4deg)',opacity:1,offset:.32},
+        {transform:'translate(0,-11%) scale(1.07)',opacity:1,offset:.71,easing:'ease-in-out'},
+        {transform:'none',opacity:1,offset:.93},
+        {transform:'translateY(1.5%) scale(.98)',opacity:.93}
+      ];
+      caddy.animate(steps,{duration:ms,direction:enter?'normal':'reverse',easing:'cubic-bezier(.34,.04,.57,.99)'});
     }
     return new Promise(resolve=>setTimeout(resolve,ms));
   }
@@ -679,7 +687,7 @@
     const y=onScreen?(at[1]+at[3])/2-b.y-b.height/2:0;
     const scale=onScreen?(at[2]-at[0])/b.width:.85;
     const k=[{opacity:0,transform:'translate('+x+'px,'+y+'px) scale('+scale+') rotate(-2deg)'},{opacity:1,transform:'none'}];
-    transition=frame.animate(open?k:k.reverse(),{duration:open?340:215,easing:open?'cubic-bezier(.15,.7,.28,1)':'ease-in'});
+    transition=frame.animate(open?k:k.reverse(),{duration:open?450:330,easing:'cubic-bezier(.34,.045,.36,1)',fill:'forwards'});
     return transition.finished.catch(()=>{});
   }
   // Freeze the room behind the hardware. A display rotation clears the

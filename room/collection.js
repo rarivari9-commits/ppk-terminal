@@ -413,5 +413,6 @@
       return api(path,read?undefined:JSON.parse(options.body),options.signal);
     }
   });
-  window.PPKCollection = {cassetteSource,evo,evoTake,enrollment,canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
+  window.PPKCollection = {stationUser:()=>!guestMode&&user?.role==='player'?
+    {role:'player',id:user.id,displayName:user.displayName||user.login}:null,cassetteSource,evo,evoTake,enrollment,canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
 })();

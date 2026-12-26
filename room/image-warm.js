@@ -108,7 +108,7 @@
        navigator.deviceMemory<=2 || connection?.saveData || /2g/.test(connection?.effectiveType))return;
     enabled=true;
     if(device!=='terminal') {
-      for(const name of ['hall.webp','selena.webp','portrait.webp','hangar.webp','heiress.webp','wreck.webp','static.webp',
+      for(const name of ['hall.webp','selena.webp','portrait.webp','hangar.webp','heiress.webp','wreck.webp','wraith.webp',
         'signal.webp','seed.webp','tribe.webp','hoarfrost.webp','truck.webp','highway.webp','crossroads.webp'])
         enqueue(here('media/origin-'+name));
       trade().catch(()=>{}); // On failure the first selection can retry.

@@ -1,5 +1,9 @@
-/* Use the whole width up to the two chamfers. Broken scan lines on the
-   canvas can overrun those corners without spilling into the document. */
+/* Only the torn signal can overpaint the questionnaire. Its right edge is
+   anchored inside the column, so the native scroll area keeps its width. */
+.en-shot[data-shot=winter].chosen{
+  contain:layout style;overflow:visible;z-index:1;pointer-events:auto
+}
+.en-shot[data-shot=winter] .shot-reflection{display:none}
 .en-shot[data-shot=winter] .shot-camera{
   overflow:hidden;transform:none;
   clip-path:polygon(15px 0,100% 0,100% calc(100% - 15px),calc(100% - 15px) 100%,0 100%,0 15px)
@@ -8,7 +12,7 @@
   transform:translate(calc(var(--look-x)*3.2%),calc(var(--look-y)*4.2%)) scale(1.057)
 }
 .en-shot .shot-transmission{
-  position:absolute;display:block;inset:0;width:100%;height:100%;
+  position:absolute;display:block;right:0;top:-20%;width:112%;max-width:none;height:150%;
   pointer-events:none
 }
-.en-shot.interference :is(.shot-camera,.shot-reflection){visibility:hidden}
+.en-shot.interference .shot-camera{visibility:hidden}
