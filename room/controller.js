@@ -1277,6 +1277,8 @@
     $('scene-container').append(bayControls);updateBayControls();
     const showBayControls=left=>{
       if(!left && bayControls.contains(document.activeElement))$('room-canvas')?.focus({preventScroll:true});
+      // The room may restore an inserted drive after the buttons were bound.
+      if(left)updateBayControls();
       bayControls.hidden=!left;
     };
     window.addEventListener('ppkbaychange',()=>queueMicrotask(syncDock));
