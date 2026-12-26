@@ -27,9 +27,19 @@ window.PPK_ROOM_MOTION = (() => {
     const k=glide(t,.26);
     return k+.18*Math.sin(Math.PI*k)+.037*Math.sin(2*Math.PI*k);
   }
+  // Integrate a quintic velocity ramp. No step in speed, acceleration or
+  // jerk at either stop or where the camera reaches its cruising speed.
+  function track(t) {
+    if(t<=0)return 0;
+    if(t>=1)return 1;
+    const ramp=.36, u=Math.min(t,1-t)/ramp;
+    if(u>=1)return (t-ramp*.5)/(1-ramp);
+    const s=ramp*u**4*(2.5-3*u+u*u)/(1-ramp);
+    return t<.5?s:1-s;
+  }
   return {
-    glide,cabinet,
-    cabinetMs:1660,bayMs:1730,
+    glide,cabinet,track,
+    cabinetMs:2010,bayMs:1940,
     vhsInMs:1160,vhsOutMs:890,
     curtainMs:distance=>270+810*distance
   };

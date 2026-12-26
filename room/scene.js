@@ -1583,22 +1583,17 @@ function startInteractiveRoom() {
   let boot=false, shot=null;
   let framing, bayFraming, cabinetFraming;
   let cabinetOpen=false,cabinetProgress=0,cabinetMove=null;
-  const cabinetPose={};
-  const cabinetEyeOffset=new T.Vector3(), cabinetAimOffset=new T.Vector3();
   let bayOpen=false, bayProgress=0, bayMove=null;
-  const bayEyeOffset=new T.Vector3(),bayAimOffset=new T.Vector3();
   const timing=window.PPK_ROOM_MOTION;
   let settling=false;
   let dialAngle=objects.volume.rotation.z;
   let evoAccepted=false, evoProgress=0, evoMove=null;
   const baySubjects=new Set([...Object.keys(station.objects),'lampEvo']);
-  const normalTarget=new T.Vector3(), normalEye=new T.Vector3();
   let changed=true;
   let pendingPresentation=null;
   let effects=true, hovered=null, inserted=null, video=null, videoMat=null, videoMap=null;
   let down=null, yaw=0, prev=0, time=0, started=false, antennaShadowAt=0;
   const pan = new T.Vector2(), target = new T.Vector3();
-  const sightLine=new T.Vector3(),nextLine=new T.Vector3();
   for(const [id, group] of subjects) {
     homes[id]=group.position.clone(); levels[id]=0;
     highlight[id]=[];
@@ -1621,24 +1616,74 @@ function startInteractiveRoom() {
     if(group.userData.highlightMeshes)group.userData.highlightMeshes.forEach(applyHighlight);
     else group.traverse(applyHighlight);
   }
+  // Preserve the pixel-perfect still view. During travel only, fit a
+  // separate fill-rate budget to the actual presentation intervals. Never
+  // resize the CSS canvas, so the lens, raycaster and HUD stay registered.
+  let onRail=false,railPixels=1250000,windowStart=0,intervals=0;
+  function fitSurface(w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight){
+    const native=Math.min(devicePixelRatio||1,1.65,Math.sqrt(2764800/(w*h)));
+    const full=native*quality;
+    const floor=Math.min(full,.54);
+    const pixelRatio=onRail?Math.max(floor,Math.min(full,Math.sqrt(railPixels/(w*h)))):full;
+    if(renderer.getPixelRatio()!==pixelRatio||canvas.width!==Math.floor(w*pixelRatio)||canvas.height!==Math.floor(h*pixelRatio)){
+      renderer.setDrawingBufferSize(w,h,pixelRatio);
+    }
+  }
+  function motionBudget(now,active){
+    if(active!==onRail){
+      onRail=active;
+      if(active&&quality<.92)railPixels=Math.min(railPixels,canvas.width*canvas.height*.77);
+      fitSurface();
+      intervals=0;windowStart=now;
+      return;
+    }
+    if(!active)return;
+    const span=now-windowStart;
+    if(++intervals<6||span<265)return;
+    const hz=intervals*1000/span;
+    if(hz<42){
+      railPixels=Math.max(360000,Math.min(railPixels,canvas.width*canvas.height*Math.max(.5,hz/55)));
+      fitSurface();
+    }else if(hz>56&&span>650){
+      // Probe for more headroom on the *next* trip only.
+      railPixels=Math.min(1900000,railPixels*1.12);
+    }
+    if(hz<42||span>650){intervals=0;windowStart=now;}
+  }
+  // The room has many small, local lights. The stock shader evaluates
+  // the full physical BRDF even when attenuation has reached exactly zero.
+  // Keep the original shadow, emissive and custom display shaders intact.
+  const lightChunk=T.ShaderChunk.lights_fragment_begin.replaceAll(
+    'RE_Direct( directLight,', 'if ( directLight.visible ) RE_Direct( directLight,'
+  );
+  function lightLocalSurfaces(shader){
+    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',lightChunk);
+  }
+  scene.traverse(node=>{
+    if(!node.isMesh)return;
+    for(const material of [].concat(node.material)){
+      if(material?.isMeshStandardMaterial&&material.onBeforeCompile===T.Material.prototype.onBeforeCompile)
+        material.onBeforeCompile=lightLocalSurfaces;
+    }
+  });
   const homeAim = new T.Vector3();
   function resize() {
     const w=canvas.clientWidth||innerWidth, h=canvas.clientHeight||innerHeight;
     const ratio=w/h;
     camera.aspect=ratio;
     framing=window.PPK_ROOM_VIEW(ratio);
+    // Re-centre the live camera a little towards the station so the whole
+    // projection is in frame. Photographic masks retain their own framing.
+    if(ratio>=.92){
+      framing.x-=.37;framing.eyeX-=.37;
+      framing.fov=360/Math.PI*Math.atan(Math.tan(framing.fov*Math.PI/360)*1.09);
+    }
     bayFraming=window.PPK_EVO_VIEW(ratio);
+    if(ratio>=1.15)bayFraming.fov+=2.5;
     cabinetFraming=window.PPK_CABINET_VIEW(ratio);
     camera.fov=T.MathUtils.lerp(framing.fov,bayFraming.fov,bayProgress);
     homeAim.set(framing.x,framing.y,framing.z);
-    // Resize once, even if both the DPR and viewport changed. Keep MSAA and
-    // CSS-pixel resolution on normal displays. Scale high-DPI headroom first.
-    const limit=Math.sqrt(2764800/(w*h));
-    const native=Math.min(devicePixelRatio||1,1.65,limit);
-    const pixelRatio=Math.max(Math.min(native,.65),native*quality);
-    if(renderer.getPixelRatio()!==pixelRatio||canvas.width!==Math.floor(w*pixelRatio)||canvas.height!==Math.floor(h*pixelRatio)){
-      renderer.setDrawingBufferSize(w,h,pixelRatio);
-    }
+    fitSurface(w,h);
     changed=true;
     camera.updateProjectionMatrix();
     if(!started) {camera.position.set(framing.eyeX,framing.eyeY,framing.eyeZ);target.copy(homeAim);camera.lookAt(target);}
@@ -1707,7 +1752,7 @@ function startInteractiveRoom() {
     return id;
   }
   canvas.addEventListener('pointermove',e=>{
-    if(down && down.pointer!==e.pointerId) return;
+    if(bayMove||cabinetMove||shot||down && down.pointer!==e.pointerId)return;
     changed=true;
     if(down && (down.drag || Math.hypot(e.clientX-down.x,e.clientY-down.y)>down.slop)) {
       if(down.id==='evoVolume'){
@@ -2009,55 +2054,127 @@ function startInteractiveRoom() {
         renderer.shadowMap.needsUpdate=true;
     }
   }
-  const destination=new T.Vector3(), planeCenter=new T.Vector3(), tubeNormal=new T.Vector3();
-  const rotation=new T.Quaternion();
+  // Define a rail from the last rendered pose, not the last input event.
+  // Panning and reframing are independent of distance along the rail. Looking
+  // directly at an interpolated target made the turn into the shelf whip round.
+  const goalEye=new T.Vector3(),goalAim=new T.Vector3(),axis=new T.Vector3();
+  const eyeSpeed=new T.Vector3(),aimSpeed=new T.Vector3();
+  const railEyeSpeed=new T.Vector3(),railAimSpeed=new T.Vector3();
+  let poseTime=0;
+  function rail(duration) {
+    const look=axis.subVectors(target,camera.position);
+    const start=performance.now();
+    const carry=start-poseTime<115&&(bayMove||cabinetMove||shot?.finish||down?.drag);
+    return {duration,start,eye:camera.position.clone(),distance:look.length(),
+      momentum:carry?{eye:railEyeSpeed.clone(),aim:railAimSpeed.clone()}:null,
+      yaw:Math.atan2(look.x,-look.z),pitch:Math.atan2(look.y,Math.hypot(look.x,look.z)),
+      fov:camera.fov};
+  }
+  function frameLens(fov){
+    if(fov===camera.fov)return;
+    camera.fov=fov;camera.updateProjectionMatrix();
+  }
+  function follow(ride,u,shotMove=false){
+    // Separate travel from the turn. Equal fractions of log focus distance
+    // produce equal apparent zoom, even on the last few cm near a screen.
+    axis.subVectors(goalAim,goalEye);
+    const length=axis.length(),logScale=Math.log(length/ride.distance);
+    // Reach the left-hand end of the bench a little sooner than the
+    // counter-pan. The projector stays inside the left edge throughout.
+    const falloff=!shotMove&&!ride.shelf?1.67*logScale:logScale;
+    const s=Math.abs(falloff)<1e-5?u:Math.expm1(u*falloff)/Math.expm1(falloff);
+    const travel=shotMove?s:T.MathUtils.lerp(u,s,.84);
+    const yaw=T.MathUtils.lerp(ride.yaw,Math.atan2(axis.x,-axis.z),u);
+    const pitch=T.MathUtils.lerp(ride.pitch,Math.atan2(axis.y,Math.hypot(axis.x,axis.z)),u);
+    camera.position.lerpVectors(ride.eye,goalEye,travel);
+    if(!shotMove){
+      // A low arc keeps the nearest edge of the worktop clear.
+      const bend=Math.sin(Math.PI*travel)*ride.span;
+      camera.position.x+=ride.shelf?.36*bend:0;
+      camera.position.y+=.078*bend;
+      camera.position.z+=.17*bend;
+    }
+    const flat=Math.cos(pitch);
+    axis.set(Math.sin(yaw)*flat,Math.sin(pitch),-Math.cos(yaw)*flat);
+    target.copy(camera.position).addScaledVector(axis,ride.distance*Math.exp(u*logScale));
+  }
+  // Exact critically damped tracking. A fast pointer can reverse before the
+  // view has settled without resetting velocity or depending on refresh rate.
+  function damp(p,v,goal,dt,w){
+    const decay=Math.exp(-dt*w);
+    for(const k of ['x','y','z']){
+      const delta=p[k]-goal[k],step=(v[k]+w*delta)*dt;
+      p[k]=goal[k]+(delta+step)*decay;
+      v[k]=(v[k]-w*step)*decay;
+    }
+    if(v.lengthSq()<2e-6&&p.distanceToSquared(goal)<4e-9){
+      p.copy(goal);v.set(0,0,0);
+    }else settling=true;
+  }
+  function framingGoal(parallax){
+    const view=bayOpen?bayFraming:cabinetOpen?cabinetFraming:framing;
+    const px=parallax?pan.x:0,py=parallax?pan.y:0;
+    goalEye.set(view.eyeX,view.eyeY,view.eyeZ);
+    goalAim.set(view.x,view.y,view.z);
+    if(bayOpen){
+      goalAim.y+=.17*evoProgress*evoProgress*(3-2*evoProgress);
+      goalEye.x+=px*.025;goalEye.y-=py*.018;
+    }else if(cabinetOpen){
+      goalEye.z+=px*.035;goalEye.y-=py*.02;
+    }else{
+      goalAim.x+=yaw;goalEye.x+=yaw*.60+px*.07;goalEye.y-=py*.04;
+    }
+    return view.fov;
+  }
   function viewFor(id) {
     const glass=id==='tv'?screen:id==='evoScreen'?objects.evoScreen:props.terminalScreen;
-    if(!id||!glass){
-      destination.copy(normalEye);planeCenter.copy(normalTarget);
-      return;
-    }
-    glass.getWorldPosition(planeCenter);
-    tubeNormal.set(0,0,1).applyQuaternion(glass.getWorldQuaternion(rotation));
-    const halfHeight=id==='tv'?.40:id==='evoScreen'?Math.max(.202,.37/camera.aspect):.31;
+    if(!id||!glass)return;
+    glass.getWorldPosition(goalAim);
+    // The projected panel faces the viewer. Keep approaching it on this
+    // bearing even if the click came from the desk, or between two stations.
+    const facing=shot.bearing;
+    const halfHeight=id==='tv'?.40:id==='evoScreen'?Math.max(.395,.73/camera.aspect):.31;
     const distance=halfHeight/Math.tan(T.MathUtils.degToRad(camera.fov/2));
-    destination.copy(planeCenter).addScaledVector(tubeNormal,distance*1.13);
+    goalEye.copy(goalAim).addScaledVector(facing,distance*1.13);
   }
   function setShot(id,duration=0) {
     if(shot?.finish)shot.finish();
-    const previousPosition=camera.position.clone(), previousTarget=target.clone();
     return new Promise(finish=>{
-      const direction=previousTarget.sub(previousPosition);
-      shot={id,from:previousPosition,distance:direction.length(),direction:direction.normalize(),
-        since:performance.now(),duration:Math.max(0,duration),finish};
+      shot={...rail(Math.max(0,duration)),id,finish};
+      if(id){
+        const glass=id==='tv'?screen:id==='evoScreen'?objects.evoScreen:props.terminalScreen;
+        shot.bearing=id==='evoScreen'?
+          camera.position.clone().sub(glass.getWorldPosition(axis)).normalize():
+          new T.Vector3(0,0,1).applyQuaternion(glass.getWorldQuaternion(new T.Quaternion()));
+      }
       changed=true;
       if(!duration){
-        viewFor(id);target.copy(planeCenter);camera.position.copy(destination);camera.lookAt(target);camera.updateMatrixWorld();
-        shot=id?{id,finish:null}:null;finish();
+        updateView(performance.now(),0,true);
+        camera.updateMatrixWorld(true);
       }
       schedule();
     });
+  }
+  function startMove(shelf,open,progress,immediate){
+    yaw=0;pan.set(0,0);hovered=null;
+    const end=Number(open),span=Math.abs(end-progress);
+    const duration=(shelf?timing.cabinetMs:timing.bayMs)*Math.sqrt(span);
+    const move=immediate||!effects||!span?null:{...rail(duration),shelf,span,from:progress,to:end};
+    cancelPointer();
+    return move;
+  }
+  function presentMove(move){
+    if(!move){updateView(performance.now(),0,true);camera.updateMatrixWorld(true);}
+    changed=true;schedule();
   }
   function setCabinet(open,immediate=false) {
     open=!!open;
     if(open&&(bayOpen||bayMove))return;
     if(open===cabinetOpen&&!(immediate&&cabinetMove))return;
-    cabinetOpen=open;hovered=null;cancelPointer();pan.set(0,0);
-    const end=Number(open);
-    // A fast drag can outrun the damped orbit. Leave from the rendered pose,
-    // including during a reversal, and let the orbit offset die away on the dolly.
-    const pose=window.PPK_CABINET_TRAVEL_VIEW(camera.aspect,cabinetProgress,cabinetPose,framing,cabinetFraming);
-    cabinetEyeOffset.set(camera.position.x-pose.eyeX,camera.position.y-pose.eyeY,camera.position.z-pose.eyeZ);
-    cabinetAimOffset.set(target.x-pose.x,target.y-pose.y,target.z-pose.z);
-    yaw=0;
-    cabinetMove=!immediate&&effects?{from:cabinetProgress,to:end,start:performance.now(),
-      duration:Math.max(230,Math.abs(end-cabinetProgress)*timing.cabinetMs)}:null;
-    if(!cabinetMove){
-      cabinetProgress=end;if(open)yaw=0;
-      updateView(performance.now(),1);
-      camera.updateMatrixWorld(true);
-    }
-    changed=true;schedule();
+    cabinetOpen=open;
+    cabinetMove=startMove(true,open,cabinetProgress,immediate);
+    if(!cabinetMove)cabinetProgress=Number(open);
+    presentMove(cabinetMove);
   }
   function setCabinetContent(state){
     if(cabinet.setContent(state,!started||!effects))renderer.shadowMap.needsUpdate=true;
@@ -2068,25 +2185,10 @@ function startInteractiveRoom() {
     open=!!open;
     if(open===bayOpen && !(immediate&&bayMove))return;
     const previous=bayOpen;
-    // Capture the last damped orbit instead of snapping to a neutral pose.
-    const blend=(a,b)=>T.MathUtils.lerp(a,b,bayProgress);
-    const bend=Math.sin(Math.PI*bayProgress);
-    bayEyeOffset.set(camera.position.x-blend(framing.eyeX,bayFraming.eyeX),
-      camera.position.y-blend(framing.eyeY,bayFraming.eyeY)-bend*.175,
-      camera.position.z-blend(framing.eyeZ,bayFraming.eyeZ)-bend*.24);
-    bayAimOffset.set(target.x-blend(framing.x,bayFraming.x),target.y-blend(framing.y,bayFraming.y),target.z-blend(framing.z,bayFraming.z));
-    yaw=0;
-    bayOpen=open;hovered=null;game.cancel();game.hover(null,0,0);pan.set(0,0);
-    const end=Number(open);
-    bayMove=!immediate&&effects?{start:performance.now(),from:bayProgress,to:end,
-      duration:Math.max(230,timing.bayMs*Math.abs(end-bayProgress))}:null;
-    if(!bayMove)bayProgress=end;
-    if(!open)yaw=0;
-    if(!bayMove){
-      updateView(performance.now(),1);
-      camera.updateMatrixWorld(true);
-    }
-    changed=true;schedule();
+    bayOpen=open;
+    bayMove=startMove(false,open,bayProgress,immediate);
+    if(!bayMove)bayProgress=Number(open);
+    presentMove(bayMove);
     if(previous!==open)window.dispatchEvent(new CustomEvent('ppkbaychange',{detail:open}));
   }
   const disposeNavigation=window.PPK_BAY_CONTROLS(canvas,{
@@ -2098,85 +2200,55 @@ function startInteractiveRoom() {
       return e.pointerType!=='touch'||yaw>=1.55;
     }
   });
-  function updateView(now,smooth){
-    const inTransit=!!bayMove||!!cabinetMove;
-    let offsetWeight=0,bayWeight=0;
+  function updateView(now,dt,immediate=false){
     settling=false;
-    if(cabinetMove){
-      const t=T.MathUtils.clamp((now-cabinetMove.start)/cabinetMove.duration,0,1);
-      const ease=cabinetMove.to?timing.cabinet(t):1-timing.cabinet(1-t);
-      cabinetProgress=T.MathUtils.lerp(cabinetMove.from,cabinetMove.to,ease);
-      offsetWeight=1-ease;
-      if(t===1){cabinetMove=null;if(cabinetOpen)yaw=0;}
-    }
-    if(bayMove){
-      const t=T.MathUtils.clamp((now-bayMove.start)/bayMove.duration,0,1);
-      const k=timing.glide(t,.32);
-      // Spend more time in the final, foreshortened metre of the approach.
-      const ease=k+(bayMove.to?.082:-.082)*Math.sin(k*Math.PI);
-      bayProgress=T.MathUtils.lerp(bayMove.from,bayMove.to,ease);
-      bayWeight=1-ease;
-      if(t===1)bayMove=null;
-    }
-    if(cabinetProgress)window.PPK_CABINET_TRAVEL_VIEW(camera.aspect,cabinetProgress,cabinetPose,framing,cabinetFraming);
-    const nextFov=cabinetProgress?cabinetPose.fov:T.MathUtils.lerp(framing.fov,bayFraming.fov,bayProgress);
-    if(camera.fov!==nextFov){camera.fov=nextFov;camera.updateProjectionMatrix();}
-    const parallax=effects&&!inTransit&&!shot?.id;
-    normalTarget.copy(homeAim);normalTarget.x+=yaw;
-    normalEye.set(framing.eyeX+yaw*.60+(parallax?pan.x*.07:0),framing.eyeY+(parallax?-pan.y*.04:0),framing.eyeZ);
-    if(bayProgress){
-      normalTarget.x=T.MathUtils.lerp(normalTarget.x,bayFraming.x,bayProgress);
-      normalTarget.y=T.MathUtils.lerp(normalTarget.y,bayFraming.y+.125*evoProgress*evoProgress*(3-2*evoProgress),bayProgress);
-      normalTarget.z=T.MathUtils.lerp(normalTarget.z,bayFraming.z,bayProgress);
-      normalEye.x=T.MathUtils.lerp(normalEye.x,bayFraming.eyeX+pan.x*(parallax?.025:0),bayProgress);
-      normalEye.y=T.MathUtils.lerp(normalEye.y,bayFraming.eyeY-pan.y*(parallax?.018:0),bayProgress);
-      normalEye.z=T.MathUtils.lerp(normalEye.z,bayFraming.eyeZ,bayProgress);
-    }
-    if(cabinetProgress){
-      const homeWeight=1-cabinetProgress;
-      normalTarget.set(cabinetPose.x+yaw*homeWeight,cabinetPose.y,cabinetPose.z);
-      normalEye.set(cabinetPose.eyeX+yaw*.60*homeWeight, cabinetPose.eyeY, cabinetPose.eyeZ);
-      if(parallax){
-        normalEye.x+=pan.x*.07*homeWeight;
-        normalEye.y-=pan.y*(.04-.02*cabinetProgress);
-        normalEye.z+=pan.x*.035*cabinetProgress;
+    const move=bayMove||cabinetMove;
+    const ride=shot||move;
+    const sample=immediate||now<=poseTime||now-poseTime>120?0:1000/(now-poseTime);
+    poseTime=now;railEyeSpeed.copy(camera.position);railAimSpeed.copy(target);
+    const fov=framingGoal(effects&&!move&&!shot);
+    if(move){
+      const u=timing.track((now-move.start)/move.duration);
+      frameLens(T.MathUtils.lerp(move.fov,fov,u));
+      if(move.shelf)cabinetProgress=T.MathUtils.lerp(move.from,move.to,u);
+      else bayProgress=T.MathUtils.lerp(move.from,move.to,u);
+      if(!shot)follow(move,u);
+      if(u===1)bayMove=cabinetMove=null;
+    }else frameLens(fov);
+    if(shot){
+      viewFor(shot.id);
+      const u=effects&&shot.duration?timing.track((now-shot.start)/shot.duration):1;
+      if(u<1)follow(shot,u,true);
+      else{
+        camera.position.copy(goalEye);target.copy(goalAim);
+        if(shot.finish){
+          const {id,finish}=shot;
+          if(id)shot.finish=null;else shot=null;
+          finish();
+        }
       }
     }
-    if(bayWeight){
-      const arc=Math.sin(bayProgress*Math.PI);
-      normalEye.y+=arc*.175;normalEye.z+=arc*.24;
-      normalEye.addScaledVector(bayEyeOffset,bayWeight);
-      normalTarget.addScaledVector(bayAimOffset,bayWeight);
-    }
-    if(offsetWeight){
-      normalEye.addScaledVector(cabinetEyeOffset,offsetWeight);
-      normalTarget.addScaledVector(cabinetAimOffset,offsetWeight);
-    }
-    if(!shot){
-      const amount=inTransit?1:smooth;
-      target.lerp(normalTarget,amount);camera.position.lerp(normalEye,amount);
-      settling=target.distanceToSquared(normalTarget)+camera.position.distanceToSquared(normalEye)>2e-7;
+    if(!shot&&!move&&!immediate&&effects&&started){
+      const rate=down?.drag?38:24;
+      damp(camera.position,eyeSpeed,goalEye,Math.min(dt,.065),rate);
+      damp(target,aimSpeed,goalAim,Math.min(dt,.065),rate);
     }else{
-      viewFor(shot.id);
-      if(shot.finish){
-        const progress=effects?T.MathUtils.clamp((now-shot.since)/Math.max(1,shot.duration),0,1):1;
-        const k=timing.glide(progress,.39);
-        // Interpolate the sight direction independently of focus distance.
-        // Logarithmic travel prevents a sudden zoom at the glass. The blend
-        // with linear distance keeps the initial sideways move readable.
-        nextLine.subVectors(planeCenter,destination);
-        const endDistance=nextLine.length(),ratio=endDistance/Math.max(.001,shot.distance);
-        const travel=Math.abs(ratio-1)<.001?k:(Math.pow(ratio,k)-1)/(ratio-1);
-        const along=T.MathUtils.lerp(k,travel,.65);
-        camera.position.lerpVectors(shot.from,destination,along);
-        sightLine.lerpVectors(shot.direction,nextLine.normalize(),k).normalize();
-        target.copy(camera.position).addScaledVector(sightLine,T.MathUtils.lerp(shot.distance,endDistance,along));
-        if(progress===1){
-          camera.position.copy(destination);target.copy(planeCenter);
-          const {id,finish}=shot;shot=id?{id,finish:null}:null;finish();
-        }
-      }else{target.copy(planeCenter);camera.position.copy(destination);}
+      if(!shot&&!move){camera.position.copy(goalEye);target.copy(goalAim);}
+      eyeSpeed.set(0,0,0);aimSpeed.set(0,0,0);
     }
+    // Keep the incoming velocity when the player opens the projection
+    // during a dolly or turns back. Shed it over the first part of the trip.
+    if(ride?.momentum&&ride.duration&&effects){
+      const age=Math.max(0,now-ride.start);
+      const t=age/Math.min(220,ride.duration*.38);
+      if(t<1){
+        const weight=age*.001*(1-t)**3*(1+3*t);
+        camera.position.addScaledVector(ride.momentum.eye,weight);
+        target.addScaledVector(ride.momentum.aim,weight);
+      }else ride.momentum=null;
+    }
+    railEyeSpeed.subVectors(camera.position,railEyeSpeed).multiplyScalar(sample).clampLength(0,12);
+    railAimSpeed.subVectors(target,railAimSpeed).multiplyScalar(sample).clampLength(0,12);
     camera.lookAt(target);
   }
   // A sustained GPU bottleneck uses the high-resolution baked room instead of
@@ -2219,16 +2291,16 @@ function startInteractiveRoom() {
     }).catch(error=>{waiting?.reject(error);window.roomLoadFailed();});
   }
   function adjustQuality(now) {
-    if(now<sampleAfter||shot||bayMove||cabinetMove||evoProgress!==Number(evoAccepted)||suspended||motorRunning||game.blocked()||!effects){samplingSince=0;sampleFrames=0;return;}
+    if(now<sampleAfter||onRail||shot||bayMove||cabinetMove||evoProgress!==Number(evoAccepted)||suspended||motorRunning||game.blocked()||!effects){samplingSince=0;sampleFrames=0;return;}
     if(!samplingSince){samplingSince=now;sampleFrames=0;return;}
     sampleFrames++;
     const span=now-samplingSince;
     if(span<1700)return;
     const rate=sampleFrames*1000/span;
     samplingSince=now;sampleFrames=0;
-    if(rate<23 && quality>.7){quality=Math.max(.7,quality-.1);resize();slowWindows=0;sampleAfter=now+800;return;}
+    if(rate<23 && quality>.7){quality=Math.max(.7,quality*Math.sqrt(rate/29));fitSurface();slowWindows=0;sampleAfter=now+800;return;}
     if(rate>28.5&&quality<1&&now>sampleAfter+14000){
-      quality=Math.min(1,quality+.05);resize();sampleAfter=now+1200;return;
+      quality=Math.min(1,quality+.05);fitSurface();sampleAfter=now+1200;return;
     }
     slowWindows=rate<17?slowWindows+1:0;
     if(slowWindows>=2 && !down && !hovered)useBakedRoom();
@@ -2272,7 +2344,8 @@ function startInteractiveRoom() {
     const elapsed=prev?Math.min(.16,(now-prev)/1000):.033;
     const dt=elapsed;prev=now;time+=elapsed;clock.value=time;
     const smooth=effects?1-Math.exp(-dt*(down?.drag?17:10.4)):1;
-    updateView(now,smooth);
+    motionBudget(now,!!(effects&&(shot?.finish||bayMove||cabinetMove)));
+    updateView(now,dt);
     const dial=objects.volume.rotation;
     if(dial.z!==dialAngle){
       dial.z=T.MathUtils.lerp(dial.z,dialAngle,effects?1-Math.exp(-dt*24):1);
@@ -2300,7 +2373,8 @@ function startInteractiveRoom() {
     advanceEvo(now);
     if(video){updateTitle();updateCaptions();}
     station.setScreenHover(levels.evoLCD);
-    station.update(time,effects,camera,bayProgress>.96);
+    window.PPKEvoProjection?.setCabinet(cabinetProgress);
+    station.update(time,effects,camera,cabinetProgress<.8,bayProgress);
     // The full station is still searchable from the desk. Cull it as a
     // group when the camera is reading the cabinet on the opposite wall.
     objects.evo.visible=objects.dataCup.visible=cabinetProgress<.8;

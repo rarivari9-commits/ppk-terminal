@@ -201,6 +201,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   let selected = null, focused = null, effects = true, video = null, inserted = null;
   let pointer = null, pressOrigin = null, lastDraw = 0;
   let dirty = true, suspended = false, panning = false, panCenter = null;
+  const lerp=(a,b,u)=>a+(b-a)*u;
   const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
   canvas.style.touchAction = 'none';
   const hasImage = image => image?.complete && image.naturalWidth > 0;
@@ -226,7 +227,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       const scale = Math.max(vw / width, vh / height);
       const half = vw / (scale * 2);
       const start = objects.tv ? objects.tv[0] + objects.tv[2] * .40 : width / 2;
-      const center = clamp(panCenter ?? start, half, width-half);
+      const center = clamp(panCenter ?? start, half-392, width-half);
       panCenter = center;
       overview = {x: vw/2 - center*scale, y: (vh-height*scale)/2, scale};
       view=targetView(shot);return;
@@ -234,13 +235,13 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     // Include the heater beyond the desk when framing a narrow landscape tablet.
     const rects = ids.filter(id=>!stationControls.includes(id)&&id!=='lampEvo'&&Array.isArray(objects[id])).map(id=>objects[id]);
     if(layout.flutter?.ribbons)rects.push(layout.flutter.ribbons.rect);
-    const left = Math.max(0, Math.min(...rects.map(r => r[0])) - width * .035);
+    const left = -318;
     const right = Math.min(width, Math.max(...rects.map(r => r[0] + r[2])) + width * .035);
     const scale = Math.min(Math.max(vw / width, vh / height), vh / (height * .83), vw / Math.max(1, right-left));
-    const center = Math.max(vw / (2*scale), Math.min(width - vw / (2*scale), (left + right) / 2));
+    const center = (left + right) / 2;
     let x = vw / 2 - center * scale;
     const y = (vh - height * scale) / 2;
-    if (width*scale < vw) x = (vw - width*scale)/2;
+    if ((width+392)*scale < vw) x = (vw - (width-392)*scale)/2;
     overview = {x,y,scale}; view=targetView(shot);
   }
   function updateBayFraming(){
@@ -257,13 +258,23 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     bayFraming={x:vw*.5-center*scale, y:(vh-h*scale)*.5, scale};
   }
   function currentBayView(){return shot||shotMove?view:bayFraming;}
+  // The lens is measured in each plate, not inferred from the old LCD hitbox.
+  const deskLens=[13.56,447.07];
+  const bayLens=bayLayout.lens.at(-1);
   function targetView(id){
-    if(inBay && bayFraming){
-      if(id!=='evoScreen')return {...bayFraming};
-      const [l,t,w,h]=bayBox('evoScreen');
-      const scale=Math.max(bayFraming.scale,Math.min(vw*.78/w,vh*.72/h,bayFraming.scale*5));
-      return {scale,x:vw/2-(l+w/2)*scale,y:vh/2-(t+h/2)*scale};
+    if(id==='evoScreen'){
+      const framing=inBay?bayFraming:overview;
+      const lens=inBay?bayLens:deskLens;
+      const zoom=inBay?1:.32;
+      // Frame the actual projection centre. The shot always returns to its
+      // source, including the current position of a hand-panned phone.
+      const factor=Math.max(1.05,Math.min(1.54,vw/vh*1.41)/zoom);
+      const scale=framing.scale*factor;
+      const b=window.PPKEvoProjection.rect(vw*.5,vh*.9,zoom*factor,Number(inBay));
+      const y=vh*.5+vh*.9-b.y-b.height*.5;
+      return {scale,x:vw*.5-lens[0]*scale,y:y-lens[1]*scale};
     }
+    if(inBay && bayFraming)return {...bayFraming};
     const r=id==='tv'?layout.screen:id==='terminal'?layout.terminalScreen:null;
     if(!r)return {...overview};
     const scale=Math.max(overview.scale*1.22,Math.min(vw*.91/r[2],vh*.80/r[3],overview.scale*4.2));
@@ -275,8 +286,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     view=targetView(shot);move.resolve();refresh();
   }
   function setShot(id,duration=0){
-    if(id==='evoScreen' && !inBay)setBay(true,true);
-    else if(id && id!=='evoScreen' && requestedBay)setBay(false,true);
+    if(id && id!=='evoScreen' && requestedBay)setBay(false,true);
     const from=inBay&&!shot&&!shotMove?bayFraming:view;
     if(shotMove){const old=shotMove;clearTimeout(old.timer);shotMove=null;old.resolve();}
     shot=id;
@@ -290,7 +300,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function advanceShot(t){
     if(!shotMove)return;
     const p=clamp((t-shotMove.start)/shotMove.duration,0,1);
-    const k=timing.glide(p,.39),{from,to}=shotMove;
+    const k=timing.track(p),{from,to}=shotMove;
     const ratio=to.scale/from.scale,scale=from.scale*Math.pow(ratio,k);
     const a=Math.abs(ratio-1)<.001?k:(scale-from.scale)/(to.scale-from.scale);
     view={x:from.x+(to.x-from.x)*a,y:from.y+(to.y-from.y)*a,scale};
@@ -406,7 +416,12 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     return curtainCache.get(bits);
   }
+  // Neutral continuation of the bench and wall, rendered beyond the old
+  // left crop with the station removed. Four lamp/ceiling combinations.
+  const deskEdge=loadAsset('evo-desk-37.webp'),turn=loadAsset('evo-turn-37.webp');
+  const tracked=()=>hasImage(turn)&&hasImage(deskEdge);
   function homeStationPatch(bundle){
+    if(tracked())return null;
     const variant=Number(stationLamp)+2*Number(accepted);
     const tile=layout.stationVariants?.[bundle.bits]?.[variant];
     if(!tile)return null;
@@ -427,6 +442,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const state=stateFor(lightBits+(curtainClosed?8:0));
     const images=[state.photo,state.sprites];
     if(effects)images.push(state.detail);
+    await Promise.all([deskEdge,turn].map(img=>img.decode().catch(()=>{})));
     if(homeStationPatch(state))images.push(state.station);
     await Promise.all(images.map(img=>img.decode().catch(error=>{
       if(img!==state.detail&&!hasImage(img))throw error;
@@ -461,6 +477,17 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function drawState(t,bundle){
     ctx.drawImage(bundle.photo,0,0,width,height);
+    if(tracked() && onDesk(-392,0,600,height)){
+      const variant=Number(stationLamp)+2*Number(!!(bundle.bits&4));
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-392,0,392,height);
+      ctx.rect(0,467,155,174);
+      ctx.rect(155,610,47,19);
+      ctx.clip();
+      ctx.drawImage(deskEdge,variant*400,0,400,720,-392,0,600,height);
+      ctx.restore();
+    }
     const patch=homeStationPatch(bundle);
     if(patch && hasImage(bundle.station)){
       const [sx,sy,x,y,w,h]=patch;
@@ -620,7 +647,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const bits=Number(stationLamp)|(lightBits&1?2:0)|(lightBits&4)|(curtainClosed?8:0);
     if(!bayCache.has(bits)){
       bayCache.set(bits,{bits, photo:loadAsset('env-evo-room-'+bits+'.webp'),
-        sprites:stationAtlas??=loadAsset('evo-atlas-36.webp')});
+        sprites:stationAtlas??=loadAsset('evo-atlas-37.webp')});
       if(bayCache.size>2)for(const k of bayCache.keys()){
         if(k!==bits && k!==lastBay?.bits){bayCache.delete(k);break;}
       }
@@ -663,7 +690,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const ticket=++bayTicket;
     requestedBay=open; bayPending=false; bayMoving=null;bayLightFade=null;
     hingeTick=0;
-    if(!open)window.PPKEvoProjection.hide();
+    if(open)window.PPKEvoProjection.setCabinet?.(0);
     window.dispatchEvent(new CustomEvent('ppkbaychange',{detail:open}));
     window.roomGame?.cancel(); window.roomGame?.hover(null);
     selected=null;canvas.style.cursor='';
@@ -684,11 +711,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       }
       bayPending=false;
       if(inBay!==open && effects && !instant && !document.hidden && layer.width){
-        bayMoving={still:snapshotLayer(),start:performance.now(),sign:open?1:-1};
+        bayMoving={start:null,enter:open};
       }
       inBay=open;
       if(open){bayPan=null;updateBayFraming();}
-      else{panCenter=null;updateView();}
+      else updateView();
       refresh();
     };
     arrive();
@@ -702,47 +729,59 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const to=Number(value);
     if(instant||!effects||Math.abs(to-stationProgress)<.0001){
       stationProgress=to;stationMotion=null;hingeTick=0;
-    }else stationMotion={from:stationProgress,to,start:performance.now(),duration:Math.abs(to-stationProgress)*(window.PPK_EVO_TRAVEL_MS||4600)};
+    }else stationMotion={from:stationProgress,to,start:performance.now(),approach:value&&!stationProgress&&(bayMoving?.enter||bayPending),duration:Math.abs(to-stationProgress)*(window.PPK_EVO_TRAVEL_MS||4600)};
     refresh();
   }
-  function drawTile(img,tile){
+  function drawTile(g,img,tile){
     if(!tile)return;
-    const [sx,sy,x,y,w,h]=tile;ctx.drawImage(img,sx,sy,w,h,x,y,w,h);
+    const [sx,sy,x,y,w,h]=tile;g.drawImage(img,sx,sy,w,h,x,y,w,h);
   }
   // The status display and interactive projection share state with WebGL.
   // Only the moving components are baked into the transparent workbench atlas.
-  function drawEvoScreen(t){
+  function drawEvoScreen(g,t){
     if(!monitor.power || (stationProgress<=.57 && t>=monitor.until))return;
     PPKEvoDisplay.paint(stationProgress,effects);
     const target=Number(selected==='evoLCD');
     const dt=Math.min(80,Math.max(0,t-screenPaintedAt));screenPaintedAt=t;
     screenGleam=effects?target+(screenGleam-target)*Math.exp(-dt/70):target;
     const picture=PPKEvoDisplay.canvas,[tl,tr,bl,br]=bayLayout.glass;
-    ctx.save();
-    ctx.beginPath();ctx.moveTo(...tl);ctx.lineTo(...tr);ctx.lineTo(...br);ctx.lineTo(...bl);ctx.closePath();
-    ctx.save();ctx.clip();
-    ctx.globalAlpha=.84+screenGleam*.16;
-    ctx.transform((br[0]-bl[0])/picture.width,(br[1]-bl[1])/picture.width,
+    g.save();
+    g.beginPath();g.moveTo(...tl);g.lineTo(...tr);g.lineTo(...br);g.lineTo(...bl);g.closePath();
+    g.save();g.clip();
+    g.globalAlpha=.84+screenGleam*.16;
+    g.transform((br[0]-bl[0])/picture.width,(br[1]-bl[1])/picture.width,
       (bl[0]-tl[0])/picture.height,(bl[1]-tl[1])/picture.height,tl[0],tl[1]);
-    ctx.drawImage(picture,0,0);
-    ctx.restore();
-    ctx.lineJoin='round';ctx.strokeStyle='#7affa9';ctx.globalAlpha=.24+screenGleam*.55;
-    ctx.lineWidth=1+screenGleam;
-    ctx.shadowColor='#29fcab';ctx.shadowBlur=screenGleam*11;
-    ctx.stroke();ctx.restore();
+    g.drawImage(picture,0,0);
+    g.restore();
+    g.lineJoin='round';g.strokeStyle='#7affa9';g.globalAlpha=.24+screenGleam*.55;
+    g.lineWidth=1+screenGleam;
+    g.shadowColor='#29fcab';g.shadowBlur=screenGleam*11;
+    g.stroke();g.restore();
   }
   // The original room plates include a fixed cabinet and drive. Cache a
   // clean plate once per lighting change. Fade the join along the wood grain.
   let plateSource,plate;
-  function bayPlate(photo){
+  function bayPlate(photo,bits){
     if(photo===plateSource)return plate;
     plateSource=photo;
     plate??=Object.assign(document.createElement('canvas'),{width:1280,height:720});
     const c=plate.getContext('2d');
     c.drawImage(photo,0,0,1280,720);
-    c.drawImage(photo,437,198,33,164,470,198,33,164);
-    c.drawImage(photo,550,197,27,178,580,198,27,178);
-    c.drawImage(photo,852,304,87,82,648,304,196,82);
+    if(hasImage(deskEdge)){
+      // The old blue body must never show through as the new rig turns.
+      // Keep the window and work light from the live lighting variant.
+      c.save();
+      c.beginPath();c.rect(397,180,544,256);c.rect(315,453,626,183);
+      c.rect(367,413,574,63);c.clip();
+      const column=bits&1,row=(bits&4)?1:0;
+      c.drawImage(deskEdge,column*800,720+row*540,800,540,160,120,800,540);
+      c.restore();
+    }else{
+      c.drawImage(photo,437,198,33,164,470,198,33,164);
+      c.drawImage(photo,550,197,27,178,580,198,27,178);
+      c.drawImage(photo,852,304,87,82,648,304,196,82);
+      plateSource=null;
+    }
     function grain(x,y,w,h,dx,dy,sw){
       const strip=Object.assign(document.createElement('canvas'),{width:w,height:h});
       const g=strip.getContext('2d');
@@ -759,20 +798,24 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     grain(850,607,300,75,905,494,171);
     return plate;
   }
-  function drawStation(b,t){
-    const L=bayLayout,atlas=b.sprites,p=stationProgress;
-    ctx.drawImage(bayPlate(b.photo),0,0);
-    ctx.save();
-    ctx.translate(618,552);ctx.rotate(.09);ctx.scale(1,.24);
-    const shade=ctx.createRadialGradient(0,0,50,0,0,344);
-    shade.addColorStop(0,'#000d');shade.addColorStop(.71,'#0009');shade.addColorStop(1,'#0000');
-    ctx.fillStyle=shade;ctx.fillRect(-350,-350,700,700);ctx.restore();
+  function updateHinge(t){
+    const p=stationProgress;
     const opening=monitor.power&&monitor.hinge || p<1&&p>.62&&hingeLevel>0;
     const desired=monitor.manual&&monitor.power?1:opening?clamp((p-.62)/.38,0,1):0;
     const dt=clamp((t-hingeTick)*.001,0,.1);
     if(!hingeTick||!effects||stationMotion)hingeLevel=desired;
     else hingeLevel+=clamp(desired-hingeLevel,-dt*.89,dt*.89);
     hingeTick=t;
+    if(effects&&hingeLevel>.98)orbit=(orbit+dt*.42/(Math.PI*2))%1;
+  }
+  function drawStation(g,b,t){
+    const L=bayLayout,atlas=b.sprites,p=stationProgress;
+    // The background is composed separately during the camera move.
+    g.save();
+    g.translate(618,552);g.rotate(.09);g.scale(1,.24);
+    const shade=g.createRadialGradient(0,0,50,0,0,344);
+    shade.addColorStop(0,'#000d');shade.addColorStop(.71,'#0009');shade.addColorStop(1,'#0000');
+    g.fillStyle=shade;g.fillRect(-350,-350,700,700);g.restore();
     const rotor=Math.round(hingeLevel*(L.rotor.length-1));
     const drive=clamp(p/.626,0,1)*(L.drive.length-1);
     // Interpolate projected positions between baked poses. The cap comes
@@ -782,39 +825,38 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       const a=tiles[lo],b=tiles[hi],[sx,sy,x,y,w,h]=tiles[i];
       const d=n-i,dx=d*(b[2]-a[2]+(b[4]-a[4])*.5),dy=d*(b[3]-a[3]+(b[5]-a[5])*.5);
       if(y+h>620){
-        ctx.save();ctx.globalAlpha=clamp((y+h-620)/42,0,1);
-        ctx.fillStyle='#070808b0';ctx.beginPath();
-        ctx.ellipse(x+dx+w*.48,y+dy+h*.69,w*.48,h*.22,0,0,2*Math.PI);ctx.fill();ctx.restore();
+        g.save();g.globalAlpha=clamp((y+h-620)/42,0,1);
+        g.fillStyle='#070808b0';g.beginPath();
+        g.ellipse(x+dx+w*.48,y+dy+h*.69,w*.48,h*.22,0,0,2*Math.PI);g.fill();g.restore();
       }
-      ctx.drawImage(atlas,sx,sy,w,h,x+dx,y+dy,w,h);
+      g.drawImage(atlas,sx,sy,w,h,x+dx,y+dy,w,h);
     }
-    ctx.save();
+    g.save();
     const light=.27+Number(!!(b.bits&1))*.27+Number(!!(b.bits&2))*.07+Number(!!(b.bits&4))*.24+Number(!(b.bits&8))*.09;
-    if(light<.92)ctx.filter='brightness('+light+')';
-    for(const id of antennas)drawTile(atlas,antennaPose(id).tile);
-    drawTile(atlas,L.base);
-    drawTile(atlas,L.volume[Math.round(monitor.volume*(L.volume.length-1))]);
-    if(!monitor.hinge)drawTile(atlas,L.folded);
-    if(!monitor.power){drawTile(atlas,L.off);drawTile(atlas,L.dark);}
-    for(const id of keys)if(keyDepths[id]>.35)drawTile(atlas,L.keys[id]);
-    drawTile(atlas,L.rotor[rotor]);
+    if(light<.92)g.filter='brightness('+light+')';
+    for(const id of antennas)drawTile(g,atlas,antennaPose(id).tile);
+    drawTile(g,atlas,L.base);
+    drawTile(g,atlas,L.volume[Math.round(monitor.volume*(L.volume.length-1))]);
+    if(!monitor.hinge)drawTile(g,atlas,L.folded);
+    if(!monitor.power){drawTile(g,atlas,L.off);drawTile(g,atlas,L.dark);}
+    for(const id of keys)if(keyDepths[id]>.35)drawTile(g,atlas,L.keys[id]);
+    drawTile(g,atlas,L.rotor[rotor]);
     if(rotor===L.rotor.length-1){
-      if(effects)orbit=(orbit+dt*.42/(Math.PI*2))%1;
-      drawTile(atlas,L.orbit[Math.floor(orbit*L.orbit.length)]);
+      drawTile(g,atlas,L.orbit[Math.floor(orbit*L.orbit.length)]);
     }
     move(L.drive,drive);
     move(L.cap,Math.min(drive,L.cap.length-1));
-    ctx.restore();
-    drawEvoScreen(t);
-    if(p>.882 && hingeLevel>.87 && monitor.power && monitor.hinge && !bayMoving){
-      const [x,y]=L.lens[rotor],m=ctx.getTransform();
-      const k=clamp((hingeLevel-.87)/.13,0,1);
-      window.PPKEvoProjection.place(currentBounds.left+(m.a*x+m.c*y+m.e)/dpr,
-        currentBounds.top+(m.b*x+m.d*y+m.f)/dpr,k*k*(3-2*k),effects,
-        Math.min(3.1,currentBayView().scale/bayFraming.scale));
+    g.restore();
+    drawEvoScreen(g,t);
+  }
+  function projectLens(x,y,zoom,k){
+    if(stationProgress>.882 && hingeLevel>.87 && monitor.power && monitor.hinge){
+      const level=clamp((hingeLevel-.87)/.13,0,1);
+      window.PPKEvoProjection.place(currentBounds.left+x,currentBounds.top+y,
+        level*level*(3-2*level),effects,zoom,k);
     }else window.PPKEvoProjection.hide();
   }
-  function drawBay(t){
+  function drawBay(t,backdrop=false){
     const state=bayState();
     if(bayReady(state))lastBay=state;
     const b=lastBay;
@@ -827,7 +869,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.drawImage(b.border,0,0,sw,sh,0,-pad,w,pad+.6);
       ctx.drawImage(b.border,0,sh,sw,sh,0,h-.6,w,pad+.6);
     }
-    drawStation(b,t);
+    ctx.drawImage(bayPlate(b.photo,b.bits),0,0);
+    if(backdrop)return;
+    drawStation(ctx,b,t);
+    projectLens(f.x+bayLens[0]*f.scale,f.y+bayLens[1]*f.scale,f.scale/bayFraming.scale,1);
     if(effects && !(b.bits&8) && bayWindow){
       ctx.save();
       if(bayWindowMask)ctx.clip(bayWindowMask);
@@ -859,18 +904,116 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       g.addColorStop(1,'rgba(245,255,255,.025)');ctx.fillStyle=g;ctx.fillRect(x,y,w,h);ctx.restore();
     }
   }
+  // Sixteen photographed bearings of the actual carriage. Each column has
+  // a bare, docked and deployed pose. Register adjacent exposures about
+  // the lens so the optical axis stays fixed even at fractional frame times.
+  const lenses=[[252,100],[253,98],[254,96],[255,94],[255,92],[256,91],[256,91],[257,91],
+    [258,91],[259,91],[260,91],[262,91],[263,90],[266,90],[268,89],[269,89]];
+  const tileW=416,tileH=320;
+  const blendSurface=Object.assign(document.createElement('canvas'),{width:tileW,height:tileH});
+  const blendCtx=blendSurface.getContext('2d');
+  let detailCtx;
+  function travelCamera(t,k,cabinetPan=0){
+    const to=bayFraming;
+    let from=bayMoving?overview:view;
+    if(cabinetPan){
+      // Catch up with the cabinet film's tighter initial framing.
+      const fit=Math.max(vw/width,vh/height)*1.012;
+      const s=timing.track(cabinetPan);
+      from={scale:lerp(from.scale,fit,s),x:lerp(from.x,(vw-width*fit)*.5-vw*.085,s),y:lerp(from.y,(vh-height*fit)*.5,s)};
+    }
+    const x=lerp(from.x-47.57*from.scale,to.x+629.22*to.scale,k);
+    const y=lerp(from.y+530.44*from.scale,to.y+402.23*to.scale,k);
+    const w=lerp(from.scale*578,to.scale*811,k);
+    const mix=timing.track((k-.13)/.69);
+    if(mix<1){
+      ctx.save();
+      const push=Math.max(1+1.35*k,x/(344*from.scale));
+      ctx.translate(x,y);ctx.scale(push,push);
+      ctx.translate(-from.x+47.57*from.scale,-from.y-530.44*from.scale);
+      drawHome(t,from);
+      ctx.restore();
+    }
+    const dissolve=timing.track((k-.9)/.10);
+    if(mix>0){
+      ctx.save();
+      // Pan the background more slowly than the foreground rig. The
+      // incoming plate always covers the frame, including at mid-stroke.
+      const rate=1+.37*(1-k);
+      ctx.translate(vw,vh*.5);ctx.scale(rate,rate);ctx.translate(-vw,-vh*.5);
+      ctx.globalAlpha=mix;
+      if(to.x>0||to.y>0){
+        ctx.fillStyle='#0b0f10';ctx.fillRect(0,0,vw,vh);
+      }
+      drawBay(t,true);
+      ctx.restore();
+    }
+    const n=k*(lenses.length-1),lo=Math.floor(n),hi=Math.min(lenses.length-1,lo+1),f=n-lo;
+    const px=lerp(lenses[lo][0],lenses[hi][0],f);
+    const py=lerp(lenses[lo][1],lenses[hi][1],f);
+    const scale=w/tileW;
+    if(tracked() && x+w/2>0 && x-w/2<vw){
+      const mode=hingeLevel>.5?2:stationProgress>.41?1:0;
+      const light=.27+Number(stationLamp)*.27+Number(!!(lightBits&1))*.07+Number(!!(lightBits&4))*.24+Number(!curtainClosed)*.09;
+      ctx.save();
+      ctx.translate(x,y);ctx.scale(scale,scale);
+      ctx.save();ctx.translate(-2,52+40*k);ctx.scale(1,.17+.095*k);
+      const shade=ctx.createRadialGradient(0,0,45,0,0,202);
+      shade.addColorStop(0,'#000d');shade.addColorStop(.71,'#0009');shade.addColorStop(1,'#0000');
+      ctx.fillStyle=shade;ctx.fillRect(-205,-205,410,410);ctx.restore();
+      const sample=(g,i,dx,dy)=>g.drawImage(turn,(i%4)*tileW,(Math.floor(i/4)*3+mode)*tileH,
+        tileW,tileH,dx,dy,tileW,tileH);
+      const filter=light<.92?'brightness('+light+')':'none';
+      if(!f&&!dissolve){
+        ctx.filter=filter;
+        sample(ctx,lo,-tileW/2,-tileH/2);
+      }
+      else {
+        const g=blendCtx;
+        g.clearRect(0,0,tileW,tileH);
+        g.globalAlpha=1-f;
+        sample(g,lo,px-lenses[lo][0],py-lenses[lo][1]);
+        g.globalAlpha=f;g.globalCompositeOperation='lighter';
+        sample(g,hi,px-lenses[hi][0],py-lenses[hi][1]);
+        g.globalCompositeOperation='source-over';g.globalAlpha=1;
+        if(dissolve&&lastBay){
+          // Blend premultiplied colours on transparent glass before drawing
+          // onto the bench. A straight double fade exposes the wall beneath.
+          detailCtx??=Object.assign(document.createElement('canvas'),{width:811,height:624}).getContext('2d');
+          const h=detailCtx;
+          h.clearRect(0,0,811,624);
+          h.save();h.translate(405.5-629.22,312-402.23);
+          drawStation(h,lastBay,t);h.restore();
+          h.save();h.globalCompositeOperation='destination-in';h.globalAlpha=dissolve;
+          h.fillRect(0,0,811,624);
+          h.globalCompositeOperation='lighter';h.globalAlpha=1-dissolve;h.filter=filter;
+          h.drawImage(blendSurface,0,0,811,624);h.restore();
+          ctx.drawImage(h.canvas,-tileW/2,-tileH/2,tileW,tileH);
+        }else{
+          ctx.filter=filter;
+          ctx.drawImage(blendSurface,-tileW/2,-tileH/2);
+        }
+      }
+      ctx.restore();
+    }
+    projectLens(x+lerp((px-tileW/2)*scale,(bayLens[0]-629.22)*w/811,dissolve),
+      y+lerp((py-tileH/2)*scale,(bayLens[1]-402.23)*w/811,dissolve),lerp(.32*from.scale/overview.scale,1,k),k);
+  }
   function paint(t){
     if(cabinet.active()||cabinet.busy()){
       ctx.setTransform(dpr,0,0,dpr,0,0);
-      if(cabinet.paint(t,effects,()=>paintRoom(t)))return;
+      if(cabinet.paint(t,effects,k=>paintRoom(t,k)))return;
     }
     paintRoom(t);
   }
-  function paintRoom(t) {
+  function paintRoom(t,cabinetPan=0) {
     if(!ctx)return;
     if(stationMotion){
       const m=stationMotion,k=clamp((t-m.start)/m.duration,0,1);
-      stationProgress=m.from+(m.to-m.from)*k;
+      // The cup cannot leave the desk while the approach view still
+      // shows it resting. Preserve the docking and shutter timecodes.
+      const phase=m.approach&&k<.626 ? .626*clamp((k-.315)/.311,0,1) : k;
+      stationProgress=lerp(m.from,m.to,phase);
       if(k===1)stationMotion=null;
     }
     if(inBay && lastBay && effects && !bayMoving){
@@ -879,18 +1022,18 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.fillStyle='#0b0f10';ctx.fillRect(0,0,vw,vh);
-    const phase=bayMoving?clamp((t-bayMoving.start)/920,0,1):1;
-    const mix=timing.glide(phase,.42);
+    updateHinge(t);
     ctx.save();
-    if(bayMoving)ctx.translate(-bayMoving.sign*(1-mix)*vw*.19,0);
-    if(inBay)drawBay(t);else drawHome(t);
-    ctx.restore();
     if(bayMoving){
-      ctx.save();ctx.globalAlpha=1-mix;
-      ctx.drawImage(bayMoving.still,bayMoving.sign*mix*vw*.19,0,vw,vh);
-      ctx.restore();
-      if(phase>=1)bayMoving=null;
-    }
+      bayMoving.start??=t;
+      const phase=clamp((t-bayMoving.start)/timing.bayMs,0,1);
+      const k=timing.track(bayMoving.enter?phase:1-phase);
+      if(phase===1)bayMoving=null;
+      if(k===1)drawBay(t);
+      else travelCamera(t,k);
+    }else if(inBay)drawBay(t);
+    else travelCamera(t,0,cabinetPan);
+    ctx.restore();
     if(bayLightFade){
       const p=clamp((t-bayLightFade.start)/460,0,1);
       if(p>=1||!effects)bayLightFade=null;
@@ -1022,9 +1165,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.restore();
     }
   }
-  function drawHome(t) {
-    ctx.translate(view.x, view.y);
-    ctx.scale(view.scale, view.scale);
+  function drawHome(t,framing) {
+    ctx.translate(framing.x, framing.y);
+    ctx.scale(framing.scale, framing.scale);
     advanceEnvironment(t);
     for(let i=travel.length-1;i>=0;i--)if(t>=travel[i].start+travel[i].duration)travel.splice(i,1);
     snow(t);drawScreen(t);drawRadio();drawAudio();
@@ -1034,7 +1177,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.save();
       if(selected==='curtains' && curtainAmount>.02){
         const a=layout.anchors.curtains;rounded([a[0]-7,a[1]-21,14,42],6);ctx.clip();
-      }else if(accepted && acceptedShapes[selected])ctx.clip(acceptedShapes[selected]);
+      }else if(selected==='dataCup' && tracked()){rounded(selectedBox,6);ctx.clip();}
+      else if(accepted && acceptedShapes[selected])ctx.clip(acceptedShapes[selected]);
       else if(silhouettes[selected])ctx.clip(silhouettes[selected]);
       else {rounded([x,y,w,h],Math.min(w,h)*.14);ctx.clip();}
       const grad = ctx.createLinearGradient(x,y,x+w,y+h*.25);
@@ -1065,6 +1209,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function homeBox(id){
     if(!id || id==='evo')return null;
     if(deckAreas[id])return deckBox(id);
+    if(id==='dataCup'&&tracked())return accepted?null:[-125,620,138,28];
     return accepted && stationControls.includes(id)?layout.acceptedPartObjects?.[id]:objects[id];
   }
   function hit(e) {
@@ -1106,11 +1251,16 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     const deck=deckHit(x,y,e.pointerType==='touch');
     if(deck)return deck;
+    if(tracked()&&!accepted&&window.roomGame.canInteract('dataCup')){
+      const [l,t,w,h]=homeBox('dataCup'),slop=e.pointerType==='touch'?12:3;
+      if(x>=l-slop&&x<=l+w+slop&&y>=t-slop&&y<=t+h+slop)return 'dataCup';
+    }
     const ix=Math.floor(x/2),iy=Math.floor(y/2);
     if(ix<0||iy<0||ix>=pickWidth||iy>=pickHeight)return null;
     const available=id=>id&&window.roomGame.canInteract(id)&&id!==inserted&&!travel.some(move=>id===move.id);
     const index=iy*pickWidth+ix;
     let id=ids[pickMap[index]-1];
+    if(tracked()&&id==='dataCup')id=null;
     if(accepted){
       if(stationControls.includes(id))id=null;
       id=ids[acceptedPickMap[index]-1]||id;
@@ -1150,7 +1300,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     canSwipe:(opening,e)=>{
       if(e){const target=hit(e);if(antennas.includes(target)||target==='deck-volume'||target==='evoHinge'||target==='evoVolume')return false;}
       if(vw>=vh*.92)return true;
-      if(opening)return panCenter<=vw/(overview.scale*2)+2;
+      if(opening)return panCenter<=vw/(overview.scale*2)-390;
       if(inBay||e.pointerType!=='touch')return true;
       return panCenter>=objects.tablet[0]-vw/(overview.scale*2);
     }
@@ -1273,7 +1423,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         return [currentBounds.left+x+p[0]*scale,currentBounds.top+y+p[1]*scale];
       }
       const r=homeBox(id);if(!r)return;
-      const p=(accepted&&layout.acceptedPartAnchors?.[id])||layout.anchors?.[id]||[r[0]+r[2]/2,r[1]+r[3]/2];
+      const p=id==='dataCup'&&tracked()?[r[0]+r[2]/2,r[1]+r[3]/2]:(accepted&&layout.acceptedPartAnchors?.[id])||layout.anchors?.[id]||[r[0]+r[2]/2,r[1]+r[3]/2];
       return [currentBounds.left+view.x+p[0]*view.scale,currentBounds.top+view.y+p[1]*view.scale];
     },
     bounds(id){

@@ -52,7 +52,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     open=next;pointerX=0;pointerY=0;
     const target=Number(open);
     if(immediate||Math.abs(target-progress)<.0001){
-      progress=target;motion=null;
+      progress=target;motion=null;window.PPKEvoProjection?.setCabinet?.(progress);
       if(open)bundle();
     }else {
       const b=bundle();track(b);activeMasks(b.name,lighting().bits);
@@ -276,6 +276,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
   function paint(t,effects,home){
     if(!open&&!motion&&progress===0)return false;
     prepare(t);
+    window.PPKEvoProjection?.setCabinet?.(Math.min(1,progress/.14));
     if(progress===0)return false;
     const wanted=bundle();
     if(ready(wanted.still)&&wanted!==display){
@@ -290,7 +291,8 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     const fr=frame(l),k=progress*(l.frames-1);
     const trackImage=b.track,hasTrack=ready(trackImage);
     const mixIn=clamp(progress/.14,0,1);
-    if(mixIn<1)home();
+    if(mixIn<1)home(mixIn);
+    else window.PPKEvoProjection?.hide();
     ctx.save();ctx.globalAlpha=mixIn;
     function still(im,alpha=1){
       if(!ready(im))return;

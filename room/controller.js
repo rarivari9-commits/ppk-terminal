@@ -93,7 +93,7 @@
   // draft and history intact. A hidden preview must not poll, play, or focus.
   const ui=window.PPKEvoDisplay.panel,projector=window.PPKEvoProjection;
   let dockTimer=0,monitorTimer=0,dockUser=null,visibleDock=false;
-  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=36',location.href);
+  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=37',location.href);
   function releaseEvo(){
     projector.attach(null);dockedEvo?.remove();dockedEvo=null;
     visibleDock=false;ui.jobs=0;PPKEvoDisplay.show();
@@ -109,7 +109,7 @@
   }
   function syncDock(){
     const atStation=!journey||journey==='enter-evo'||(journey==='returning'&&dockedEvo);
-    const visible=sceneReady&&scene('getBay')&&state.evoAccepted&&ui.hinge&&ui.power&&!document.hidden&&atStation;
+    const visible=sceneReady&&!projector.parked&&state.evoAccepted&&ui.hinge&&ui.power&&!document.hidden&&atStation;
     if(!visible){
       if(visibleDock){
         toDock({type:'ppk:evo:sleep'});projector.project(false);
@@ -667,12 +667,14 @@
     return motion.finished.catch(()=>{});
   }
   async function pushIntoDarkness(target,serial){
-    const time=state.effects?1080:0;
+    const across=target==='evoScreen'&&!scene('getBay');
+    const time=state.effects?(across?1370:1080):0;
+    const approach=Math.round(time*.59);
     await Promise.all([
       scene('setShot',target,time),
       (async()=>{
-        if (time) await wait(615);
-        if (serial===journeySerial) await fadeTo(1,time?465:80);
+        if (time) await wait(approach);
+        if (serial===journeySerial) await fadeTo(1,time?time-approach:80);
       })()
     ]);
     return serial===journeySerial;
@@ -687,6 +689,7 @@
   async function returnToRoom(){
     if(!journey || journey==='returning')return;
     const serial=++journeySerial;
+    const previousEvo=!!terminalFrame?.dataset.evo;
     journey='returning';
     document.body.classList.add('camera-travel');
     await fadeTo(1,state.effects?220:65);
@@ -714,7 +717,8 @@
     // Keep the curtain opaque through the first room paint after the resize.
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     if(serial!==journeySerial)return;
-    await Promise.all([scene('setShot',null,state.effects?1020:0),fadeTo(0,state.effects?545:80)]);
+    const retreat=dockedEvo&&!scene('getBay')&&previousEvo?1370:1020;
+    await Promise.all([scene('setShot',null,state.effects?retreat:0),fadeTo(0,state.effects?Math.round(retreat*.53):80)]);
     if(serial!==journeySerial)return;
     journey=null;document.body.classList.remove('camera-travel');syncDock();
     finishDismissal();
@@ -1072,7 +1076,7 @@
     if(isCabinetPart(id)){
       window.PPKCabinet.activate(id);return;
     }
-    if (bayParts.includes(id) && !scene('getBay')) {
+    if (id!=='evoScreen' && bayParts.includes(id) && !scene('getBay')) {
       scene('setBay',true);
     }
     if (Object.hasOwn(tapes,id)) {
@@ -1276,7 +1280,9 @@
       touchInput=event.pointerType==='touch';
       if (!touchInput || event.target.tagName!=='CANVAS') hover(null);
     },true);
+    window.addEventListener('ppkprojectionchange',()=>queueMicrotask(syncDock));
     window.addEventListener('ppkcabinetchange',e=>{
+      syncDock();
       if(!e.detail && welcomeDue && !panel && !journey)openWelcome();
     });
     document.addEventListener('close',()=>{

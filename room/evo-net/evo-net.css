@@ -325,3 +325,13 @@ body.amber-node{
  .node{--d:clamp(32px,10vh,40px)}
  .node strong{font-size:12px;top:100%}
 }
+
+/* The room projects an optical image of this page. Pixel masks and the CRT
+   refresh bar belong only to the full-size device. */
+.projected .raster,.projected .sight,.projected .node .core:before{display:none}
+.projected #terrain,.projected .core canvas{image-rendering:auto}
+.projected .glass:after{background:radial-gradient(ellipse at 50% 46%,#00232825 31%,#00787845 90%,#00ffad55)}
+.projected .node .core{border-width:3px;box-shadow:0 0 34px rgba(var(--light),.52),inset 0 0 16px rgba(var(--light),.36)}
+.projected .node strong{font-size:19px;letter-spacing:.015em}
+.projected .node .core:after{border-width:3px}
+.projected .rail{font-weight:bold}

@@ -10,7 +10,8 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
   }
   const root=group(evo,'EVO-5 • gimbal');
   root.position.set(cx,0,cz);
-  root.rotation.y=-.24;
+  const parkedYaw=-.24;
+  root.rotation.y=parkedYaw;
   const finish=new T.MeshStandardMaterial({vertexColors:true,metalness:.22,roughness:.43});
   const lacquer=finish.clone();lacquer.emissive.setHex(0x052133);lacquer.roughness=.40;
   const ceramic=finish.clone();ceramic.emissive.setHex(0x101a21);ceramic.roughness=.48;
@@ -65,7 +66,7 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
     add(lathe([[302,316],[319,320],[320,329],[315,333],[303,333],[298,328],[298,318]],64),steel);
     add(lathe([[336,326],[336,329],[321,330],[321,326]],64),brass);
     for(let i=0;i<40;i++)add(radial(tau*i/40,302,299,box(10,33,5)),ink);
-    done();
+    return done();
   }
   function turntable(){
     const {add,done}=body(root,'Elevator');
@@ -113,7 +114,7 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
     add(cyl(31,68,24),graphite,0,22,0);
     add(cyl(46,8,24),steel,0,-4,0);
     add(plate([[-155,63],[-139,55],[-51,55],[-35,44],[35,44],[51,55],
-      [139,55],[155,63],[155,85],[51,85],[31,93],[-31,93],[-51,85],[-155,85]],54),enamel);
+      [139,55],[155,63],[155,85],[51,85],[31,93],[-31,93],[-51,85],[-155,85]],50),enamel);
     // The cradle passes under the optical ball and up to both pitch bearings.
     const arc=(r,from,to)=>Array.from({length:13},(_,i)=>{
       const a=from+(to-from)*i/12;
@@ -125,8 +126,8 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
       add(cyl(30,23,20).rotateZ(pi/2),alloy,135*s,214,0);
       add(cyl(21,8,20).rotateZ(pi/2),ink,147*s,214,0);
       fastener(add,126*s,164,27,6);
-      fastener(add,49*s,71,27,6);
-      add(box(64,5,2),steel,110*s,73,27);
+      fastener(add,49*s,71,25,6);
+      add(box(64,5,2),steel,110*s,73,25);
     }
     add(plate([[-21,50],[21,50],[15,97],[-15,97]],18,1),graphite,0,0,34);
     fastener(add,0,75,43,9);
@@ -137,7 +138,7 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
     const {add,done}=body(root,'Counterweights');
     for(const s of [-1,1]){
       const h=s>0?-4:29;
-      add(cyl(36,12,24),alloy,0,h,0);
+      add(cyl(36,14,24),alloy,0,h,0);
       add(plate([[29,-4],[65,-4],[103,-11],[121,-11],[121,0],[103,0],[65,5],[29,5]]
         .map(([x,y])=>[x*s,y+h]),14,1),alloy);
       add(new T.SphereGeometry(21,16,10),enamel,121*s,h-2,0);
@@ -254,7 +255,7 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
     return done();
   }
 
-  socket();
+  const well=socket();
   const base=turntable(),lower=crank(),upper=elbow(),hub=yoke(),rotor=governor();
   const sides=[-1,1].map(s=>({s,arm:slider(s),cover:leaf(s)}));
   const head=objective(),lens=group(head,'Projection axis');
@@ -271,7 +272,9 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
   const scatter=new T.MeshBasicMaterial({transparent:true,vertexColors:true,blending:T.AdditiveBlending,
     depthWrite:false,toneMapped:false});
   const glow=new T.Mesh(dome,scatter);glow.userData.passthrough=true;lens.add(glow);
-  let deployed=0,spin=.56,lastTime=null;
+  let deployed=0,spin=.56,lastTime=null,tilt=0;
+  const eye=vec(0,0,0),inverse=new T.Matrix4();
+  let bearing=parkedYaw,pitch=.54;
   rotor.rotation.y=spin;
   function phase(p,from,to){
     const t=Math.max(0,Math.min(1,(p-from)/(to-from)));
@@ -295,14 +298,30 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
       cover.position.set(s*(.001+split*.153),(pivot+95+115*phase(p,.10,.67))*mm,0);
     }
     head.position.y=(pivot+214)*mm;
-    head.rotation.x=.54*phase(p,.65,1);
+    tilt=phase(p,.65,1);
+    head.rotation.x=pitch*tilt;
     deployed=phase(p,.45,.95);
     phosphor.color.setScalar(.32+.68*deployed);
     scatter.opacity=.28+.38*deployed;
   }
-  function update(time,effects=true){
+  function update(time,effects=true,camera){
+    const delta=lastTime===null?0:Math.min(.1,Math.max(0,time-lastTime));
+    if(camera&&deployed>0){
+      // Express the eye relative to the spindle, independent of the current
+      // lens rotation. The servo damps rapid pointer motion in real seconds.
+      evo.updateWorldMatrix(true,false);
+      camera.getWorldPosition(eye).applyMatrix4(inverse.copy(evo.matrixWorld).invert()).sub(root.position);
+      const gain=effects&&lastTime!==null?-Math.expm1(-delta*12):1;
+      const yaw=Math.max(-1.35,Math.min(1.35,Math.atan2(eye.x,eye.z)));
+      const elevation=Math.atan2(eye.y-head.position.y,Math.hypot(eye.x,eye.z));
+      const inclination=Math.max(.35,Math.min(.86,.85-elevation*.57));
+      bearing+=(yaw-bearing)*gain;pitch+=(inclination-pitch)*gain;
+      root.rotation.y=parkedYaw+(bearing-parkedYaw)*deployed;
+      head.rotation.x=pitch*tilt;
+    }else if(camera)root.rotation.y=bearing=parkedYaw;
+    // The machined well is bolted to the chassis. Only the carriage turns.
+    well.rotation.y=parkedYaw-root.rotation.y;
     if(lastTime!==null && effects && deployed>0){
-      const delta=Math.min(.1,Math.max(0,time-lastTime));
       spin=(spin+.42*delta*deployed)%tau;
       rotor.rotation.y=spin;
     }

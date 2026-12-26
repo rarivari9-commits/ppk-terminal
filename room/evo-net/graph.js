@@ -75,11 +75,11 @@
       const p=points[i],q=points[j],x=q.x-p.x,y=q.y-p.y;
       const active=grab&&(grab.p===p||grab.p===q),warm=i>=3;
       const ink=warm?'#ffbf68':'#70caff';
-      ctx.lineWidth=active?2:1;
+      ctx.lineWidth=window.evoProjecting?3.5:active?2:1;
       ctx.strokeStyle=ink+(active?'ff':'a4');
       ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();
       const length=Math.hypot(x,y);
-      const n=Math.floor(length/9);
+      const n=window.evoProjecting?0:Math.floor(length/9);
       ctx.fillStyle=ink;
       for(let j=1;j<n;j++)ctx.fillRect(p.x+x*j/n-1,p.y+y*j/n-1,2,2);
       if(quiet||length<1)continue;
@@ -121,7 +121,7 @@
   window.addEventListener('blur',()=>pointer=null);
   function tick(t){
     raf=0;if(!running||document.hidden)return;
-    if(grab||quiet||t-prev>=(window.evoProjecting?84:32)){
+    if(grab||quiet||t-prev>=(window.evoProjecting?48:32)){
       if(!quiet)drift(t);
       draw(t);prev=t;
     }

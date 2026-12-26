@@ -27,9 +27,8 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   const graphite=coat(0x353c43,.34),rubber=coat(0x22292d,.05,.89),silver=coat(0xb7b6a7,.63,.45);
   const nickel=coat(0x707b7a,.68,.42),keyIvory=coat(0xc7c7b9,.18),gold=coat(0xdcb65c,.52);
   const orange=coat(0xde6742),stripeGreen=coat(0x56eac5),lime=coat(0xb3c968);
-  const greenGlow=new T.MeshBasicMaterial({color:0x88ffd3,toneMapped:false});
-  keyIvory.emissive.setHex(0x28251f);graphite.emissive.setHex(0x060707);
-  silver.emissive.setHex(0x141717);orange.emissive.setHex(0x2a0802);
+  keyIvory.emissive.setHex(0x3c3931);graphite.emissive.setHex(0x101419);
+  silver.emissive.setHex(0x222729);orange.emissive.setHex(0x481605);
   blue.roughness=.38;blue.emissive.setHex(0x062237);
   paleBlue.roughness=.42;paleBlue.emissive.setHex(0x072437);
   deepBlue.emissive.setHex(0x031527);
@@ -64,12 +63,13 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   }
   function decal(g,x,y,z,w,h,map,top=false,lit=false){
     const mat=lit?new T.MeshBasicMaterial({map,transparent:true,toneMapped:false}):new T.MeshStandardMaterial({map,transparent:true,roughness:.7});
+    mat.depthWrite=false;
     const m=mesh(g,new T.PlaneGeometry(w,h),mat,x,y,z);if(top)m.rotation.x=-Math.PI/2;
     m.castShadow=false;return m;
   }
   function ink(content,size=50,color='#dfdfd0'){
     return texture(512,80,(c,w,h)=>{
-      c.font='bold '+size+'px "Arial", sans-serif';c.fillStyle=color;c.textBaseline='middle';c.fillText(content,6,h/2,w-12);
+      c.font='bold '+size+'px "Arial", sans-serif';c.fillStyle=color;c.textBaseline='middle';c.textAlign='center';c.fillText(content,w/2,h/2,w-12);
     });
   }
   const controls={},keys={},antennas={};
@@ -86,7 +86,35 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   // The barrel goes down into a bored housing. Deck, plinth and trim all
   // have matching apertures; no hidden solid box through the optical head.
   const cx=.342,cz=-.078;
-  function casting(y,height,w,d,r,mat,hole=.31,offset=0){
+  // The three enamel tracks are printed into the casing UVs. One surface
+  // carries both the colour and its markings, including the front bevel.
+  const livery=texture(1024,768,(c,w,h)=>{
+    c.scale(w/1640,h/1230);c.translate(820,520);
+    c.fillStyle='#32a8dc';c.fillRect(-820,-520,1640,1230);
+    c.fillStyle='#1698d6';c.fillRect(-820,499,1640,211);
+    c.beginPath();c.roundRect(-617,-409,1382,818,76);
+    c.fillStyle='#316a98';c.fill();c.strokeStyle='#224d6f';c.lineWidth=4;c.stroke();
+    // Sample one route at a constant offset along its normal. The lanes
+    // stay parallel through the reverse bends under the rocker switches.
+    const route=new T.CatmullRomCurve3([
+      [-742,-427],[-330,-427],[-96,-427],[14,-450],[568,-450],
+      [685,-422],[728,-325],[728,58],[697,140],[605,201],
+      [538,251],[536,316],[602,372],[693,415],[723,471],[723,710]
+    ].map(([x,y])=>vec(x,y,0)));
+    for(const [i,tint] of ['#4de9b2','#fc6346','#ffc14a'].entries()){
+      c.beginPath();
+      for(let j=0;j<=180;j++){
+        const p=route.getPoint(j/180),t=route.getTangent(j/180),d=33*(i-1);
+        c.lineTo(p.x-d*t.y,p.y+d*t.x);
+      }
+      c.lineWidth=32;c.strokeStyle=tint;c.stroke();
+    }
+    c.globalCompositeOperation='multiply';
+    c.fillStyle=c.createPattern(paint.image,'repeat');c.fillRect(-820,-520,1640,1230);
+  });
+  const casing=new T.MeshStandardMaterial({map:livery,metalness:.18,roughness:.43,
+    emissiveMap:livery,emissive:0xffffff,emissiveIntensity:.16});
+  function casting(y,height,w,d,r,mat,hole=.321,offset=0){
     const l=offset-w/2,b=-d/2,t=d/2,u=l+w,s=new T.Shape();
     s.moveTo(l+r,b);s.lineTo(u-r,b);s.quadraticCurveTo(u,b,u,b+r);
     s.lineTo(u,t-r);s.quadraticCurveTo(u,t,u-r,t);s.lineTo(l+r,t);s.quadraticCurveTo(l,t,l,t-r);
@@ -95,7 +123,16 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     const bevel=Math.min(.012,height*.23);
     const g=new T.ExtrudeGeometry(s,{depth:height-2*bevel,bevelEnabled:true,bevelSize:bevel,
       bevelThickness:bevel,bevelSegments:2,curveSegments:14});
-    g.rotateX(-Math.PI/2);mesh(chassis,g,mat,0,y+bevel,0);
+    g.rotateX(-Math.PI/2);
+    if(mat===casing){
+      const {position,uv}=g.attributes;
+      for(let i=0;i<position.count;i++){
+        const z=position.getZ(i),drop=Math.max(0,.316-y-bevel-position.getY(i));
+        const run=z+Math.sign(z)*drop;
+        uv.setXY(i,(position.getX(i)+.82)/1.64,1-(run+.52)/1.23);
+      }
+    }
+    mesh(chassis,g,mat,0,y+bevel,0);
   }
   // Suspended steel subframe, split air intakes and anti-vibration feet.
   for(const x of [-.694,.694])for(const z of [-.39,.39]){
@@ -104,40 +141,21 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     cyl(chassis,x,.066,z,.063,.050,.014,graphite,20);
   }
   casting(.063,.066,1.56,.958,.069,rubber);
-  casting(.113,.184,1.60,.983,.084,blue);
-  casting(.295,.021,1.59,.979,.082,paleBlue);
-  casting(.314,.013,1.252,.817,.076,deepBlue,.311,.009);
+  casting(.113,.184,1.60,.983,.084,casing);
+  casting(.295,.021,1.59,.979,.082,casing);
+  // The full bore must lie inside the cover, including bevel clearance.
+  casting(.314,.013,1.382,.817,.076,casing,.315,.074);
   for(const side of [-1,1]){
     panel(chassis,side*.398,.092,.478,.428,.042,.023,.005,graphite);
     for(let i=0;i<23;i++)box(chassis,side*(.205+i*.0176),.092,.492,.009,.033,.007,rubber).rotation.z=-.29;
     for(const z of [-.334,.342])box(chassis,side*.813,.212,z,.004,.161,.004,deepBlue);
     for(let i=0;i<4;i++)cyl(chassis,side*(.018+i*.034),.091,.482,.007,.007,.013,nickel,10).rotation.x=Math.PI/2;
   }
-  // One continuous strip of enamel per circuit, including the return over the front edge.
-  const stripeMaterials=[stripeGreen,orange,gold];
-  for(const [i,mat] of stripeMaterials.entries()){
-    const z=-.46+i*.032,x=.76-i*.032;
-    const points=[[-.704,.318,z],[-.65,.318,z],[-.60,.329,z],[-.07,.329,z],[.01,.329,z-.02],[.64,.329,z-.02],
-      [x,.329,z+.065],[x,.329,.09],[x-.048,.329,.161],[x-.209,.329,.288],[x-.169,.33,.396],
-      [.682-i*.032,.318,.459],[.712-i*.032,.309,.493],[.712-i*.032,.294,.505],[.712-i*.032,.126,.505]];
-    const path=new T.CatmullRomCurve3(points.map(p=>vec(...p)),false,'centripetal');
-    const strip=[],index=[];
-    for(let j=0;j<=96;j++){
-      const v=path.getPoint(j/96),t=path.getTangent(j/96);
-      const n=(j>79?vec(1,0,0):vec(t.z,0,-t.x).normalize()).multiplyScalar(.0158);
-      strip.push(...v.clone().sub(n).toArray(),...v.add(n).toArray());
-      if(j){const k=j*2;index.push(k-2,k,k-1,k-1,k,k+1);}
-    }
-    const geo=new T.BufferGeometry();
-    geo.setAttribute('position',new T.Float32BufferAttribute(strip,3));geo.setIndex(index);geo.computeVertexNormals();
-    const tape=mat.clone();tape.side=T.DoubleSide;tape.emissive.copy(mat.color).multiplyScalar(.22);
-    mesh(chassis,geo,tape).castShadow=false;
-  }
   function screw(g,x,y,z){
     cyl(g,x,y,z,.009,.01,.004,nickel,10);
     box(g,x,y+.0024,z,.013,.001,.002,rubber).rotation.y=(x+z)*4;
   }
-  for(const x of [-.739,.729])for(const z of [-.351,.399])screw(chassis,x,.318,z);
+  for(const x of [-.739,.774])for(const z of [-.351,.381])screw(chassis,x,.317,z);
   const state=PPKEvoDisplay.panel;
   const strokeParts=[];
   function button(id,parent,x,y,z,axis='y'){
@@ -171,18 +189,18 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   }
   function setKey(id,depth){if(keys[id])keyRest[id]=Math.max(0,Math.min(1,depth));}
   const legends=texture(1024,64,(c,w,h)=>{
-    c.textAlign='center';c.font='bold 43px monospace';
+    c.textAlign='center';c.font='bold 47px monospace';
     ['▶','Ⅱ','◀◀','▶▶','AI','MANU','◼'].forEach((a,i)=>{
       c.fillStyle=i===6?'#ff7850':'#fff8df';c.fillText(a,(i+.5)*w/7,49);
     });
   });
-  decal(face,.097,.044,-.066,pitch*7,.037,legends,true);
+  decal(face,.097,.045,-.068,pitch*7,.037,legends,true,true);
   for(const x of [-.627,.621])screw(face,x,.028,-.033);
   const scale=texture(256,256,c=>{
     c.translate(128,128);c.fillStyle='#efeede';
     for(let j=-12;j<=12;j++){c.save();c.rotate(j*.19);c.fillRect(-2,-124,4,j%3===0?16:9);c.restore();}
   });
-  decal(face,-.534,.029,.008,.179,.179,scale,true);
+  decal(face,-.534,.029,.008,.179,.179,scale,true,true);
   const knob=controls.evoVolume=group(fascia,-.534,-.008,.061);knob.rotation.x=Math.PI/2;
   knob.userData.tooltipAnchor=vec(0,.08,0);
   cyl(knob,0,.009,0,.066,.070,.019,nickel,40);
@@ -199,7 +217,9 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     cyl(control,0,.004,0,.032,.035,.017,rubber,28);
     cyl(control,0,.014,0,.027,.029,.009,graphite,28);
     if(!i){ring(control,0,.02,0,.015,.002,led,2.07,tau-1);box(control,0,.02,-.013,.004,.003,.018,led);}
-    else decal(control,0,.02,0,.049,.022,ink('AUTO',70),true);
+    else decal(control,0,.02,0,.046,.017,texture(176,64,c=>{
+      c.fillStyle='#dedbd4';c.font='bold 59px monospace';c.textAlign='center';c.fillText('AUTO',88,53);
+    }),true,true);
   }
   panel(chassis,.095,.33,.396,.439,.009,.042,.012,silver);
   decal(chassis,.095,.336,.396,.42,.035,ink('EVO-5    //    SCAN    EW 5000   ▏▊▏▍▎',55,'#132932'),true);
@@ -250,7 +270,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   });
   decal(pad,0,.011,0,.249,.119,mark,true);
   // Hooded IR sensor, alternating rings behind the smoked outer glass.
-  const scanner=button('evoScanner',evo,-.315,.338,.357);
+  const scanner=button('evoScanner',evo,-.315,.335,.357);
   panel(scanner,0,0,0,.162,.018,.155,.026,deepBlue);
   const head=group(scanner,0,.049,-.015);head.rotation.x=1.03;
   cyl(head,0,0,0,.050,.055,.064,graphite);
@@ -263,7 +283,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   for(const s of [-1,1])screw(scanner,s*.064,.01,.036);
   decal(scanner,0,.012,.065,.09,.019,ink('IR  SCAN',73),true);
   // Rocker on its own two rails. The two trim switches and reset bar lie in the stripe field.
-  const toggle=controls.evoHinge=group(evo,.629,.34,.175);
+  const toggle=controls.evoHinge=group(evo,.653,.333,.204);
   panel(toggle,0,0,0,.211,.014,.063,.021,rubber);
   const slider=group(toggle);
   panel(slider,0,.014,0,.155,.022,.053,.021,keyIvory);
@@ -273,11 +293,12 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     for(let i=0;i<2;i++){c.fillStyle=i?'#0c996c':'#d94c27';c.fillText(i?'▶':'◀',i?249:2,56);}
   }),true);
   for(let i=0;i<2;i++){
-    const aux=button(i?'evoBrighter':'evoDimmer',evo,.494+i*.134,.339,.274);
+    const aux=button(i?'evoBrighter':'evoDimmer',evo,.494+i*.134,.334,.291);
     cyl(aux,0,0,0,.035,.038,.015,graphite,20);cyl(aux,0,.012,0,.027,.029,.019,silver,20);
-    box(aux,0,.023,0,.024,.002,.004,rubber);if(i)box(aux,0,.023,0,.004,.002,.023,rubber);
+    box(aux,0,.023,0,.024,.002,.004,rubber);
+    if(i)for(const side of [-1,1])box(aux,0,.023,side*.007,.004,.002,.010,rubber);
   }
-  const flat=button('evoReset',evo,.467,.34,.367);
+  const flat=button('evoReset',evo,.467,.333,.367);
   panel(flat,0,0,0,.157,.012,.053,.018,rubber);
   panel(flat,0,.01,0,.135,.017,.041,.013,keyIvory);
   box(flat,0,.02,0,.094,.001,.005,nickel);
@@ -293,7 +314,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   for(let j=0;j<8;j++)box(lcd,-.067+j*.019,.054,-.187,.012,.005,.012,silver).rotation.y=-.35;
   for(const x of [-.149,.149])for(const z of [-.164,.136])screw(lcd,x,.037,z);
   const map=new T.CanvasTexture(PPKEvoDisplay.canvas);
-  map.colorSpace=T.SRGBColorSpace;map.generateMipmaps=false;map.minFilter=T.LinearFilter;
+  map.colorSpace=T.SRGBColorSpace;map.minFilter=T.LinearMipmapLinearFilter;map.anisotropy=4;
   PPKEvoDisplay.canvas.addEventListener('paint',()=>{map.needsUpdate=true;});
   const glass=decal(lcd,0,.052,-.023,.266,.285,map,true,true);
   controls.evoLCD=glass;glass.userData.highlightMeshes=[];
@@ -320,7 +341,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
 
   const mechanism=window.makeEvoGimbal(T,{evo,cx,cz});
   // Aim for the centre of the virtual screen at the start of the full-screen dolly.
-  const focus=controls.evoScreen=group(evo,.24,1.202,-.01);
+  const focus=controls.evoScreen=group(evo,cx,1.202,cz);
   focus.rotation.set(-.48,-.4,0,'YXZ');
   focus.userData.pickBounds={min:[-.01,-.01,-.01],max:[.01,.01,.01]};
   focus.userData.tooltipAnchor=vec(0,0,0);
@@ -414,13 +435,13 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     box(plug,side*.038,.393,.0147,.009,.071,.002,graphite);
     box(plug,side*.038,.393,.016,.005,.056,.0016,marker);
     box(plug,side*.052,.318,.001,.002,.276,.009,paleBlue);
-    box(plug,side*.023,.093,.017,.053,.012,.006,lime).rotation.z=-side*.52;
-    box(plug,side*.023,.088,.020,.052,.003,.0016,marker).rotation.z=-side*.52;
+    box(plug,side*.0265,.093,.017,.053,.012,.006,lime).rotation.z=-side*.52;
+    box(plug,side*.0265,.088,.020,.052,.003,.0016,marker).rotation.z=-side*.52;
     for(const y of [.13,.462]){
       cyl(plug,side*.036,y,.015,.004,.004,.003,nickel,8).rotation.x=Math.PI/2;
       box(plug,side*.036,y,.017,.005,.0015,.0009,graphite).rotation.z=.6;
     }
-    for(let i=0;i<5;i++)box(plug,side*.052,.131+i*.012,0,.002,.005,.012,cupBack);
+    for(let i=0;i<5;i++)box(plug,side*.052,.127+i*.012,0,.002,.005,.012,cupBack);
     box(plug,side*.027,.049,.0117,.008,.009,.002,gold).rotation.z=.785;
   }
   panel(plug,0,.117,.016,.018,.048,.005,.004,graphite);
@@ -433,9 +454,9 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     panel(cap,side*.044,.032,0,.009,.078,.032,.003,rubber);
     box(cap,side*.037,.04,.019,.006,.031,.002,rubber);
     box(cap,side*.037,.04,.0203,.003,.021,.0016,marker);
-    box(cap,side*.008,.002,.0195,.02,.004,.002,gold).rotation.z=side*.51;
+    box(cap,side*.010,.002,.0195,.02,.004,.002,gold).rotation.z=side*.51;
     for(let i=0;i<4;i++)box(cap,side*.048,.008+i*.006,0,.003,.002,.021,nickel);
-    box(cap,side*.022,.064,.021,.047,.007,.004,lime).rotation.z=-side*.33;
+    box(cap,side*.024,.064,.021,.047,.007,.004,lime).rotation.z=-side*.33;
   }
   panel(cap,0,-.008,0,.086,.011,.033,.005,nickel);
   box(cap,0,-.014,0,.048,.002,.015,rubber);
@@ -477,7 +498,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   }
   const lensPoint=vec(0,0,0);
   let hingeLevel=0,previousHinge=-1,wasLit=false;
-  function update(time,effects=true,camera,inView=true){
+  function update(time,effects=true,camera,inView=true,bayFraction=1){
     const dt=time>previousTime?Math.min(.1,time-previousTime):0;previousTime=time;
     const blend=effects?1-Math.exp(-dt*29):1;
     for(const id in keys){
@@ -501,13 +522,16 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     if(last>0&&last<1||!effects)hingeLevel=desired;
     else hingeLevel+=Math.sign(desired-hingeLevel)*Math.min(Math.abs(desired-hingeLevel),dt*.89);
     if(previousHinge!==hingeLevel){mechanism.setProgress(hingeLevel);previousHinge=hingeLevel;}
-    mechanism.update(time,effects);
+    mechanism.update(time,effects,camera);
     if(camera&&inView&&hingeLevel>.87&&lit&&last>.9){
       camera.updateMatrixWorld();
       mechanism.lens.getWorldPosition(lensPoint).project(camera);
+      if(lensPoint.z<-1||lensPoint.z>1)return window.PPKEvoProjection?.hide();
       const left=(1+lensPoint.x)*.5*innerWidth,top=(1-lensPoint.y)*.5*innerHeight;
-      const zoom=Math.max(1,Math.min(3.1,2.48/camera.position.distanceTo(focus.getWorldPosition(lensPoint))));
-      window.PPKEvoProjection?.place(left,top,ease(hingeLevel,.87,1),effects,zoom);
+      // Preserve the projection's apparent size under both dolly and FOV changes.
+      const distance=camera.position.distanceTo(focus.getWorldPosition(lensPoint));
+      const zoom=.96/(Math.max(.25,distance)*Math.tan(camera.fov*Math.PI/360));
+      window.PPKEvoProjection?.place(left,top,ease(hingeLevel,.87,1),effects,zoom,bayFraction);
     }else window.PPKEvoProjection?.hide();
   }
   // Merge non-articulated parts per material; moving pivots and their shadows stay independent.

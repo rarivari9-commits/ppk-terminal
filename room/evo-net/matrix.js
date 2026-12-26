@@ -69,6 +69,20 @@
     if(stamp&&!hidden&&!quiet&&!document.hidden)phase+=min(120,max(0,time-stamp))*speed;
     stamp=last=time;
     const t=phase*.00044;
+    // A broad low-frequency caustic survives minification. Don't put the
+    // full-size LED interference field through a second sampling grid.
+    if(window.evoProjecting&&!ripple){
+      for(let i=0;i<w;i++)cols[i]=.11*sin(i/w*6.6-t)+.068*cos(i/w*11.3+t*.69);
+      for(let j=0,k=0;j<h;j++){
+        const v=j/h,drift=.08*sin(t*.71+v*5.7);
+        for(let i=0;i<w;i++,k++){
+          const side=abs(i/w-.5)*2,s=v-.65+cols[i]+.23*side*side;
+          const crest=1/(1+s*s*150),rim=side-.92+drift+cols[i]*.32;
+          dots[k]=palette[(9+16*side+23*crest+44/(1+rim*rim*93)+14/(1+rim*rim*1080))|0];
+        }
+      }
+      light.putImageData(frame,0,0);return;
+    }
     for(let i=0;i<w;i++)cols[i]=sin(i/w*10-t*.66);
     for(let j=0;j<h;j++)rows[j]=cos(j/h*8+t*.8);
     for(let j=0,k=0;j<h;j++){
@@ -93,7 +107,7 @@
   }
   function loop(now){
     raf=0;if(quiet||hidden||document.hidden)return;
-    if(!broken&&now-last>=(window.evoProjecting?160:inside?32:w*h>65000?29:15))paint(now);
+    if(!broken&&now-last>=(window.evoProjecting?80:inside?32:w*h>65000?29:15))paint(now);
     raf=requestAnimationFrame(loop);
   }
   function wake(){if(!raf&&!quiet&&!hidden&&!document.hidden)raf=requestAnimationFrame(loop);}

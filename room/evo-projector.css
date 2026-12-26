@@ -3,43 +3,37 @@
 #room-evo-idle,#evo-light,#evo-projection {
   position:fixed;top:0;left:0;transform-origin:0 0;margin:0;padding:0;
   pointer-events:none;display:block;visibility:hidden;border:0;
+  will-change:transform;
 }
+#room-evo-idle,#evo-projection {width:960px;height:520px;box-sizing:border-box}
 #room-evo-idle {
-  width:960px;height:520px;z-index:3;isolation:isolate;
-  opacity:.92;
-  filter:brightness(1.68) saturate(1.1);
+  z-index:3;isolation:isolate;
+  opacity:.93;background:#05242c;
+  filter:brightness(1.38) saturate(1.16);
 }
 #room-evo-idle[hidden]{display:none}
 #evo-projection {
-  z-index:4;width:960px;height:520px;cursor:pointer;pointer-events:auto;
-  color:#90ffdb;background:linear-gradient(112deg,#71ffd228,#86ffde02 31%,#87ffdf0c 83%,#6dffdd26),
-    repeating-linear-gradient(#a7ffe319 0 1px,transparent 1px 5px);
-  outline:2px solid #70ffd259;box-shadow:0 0 47px #23ffbe25,inset 0 0 64px #13fbc43d;
+  z-index:4;cursor:pointer;pointer-events:auto;touch-action:manipulation;appearance:none;
+  color:#b5ffe8;outline:none;
+  background:linear-gradient(116deg,#65ffd81f,transparent 33%,transparent 75%,#65ffd80c);
+  box-shadow:inset 0 0 0 2px #80ffe678,inset 0 0 55px #4cdac429,0 0 50px #28ffb82b;
 }
-#evo-projection::before,#evo-projection::after {
-  content:"";inset:-5px;position:absolute;pointer-events:none;
+#evo-projection::before {
+  content:"";inset:0;position:absolute;pointer-events:none;
+  background:
+    linear-gradient(currentColor 0 0) top left,
+    linear-gradient(currentColor 0 0) top right,
+    linear-gradient(currentColor 0 0) bottom left,
+    linear-gradient(currentColor 0 0) bottom right;
+  background-size:32px 4px;background-repeat:no-repeat;
 }
-#evo-projection::before{
-  border:5px solid currentColor;
-  mask:conic-gradient(at 48px 24px,#0000 90deg,#000 0) 0 0/50% 50% no-repeat,
-       conic-gradient(from 180deg at calc(100% - 48px) calc(100% - 24px),#0000 90deg,#000 0) 100% 100%/50% 50% no-repeat;
+#evo-projection:hover,#evo-projection:focus-visible{
+  color:white;box-shadow:inset 0 0 0 4px #a5ffe8,inset 0 0 60px #54ffce3d,0 0 64px #25ffb450;
 }
-#evo-projection::after{
-  background:linear-gradient(transparent 46%,#5affce20 49%,#b1ffed55 50%,transparent 50.6%) 0 100%/100% 230%;
-  animation:evo-sync 6s linear infinite;
-}
-#evo-projection:hover,#evo-projection:focus-visible{outline:4px solid #b2ffe3;box-shadow:0 0 66px #19ffc64f,inset 0 0 65px #4bfdb169}
-#evo-projection[data-job]::before{
-  content:attr(data-job);mask:none;inset:auto 0 8px auto;padding:10px 24px;
+#evo-projection[data-job]::after{
+  content:attr(data-job);position:absolute;bottom:10px;right:10px;padding:10px 24px;
   font:700 29px monospace;letter-spacing:2px;box-shadow:0 0 26px #22ffb3;
-  color:#05262a;background:#9effda;border:0;
+  color:#05262a;background:#9effda;
 }
-#evo-light{
-  z-index:2;mix-blend-mode:screen;
-  background:linear-gradient(90deg,transparent 3%,#46ffb823 19%,transparent 26%,#68ffc930 60%,transparent 90%),
-   linear-gradient(0deg,#52faba97,#42efb22c 60%,#32ffbd02);
-}
+#evo-light{z-index:2}
 body.panel-open #evo-projection,body.camera-travel #evo-projection{pointer-events:none}
-#evo-projection.still::after{animation:none}
-@keyframes evo-sync{to{background-position:0 0}}
-@media(prefers-reduced-motion:reduce){#evo-projection::after{animation:none}}
