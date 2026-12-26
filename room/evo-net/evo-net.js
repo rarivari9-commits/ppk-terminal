@@ -13,6 +13,7 @@
     }
   } catch {} // No access to a cross-origin host.
   const offline=room?!room.canUseSession:!api;
+  let profileReady=false,laidOut=false;
   let section='home', previous='home', data={roster:[],documents:[],character:null};
   let operator='', connected=null, dirty=false, saving=false, inv=null, rev=0, controller, alertTimer, activePanel=0,flip=null;
   let query='', season='', formPending=false, sample=false, bioScreen=null, registration=null;
@@ -121,7 +122,7 @@
       if(seq!==rev)return;
       connected=false;
       if(e.status===401){data.character=null;data.tasks=[];data.operator=null;data.operatorId=null;operator='';if(['self','trade','tasks'].includes(section))draw();}
-      setStatus();
+      setStatus();updateDisplay();
       if(page.querySelector('.pending-link')||section==='team'||section==='files')draw();
       if(force){
         inform(e.name==='AbortError'?'Станция не отвечает.':e.message,()=>refresh(true));
@@ -164,7 +165,9 @@
   function updateDisplay(){
     const view=section==='self'?(data.character?(activePanel?'pack':'health'):'login'):section;
     const jobs=(data.tasks||[]).filter(job=>job.stage==='new').length;
-    if(room)parent.postMessage({type:'ppk:evo:display',page:view,jobs,points:view==='home'?window.PPKGraph.positions():null},
+    if(room)parent.postMessage({type:'ppk:evo:display',page:view,jobs,
+      ready:profileReady&&laidOut&&!paused,linked:offline?false:connected,
+      graph:view==='home'?window.PPKGraph.projection():null},
       location.origin==='null'?'*':location.origin);
   }
   window.addEventListener('evo:layout',updateDisplay);
@@ -175,8 +178,7 @@
     $('nodes').hidden=!home;page.hidden=home;
     $('route').textContent=sample?'Образец листа':section==='self'&&!data.character?'Регистрация':titles[section];
     $('hub').hidden=home;
-    window.PPKGraph.play(home&&!paused,reduced);
-    window.PPKMatrix.state(home,paused,reduced);
+    animateView(home);
     document.body.classList.toggle('inside',!home);
     document.body.classList.toggle('amber-node',amber.has(section));
     page.replaceChildren();updateDisplay();
@@ -531,6 +533,14 @@
   lip.addEventListener('pointercancel',()=>touch=null);
   window.addEventListener('beforeunload',event=>{if(dirty||registration?.unsaved()){event.preventDefault();event.returnValue='';}});
   let initial=true;
+  function animateView(home){
+    // Docked navigation has its own lens-space renderer. Never run two
+    // animated graphs, but keep the actual document and its anchors live.
+    const projected=home&&window.evoProjecting;
+    window.PPKGraph.play(home&&!paused&&!projected,reduced);
+    if(projected&&!paused)window.PPKGraph.resize();
+    window.PPKMatrix.state(home,paused||projected,reduced);
+  }
   function profile(p) {
     window.evoProjecting=!!room&&window.frameElement?.id==='room-evo-idle';
     document.body.classList.toggle('projected',!!window.evoProjecting);
@@ -542,9 +552,9 @@
     document.body.classList.toggle('quiet',reduced);
     const resume=paused;paused=false;
     if(window.evoProjecting)page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
-    window.PPKGraph.play(section==='home',reduced);
-    window.PPKMatrix.state(section==='home',false,reduced);
-    setStatus();
+    animateView(section==='home');
+    profileReady=true;
+    setStatus();updateDisplay();
     if(!window.evoProjecting&&(initial||resume)&&room&&!reduced&&section==='home')window.PPKMatrix.connect?.();
     initial=false;
     if(resume){refresh();registration?.poll();}
@@ -569,4 +579,8 @@
   window.addEventListener('pageshow',event=>{if(event.persisted)refresh(true);});
   setInterval(()=>refresh(),20000);
   draw();refresh(true);
+  document.fonts.ready.then(()=>{
+    if(section==='home')window.PPKGraph.resize();
+    laidOut=true;updateDisplay();
+  });
 })();

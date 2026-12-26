@@ -49,8 +49,7 @@ window.PPKEvoDisplay=(()=>{
   return {canvas,panel,show,message,paint,get revision(){return revision;}};
 })();
 
-// Camera-facing optical image. The network remains in its one original
-// browsing context. Only the transforms change as the viewer moves.
+// Lens-space navigation and the live terminal share one browsing context.
 window.PPKEvoProjection=(()=>{
   const panel=PPKEvoDisplay.panel;
   const glass=document.createElement('button'),beam=document.createElement('canvas');
@@ -80,24 +79,101 @@ window.PPKEvoProjection=(()=>{
   }
   ctx.putImageData(texture,0,0);
   document.body.append(beam,glass);
-  let frame=null,key='',asleep=true,cabinet=0;
+  // Keep the live application in a single frame. A new optical session starts
+  // with the first light from the lens, independently of the iframe load event.
+  const surface=document.createElement('canvas');
+  surface.width=960;surface.height=520;surface.setAttribute('aria-hidden','true');
+  glass.append(surface);
+  const render=window.makeEvoOptics(surface);
+  const snapshots=new WeakMap(),parkAt=.13;
+  let frame=null,key='',asleep=true,cabinet=0,desk=null;
+  let raf=0,lastDraw=0,started=null,assembled=null,failed=false,queued=false;
+  let motion=true,angle=0,panX=0,panY=0,targetX=0,targetY=0,opacity=1;
+
+  function receive(source,data){
+    if(!data.ready||data.page==='home'&&!data.graph?.nodes?.length)return false;
+    snapshots.set(source,data);
+    if(frame===source){
+      failed=false;
+      if(key)refresh();
+      if(queued){
+        queued=false;
+        queueMicrotask(()=>{
+          if(source===frame&&!cabinet&&!asleep&&!window.roomGame.blocked())glass.click();
+        });
+      }
+    }
+    return true;
+  }
+  function phase(next){
+    if(glass.dataset.phase===next)return;
+    glass.dataset.phase=next;
+    glass.setAttribute('aria-busy',String(next==='charging'||next==='assembling'));
+    glass.setAttribute('aria-label',next==='failed'?'Повторить подключение к EVO-5':'Развернуть голограмму EVO-5');
+  }
+  function refresh(){
+    cancelAnimationFrame(raf);raf=0;lastDraw=0;
+    opticalTick();
+  }
+  function opticalTick(){
+    raf=0;
+    if(!frame||!key||asleep||document.hidden)return;
+    const now=performance.now(),data=snapshots.get(frame);
+    const age=(now-started)*.001;
+    const page=data&&data.page!=='home';
+    if(!data&&age>22){failed=true;queued=false;}
+    // Wait for font metrics and profile. Allow a slow server extra time for
+    // personalisation, but keep the local graph available during an outage.
+    if(assembled===null&&data&&(!motion||age>=(data.linked===null?4:1.9)))assembled=now;
+    const build=assembled===null?0:motion?clamp((now-assembled)/1160,0,1):1;
+    if(page&&build===1){
+      phase('page');frame.style.opacity=String(opacity*.98);return;
+    }
+    const reveal=page?clamp((build-.19)/.73,0,1):0;
+    frame.style.opacity=String(reveal*opacity*.98);
+    const elapsed=now-lastDraw;
+    if(elapsed>=(build<1?30:47)||!lastDraw||failed){
+      const blend=lastDraw?1-Math.exp(-elapsed/175):0;
+      panX+=(targetX-panX)*blend;panY+=(targetY-panY)*blend;
+      phase(failed?'failed':build===1?'online':build?'assembling':'charging');
+      render(age,build,data?.graph,motion,angle,panX,panY,failed,data?.linked);
+      lastDraw=now;
+    }
+    if(!failed&&(motion||!data))raf=requestAnimationFrame(opticalTick);
+  }
+  window.addEventListener('pointermove',e=>{
+    if(!key||cabinet||!motion||e.pointerType==='touch')return;
+    targetX=clamp(2*e.clientX/innerWidth-1,-1,1);
+    targetY=clamp(2*e.clientY/innerHeight-1,-1,1);
+  },{passive:true});
+  window.addEventListener('blur',()=>{targetX=targetY=0;});
   function hide(){
+    cancelAnimationFrame(raf);raf=0;queued=false;
     if(!key)return;
     key='';glass.style.visibility=beam.style.visibility='hidden';
     if(frame)frame.style.visibility='hidden';
   }
   function attach(next){
     hide();if(frame)frame.removeAttribute('style');
-    frame=next;asleep=true;
+    frame=next;asleep=true;failed=false;started=null;
+    assembled=next&&snapshots.has(next)?-Infinity:null;
   }
   function project(on){
     asleep=!on;
-    if(!on)hide();
+    if(!on){
+      hide();
+      if(!panel.hinge||!panel.power){started=assembled=null;failed=false;}
+    }
   }
   function setCabinet(fraction){
-    const parked=cabinet>=.75;
+    const parked=cabinet>=parkAt;
+    if(!!fraction!==!!cabinet)glass.disabled=!!fraction;
     cabinet=fraction;
-    if(parked!==(fraction>=.75))window.dispatchEvent(new Event('ppkprojectionchange'));
+    if(cabinet)queued=false;
+    if(parked!==(fraction>=parkAt)){
+      if(!parked)hide();
+      window.dispatchEvent(new Event('ppkprojectionchange'));
+    }
   }
   const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));
   // Slope-continuous limits: hard clamping the image to the screen edge
@@ -107,8 +183,8 @@ window.PPKEvoProjection=(()=>{
     const w=innerWidth,h=innerHeight,margin=clamp(h*.022,8,24);
     // Keep a useful hit target at the far end of the desk. On vertical
     // screens the image can be seen even when the projector is off to the left.
-    const remote=Math.min(h*.29,w*(.42+.18*bayFraction));
-    const gap=Math.min(h*.24,above(h*.125*zoom,h*.055,h*.04));
+    const remote=Math.min(h*.34,w*(.45+.18*bayFraction));
+    const gap=Math.min(h*.24,above(h*.087*zoom,h*.044,h*.04));
     const maxWidth=Math.min(w-margin*2,(y-gap-margin)*960/520,h*1.6);
     const width=-above(-maxWidth,-above(remote,h*.56*zoom,remote*.46),h*.04);
     const height=width*520/960;
@@ -123,21 +199,31 @@ window.PPKEvoProjection=(()=>{
   }
   function place(x,y,level,fx,zoom=1,bayFraction=1){
     if(asleep||!frame||!panel.power||!panel.hinge||document.hidden||level<.015||
-       !Number.isFinite(x+y+zoom)||y<38||cabinet>=.75)return hide();
-    const box=rect(x,y,zoom,bayFraction);
+       !Number.isFinite(x+y+zoom)||y<38||cabinet>=parkAt)return hide();
+    // Only the desk/bay views may reframe the glass. During a turn to
+    // the shelves the projection travels out of view with its physical lens.
+    const box=cabinet&&desk?{...desk,x:x+desk.x,y:y+desk.y}:rect(x,y,zoom,bayFraction);
+    if(!cabinet)desk={...box,x:box.x-x,y:box.y-y};
     const {x:left,width,height}=box,bottom=box.y+height;
     if(width<32)return hide();
     // Never shear or stretch the UI. Apparent size and brightness rise together.
     const rise=.94+.06*level,scale=width/960*rise;
     const center=left+width/2;
     const offAxis=Math.abs(center-x)/width;
-    const alpha=clamp(level*panel.brightness*(1-cabinet/.75),0,1);
+    const u=cabinet/parkAt;
+    const alpha=clamp(level*panel.brightness*(1-u*u*(3-2*u)),0,1);
+    if(left+width<0||left>innerWidth)return hide();
+    const redraw=!key||motion!==fx||!motion&&bayFraction!==angle;
+    if(!cabinet)angle=bayFraction;
+    motion=fx;opacity=alpha;
+    if(started===null)started=performance.now();
     const hash=[x,y,left,bottom,width,level,alpha,panel.jobs].join('/');
-    if(hash===key)return;key=hash;
+    if(hash===key&&!redraw)return;key=hash;
     const tr='translate3d('+(center-width*rise/2)+'px,'+(bottom-height*rise)+'px,0) scale('+scale+')';
     frame.style.transform=glass.style.transform=tr;
     glass.style.visibility=frame.style.visibility=beam.style.visibility='visible';
-    frame.style.opacity=String(alpha*.97);
+    if(redraw)refresh();
+    else if(glass.dataset.phase==='page')frame.style.opacity=String(alpha*.98);
     glass.style.opacity=String(alpha);
     if(panel.jobs)glass.dataset.job='✉  НОВЫЙ ЗАКАЗ  ·  '+panel.jobs;
     else if(glass.hasAttribute('data-job'))delete glass.dataset.job;
@@ -146,5 +232,6 @@ window.PPKEvoProjection=(()=>{
     beam.style.transform='matrix('+[width*rise/bw,0,(x-center)/bh,(y-bottom)/bh,center-width*rise/2,bottom].join(',')+')';
     beam.style.opacity=String(alpha*clamp(2.1-2*offAxis,0,1));
   }
-  return {place,rect,hide,attach,project,setCabinet,get parked(){return cabinet>=.75;}};
+  return {place,rect,hide,attach,project,setCabinet,receive,queueOpen(){queued=true;},
+    get failed(){return failed;},get towardShelf(){return cabinet>0;},get parked(){return cabinet>=parkAt;}};
 })();

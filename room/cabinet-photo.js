@@ -276,7 +276,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
   function paint(t,effects,home){
     if(!open&&!motion&&progress===0)return false;
     prepare(t);
-    window.PPKEvoProjection?.setCabinet?.(Math.min(1,progress/.14));
+    window.PPKEvoProjection?.setCabinet?.(progress);
     if(progress===0)return false;
     const wanted=bundle();
     if(ready(wanted.still)&&wanted!==display){

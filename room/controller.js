@@ -93,7 +93,7 @@
   // draft and history intact. A hidden preview must not poll, play, or focus.
   const ui=window.PPKEvoDisplay.panel,projector=window.PPKEvoProjection;
   let dockTimer=0,monitorTimer=0,dockUser=null,visibleDock=false;
-  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=37',location.href);
+  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=38',location.href);
   function releaseEvo(){
     projector.attach(null);dockedEvo?.remove();dockedEvo=null;
     visibleDock=false;ui.jobs=0;PPKEvoDisplay.show();
@@ -744,6 +744,7 @@
         if(visibleDock)sendDockProfile();else toDock({type:'ppk:evo:sleep'});
       }
       if(type==='ppk:evo:display'){
+        if(!projector.receive(dockedEvo,event.data))return;
         dockedEvo.dataset.ready='1';ui.jobs=Number(event.data.jobs)||0;
         PPKEvoDisplay.show(event.data.page);scene('refreshEvo');
       }
@@ -752,6 +753,7 @@
     if (!terminalFrame || event.source!==terminalFrame.contentWindow || event.origin!==terminalOrigin) return;
     const type=event.data?.type;
     if (type==='ppk:evo:display' && terminalFrame.dataset.evo) {
+      if(!projector.receive(terminalFrame,event.data))return;
       ui.jobs=Number(event.data.jobs)||0;PPKEvoDisplay.show(event.data.page);
       if(!terminalFrame.dataset.ready)terminalFrame.dispatchEvent(new Event('evo-ready'));
     } else if (type==='ppk:terminal:hello') {
@@ -822,7 +824,12 @@
     if(!resume)document.body.append(frame);
   }
   async function openEvoScreen(){
-    if(!canInteract('evoScreen') || journey)return;
+    if(!canInteract('evoScreen') || journey || projector.towardShelf)return;
+    if(dockedEvo&&!dockedEvo.dataset.ready){
+      if(projector.failed){releaseEvo();syncDock();}
+      else projector.queueOpen();
+      return;
+    }
     sound('evoLink');
     return openTerminal('',false,true);
   }
@@ -1017,7 +1024,7 @@
     if(/^audio[123]$/.test(id))return !window.PPKRadio.busy()&&window.PPKRadio.current()!==id;
     if(id==='radio'||deckKey(id))return !window.PPKRadio.busy();
     if(isCabinetPart(id))return !!window.PPKCabinet?.isOpen() && !!window.PPKCabinet.label(id);
-    if(id==='evoScreen')return !!(ui.power&&ui.hinge&&state.evoAccepted&&performance.now()>=screenReadyAt);
+    if(id==='evoScreen')return !!(ui.power&&ui.hinge&&state.evoAccepted&&!projector.towardShelf&&performance.now()>=screenReadyAt);
     if(!ui.power&&(frontKeys.includes(id)||Object.hasOwn(panelKeys,id)||id==='evoVolume'))return id==='evoPower';
     return true;
   }

@@ -522,7 +522,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     if(last>0&&last<1||!effects)hingeLevel=desired;
     else hingeLevel+=Math.sign(desired-hingeLevel)*Math.min(Math.abs(desired-hingeLevel),dt*.89);
     if(previousHinge!==hingeLevel){mechanism.setProgress(hingeLevel);previousHinge=hingeLevel;}
-    mechanism.update(time,effects,camera);
+    mechanism.update(time,effects,window.PPKEvoProjection?.towardShelf?null:camera);
     if(camera&&inView&&hingeLevel>.87&&lit&&last>.9){
       camera.updateMatrixWorld();
       mechanism.lens.getWorldPosition(lensPoint).project(camera);

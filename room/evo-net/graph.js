@@ -178,7 +178,14 @@
   new ResizeObserver(()=>resize()).observe(field);
   document.fonts.ready.then(()=>resize());
   document.addEventListener('visibilitychange',wake);
-  window.PPKGraph={resize,positions:()=>points.map(p=>[p.baseX/(w||1),p.baseY/(h||1)]),play(on,reduced){
+  // Only public symbols and saved anchors cross into the room renderer.
+  function projection(){
+    if(!w||!h)return null;
+    return {edges:pairs,nodes:points.map(p=>({
+      x:p.baseX/w,y:p.baseY/h,label:p.label.textContent,bits:glyphs[p.i],warm:p.node.classList.contains('station')
+    }))};
+  }
+  window.PPKGraph={resize,projection,positions:()=>points.map(p=>[p.baseX/(w||1),p.baseY/(h||1)]),play(on,reduced){
     running=on;quiet=reduced;pointer=null;
     if(on){resize();wake();}
     else{cancelAnimationFrame(raf);raf=0;grab=null;points.forEach(p=>p.node.classList.remove('pulled'));}
