@@ -1,0 +1,25 @@
+.frost-pane,.frost-pane canvas,.frost-pane:before{
+  position:absolute;display:block;inset:0;width:100%;height:100%;pointer-events:none
+}
+.frost-pane canvas,.frost-pane:before{opacity:0}
+.frost-pane:before{
+  content:"";background:linear-gradient(164deg,#a1bdd4,#f6fcff 48%,#cee4f1 76%,#91adcb)
+}
+.frost-pane .frost-squall{width:150%;height:120%}
+.frost-shadow{transform-origin:65% 69%}
+.chosen .frost-ready:before{animation:frost-whiteout 5.2s 2s ease-in-out}
+.chosen .frost-ready .frost-squall{animation:frost-wind 1s linear 2s 5,frost-flurry 5s 2s ease-out}
+.chosen .frost-ready .frost-window{animation:frost-glaze 1.8s 4.65s both}
+.chosen .frost-ready .frost-shadow{animation:frost-touch 3.4s 5.9s ease-in-out}
+.chosen .frost-ready .frost-seal{animation:frost-thaw 3.9s 4.65s ease-in-out}
+@keyframes frost-whiteout{0%,100%{opacity:0}42%,69%{opacity:1}}
+@keyframes frost-wind{from{transform:translate(0,-16.66667%)}to{transform:translate(-33.33333%,0)}}
+@keyframes frost-flurry{0%,100%{opacity:0}30%,68%{opacity:1}}
+@keyframes frost-glaze{from{opacity:0}to{opacity:1}}
+@keyframes frost-thaw{0%,100%{opacity:0}37%,64%{opacity:1}}
+@keyframes frost-touch{
+  0%{opacity:0;transform:translate(13%,28%) scale(.91) rotate(12deg);filter:blur(19px)}
+  39%,60%{opacity:1;transform:none;filter:blur(3px)}
+  100%{opacity:0;transform:translate(-2%,11%) scale(.96) rotate(-4deg);filter:blur(16px)}
+}
+@media(prefers-reduced-motion:reduce){.frost-pane{display:none}}

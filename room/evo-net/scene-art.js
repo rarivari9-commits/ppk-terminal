@@ -100,10 +100,10 @@
     const camera=layer(frame,'camera'),stage=layer(camera,'stage');
     const base=picture(stage,src);
     const extra=file=>'../media/origin-'+file+'.webp';
-    let next;
+    let next, courier;
     if(id==='courier'){
       const traveller=layer(frame,'traveller');
-      picture(traveller,extra('selena'),'courier');
+      courier=picture(traveller,extra('selena'),'courier');
     }else if(id==='seed'){
       const glass=layer(stage,'glass');
       picture(glass,src);
@@ -113,11 +113,19 @@
     }else if(id==='tribe'){
       picture(camera,src,'riders');
       if(!reduce.matches)snow(frame);
+      if(chosen)window.PPKFrost(frame);
+    }else if(id==='winter'&&chosen){
+      next=picture(stage,extra('static'),'signal');
+      next.hidden=true;
     }else if((id==='depot'||id==='veteran')&&chosen){
       next=picture(stage,extra(id==='depot'?'heiress':'road'),'second');
       layer(stage,'light');
     }else if(id==='custom'){
       picture(camera,src,'leaves');
+      if(chosen){
+        const lights=layer(stage,'headlights');
+        layer(lights,'beam left');layer(lights,'beam right');layer(lights,'afterglow');
+      }
     }
     if(['depot','veteran','winter'].includes(id))layer(frame,'reflection');
     look(frame);
@@ -133,7 +141,11 @@
       for(const img of stills)if(!img.naturalWidth)img.remove();
       frame.classList.add('exposed');
       if(chosen)frame.classList.add('chosen');
-      if(next)ready(next).then(()=>frame.classList.add('second-ready')).catch(()=>next.remove());
+      if(chosen&&courier?.naturalWidth&&!reduce.matches)window.PPKExposures.shadow(courier);
+      if(next)ready(next).then(()=>{
+        if(id==='winter')window.PPKExposures.interference(frame,next);
+        else frame.classList.add('second-ready');
+      }).catch(()=>next.remove());
     });
     return frame;
   }

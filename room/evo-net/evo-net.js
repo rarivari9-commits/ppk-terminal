@@ -491,6 +491,7 @@
       const error=window.PPKInventory.validate(inventory);
       if(error)throw new Error(error);
       await commit(signal=>send({version:character.version,inventory},signal));
+      mountInventory();
       inform(sample?'Раскладка сохранена в образце.':'Раскладка сохранена.');
     }
     flip(activePanel);

@@ -477,21 +477,68 @@
     holder.append(art);
     return holder;
   }
+  // Shared between the GM's item editor and the offer editor. Defaults survive
+  // a change of position, type or image. Selecting a preset starts a fresh lot.
+  function supplyEditor(initial){
+    const node=el('div','ld-supply-editor mk-col4');
+    const active=el('input'),lock=el('input'),max=number(1,1,9999),left=number(1,0,1);
+    const toggle=el('label','ld-check'),fixed=el('label','ld-check');
+    active.type=lock.type='checkbox';
+    toggle.append(active,'Ограниченный запас');
+    fixed.append(lock,'Меняет только ГМ');
+    const controls=el('div','ld-supply-fields');
+    controls.append(option('Осталось',left),option('Всего',max),fixed);
+    node.append(toggle,controls);
+    function refresh(){
+      controls.hidden=!active.checked;
+      left.disabled=max.disabled=lock.disabled=controls.hidden;
+      left.max=max.value;
+    }
+    function reset(item){
+      const uses=model.usesOf(item);
+      active.disabled=!!model.defaultUses(item);
+      active.checked=!!uses;
+      max.value=uses?.max??1;left.value=uses?.left??1;
+      lock.checked=!!uses?.locked;
+      refresh();
+    }
+    active.onchange=refresh;
+    max.oninput=refresh;
+    reset(initial||{});
+    return {node,reset,active,apply(item){
+      if(!active.checked)return true;
+      if(!max.reportValidity()||!left.reportValidity())return false;
+      item.uses={max:max.valueAsNumber,left:left.valueAsNumber,locked:lock.checked};
+      return true;
+    }};
+  }
   function mount(container,value,options={}){
     const editable=!!options.editable,canMove=editable||!!options.canMove,application=!!options.application;
     const state=el('div','ppk-load ld24'+(editable?' ld-admin':''));
-    const layout=el('div','ld-layout'),left=el('div','ld-rig'),center=el('div','ld-hold'),shop=el('div','ld-shop');
+    const layout=el('div','ld-layout'),left=el('div','ld-rig'),center=el('div','ld-hold'),rail=el('div','ld-shop');
+    const shop=el('div','ld-stock'),marketHost=el('div','ld-market'),table=el('div','ld-stage'),tabs=el('div','ld-side-tabs');
+    const gm=editable&&!application;
+    const pref=(name,value)=>{
+      const key='ppk.load.'+(gm?'gm.':'player.')+name;
+      try{
+        if(value!==undefined)localStorage.setItem(key,value);
+        return localStorage.getItem(key);
+      }catch{return null;}
+    };
+    let silentDelete=pref('silentDelete')==='yes',gridMode=pref('catalog')==='grid';
     state.classList.toggle('ld-application',application);
     const notice=el('div','ld-alert');
     notice.setAttribute('role','status');
-    layout.append(left,center,shop);
+    rail.append(tabs,marketHost,shop,table);
+    layout.append(left,center,rail);
     state.append(layout,notice);
     container.replaceChildren(state);
     let inv=model.upgrade(structuredClone(value||model.empty()));
     let observer,stats,layer=0,selected='',target='',pending,drag,market,timeout;
-    let openId='';
+    let openId='',panel=application?'stock':'market';
     const inside=()=>openId?model.boxStats(inv,openId):null;
-    const shelf=slot=>slot==='main'?stats:inside();
+    const staged=()=>({...model.staging,packed:stats.staged});
+    const shelf=slot=>slot==='main'?stats:slot==='staging'?staged():inside();
     const current=()=>inv.items.find(i=>i.id===selected);
     const pose=i=>pending&&pending.id===i.id?pending:i;
     const anchor=i=>model.cells(i).reduce((a,b)=>a[1]<b[1]||a[1]===b[1]&&a[0]<b[0]?a:b);
@@ -508,13 +555,15 @@
     function adjust(value){
       if(application&&Array.isArray(value.items))value.limit=Math.max(allowance,Math.ceil(model.measure(value).total));
     }
-    if(application&&model.validate(inv)==='Превышен предел веса.')adjust(inv);
-    const error=model.validate(inv);
+    if(application&&model.validate(inv,true)==='Превышен предел веса.')adjust(inv);
+    const error=model.validate(inv,true);
     if(error){
       notice.textContent=error;
       return {getValue:snapshot,destroy:()=>state.remove()};
     }
+    const initialUses=new Map(inv.items.map(i=>[i.id,model.usesOf(i)?.left]));
     stats=model.measure(inv);
+    if(stats.staged.length)panel='staging';
     const draftKey=application&&editable&&options.draftKey?'ppk.item.'+options.draftKey:'';
     const editing=()=>!!layout.querySelector('.ld-edit');
     function clearDraft(){
@@ -522,17 +571,23 @@
     }
     let catalogQuery='',catalogGroup='',scroll=0;
     let catalogInto=false;
+    const newItem=t=>({...t,id:crypto.randomUUID(),qty:1,note:'',rot:false});
     function addTemplate(t){
-      const item={...t,id:crypto.randomUUID(),qty:1,note:'',rot:false};
+      const item=newItem(t);
       const slot=t.equip&&t.equip!=='hand'&&equipSlot(item);
       const dest=inside();
-      const put=dest&&catalogInto
+      let put=dest&&catalogInto
         ?model.place(inv,item,dest.slot)
         :slot&&!stats.equipped[slot]?model.place(inv,item,slot):model.placeAuto(inv,item);
-      if(put.inventory&&put.inventory.items.at(-1)?.slot===slot)layer=layers.findIndex(([,keys])=>keys.includes(slot));
+      if(!put.inventory&&!catalogInto){
+        const temp=model.place(inv,item,'staging');
+        if(temp.inventory)put=temp;
+      }
       const issued=put.inventory?.items.find(i=>i.id===item.id);
+      if(slot&&issued?.slot===slot)layer=layers.findIndex(([,keys])=>keys.includes(slot));
       if(model.containerOf(issued))openId=item.id;
-      change(put,'',t.name+' · '+(issued&&model.containerId(issued.slot)?dest.parent.name:'добавлено'));
+      const staged=issued?.slot==='staging';
+      change(put,'',t.name+' · '+(staged?'не поместилось, перенесено на стол':issued&&model.containerId(issued.slot)?dest.parent.name:'добавлено'));
     }
     function catalog(){
       if(shop.querySelector('.ld-catalog')){
@@ -546,12 +601,20 @@
       }
       const grants=inv.wallet.filter(c=>c.amount).map(c=>c.name+' ×'+c.amount).join(' · ');
       const header=el('div','ld-caption');
-      header.append(el('strong','',editable?'Снарядиться':'Опись'));
+      header.append(el('strong','',gm?'Выдать':editable?'Снарядиться':'Опись'));
       if(editable&&!inv.locked)header.append(action('+ Свой предмет',()=>itemEditor(null),'ld-apply'));
       shop.replaceChildren(header);
-      if(grants)shop.append(el('div','ld-grants',grants));
+      if(application&&grants)shop.append(el('div','ld-grants',grants));
       if(inv.locked)return;
       const list=el('div','ld-catalog'),search=el('input','ld-choice');
+      const picker=el('div','ld-catalog-tools'),switcher=action('',()=>{
+        gridMode=!gridMode;
+        pref('catalog',gridMode?'grid':'list');
+        scroll=0;cache.clear();filter();
+      },'ld-view');
+      const hover=el('div','ld-overview');
+      const help=matchMedia('(pointer:coarse)').matches?'Коснитесь вещи, чтобы добавить.':'Выберите вещь или перетащите её в ячейку.';
+      const overview=entry=>{hover.textContent=entry||(editable?help:'Выберите вещь для осмотра.');};
       search.type='search';search.placeholder='Название или назначение';search.setAttribute('aria-label','Поиск по названию или назначению');
       search.value=catalogQuery;
       const templates=editable?[...model.templates].sort((a,b)=>Number(!!bags[b.equip])-Number(!!bags[a.equip])):inv.items;
@@ -578,21 +641,54 @@
         catalogGroup=group.value;
         const matches=templates.filter(t=>{
           const {id,type,text,box}=index.get(t);
-          return (!catalogGroup||catalogGroup===type||catalogGroup==='boxes'&&box||catalogGroup==='trade'&&id)&&words.every(w=>text.includes(w));
+          const show=!catalogGroup||catalogGroup===type||catalogGroup==='boxes'&&box||
+            catalogGroup==='trade'&&id||catalogGroup==='ОД'&&t.equip==='glove';
+          return show&&words.every(w=>text.includes(w));
         });
+        if(words[0]){
+          const direct=t=>words.every(w=>norm(t.name).includes(w));
+          matches.sort((a,b)=>Number(direct(b))-Number(direct(a)));
+        }
+        list.classList.toggle('ld-packed',gridMode);
+        switcher.textContent=gridMode?'☰ Список':'▦ Сетка';
+        switcher.title=gridMode?'Показать списком':'Показать форму на сетке';
+        switcher.setAttribute('aria-label',switcher.title);
+        hover.hidden=!gridMode;
+        overview('');
+        const shelf=gridMode?el('div','ld-samples'):list;
         list.replaceChildren();
+        if(gridMode)list.append(shelf);
+        if(gridMode)shelf.style.setProperty('--min-cols',Math.max(6,...matches.map(t=>t.w)));
         for(const t of matches){
-          if(cache.has(t)){list.append(cache.get(t));continue;}
+          if(cache.has(t)){shelf.append(cache.get(t));continue;}
           const entry=button('',()=>editable?addTemplate(t):choose(t),'ld-entry');
-          const line=el('span'),bag=bags[t.equip];
+          const bag=bags[t.equip];
           const {box,desc}=index.get(t);
-          const extra=box?' · внутри '+box.cols+'×'+box.rows:bag?' · +'+bag[1]+' яч.':t.pockets?' · карманы ×'+t.pockets:'';
+          const uses=model.usesOf(t);
+          const extra=uses?' · запас '+uses.left+'/'+uses.max:box?' · внутри '+box.cols+'×'+box.rows:bag?' · +'+bag[1]+' яч.':t.pockets?' · карманы ×'+t.pockets:'';
           const note=issued&&model.supportsEvo(t)?' · для EVO-5':!editable&&model.isCustom(t)?' · свой':'';
-          line.append(el('strong','',title(t)+note),el('small','',weightText(t.grams*(t.qty||1))+' · '+t.w+'×'+t.h+(t.shape?' · '+model.cells(t).length+' яч.':'')+extra));
-          entry.append(itemIcon(t),line,el('span','',editable?'+':'›'));
+          const details=weightText(t.grams*(t.qty||1))+' · '+t.w+'×'+t.h+(t.shape?' · '+model.cells(t).length+' яч.':'')+extra;
+          if(gridMode){
+            const hint=title(t)+note+' · '+details;
+            entry.setAttribute('aria-label',(editable?'Добавить · ':'')+hint);
+            entry.className='ld-tile ld-sample';
+            entry.style.gridArea='span '+t.h+' / span '+t.w;
+            if(t.shape)drawShape(entry,t);
+            else{
+              entry.append(itemIcon(t));
+              if(t.w>=2&&t.h>=2)entry.append(el('span','ld-item-name',shortNames.get(t.name)||t.name));
+            }
+            if(box)entry.append(el('span','ld-case-mark','▸'));
+            for(const event of ['pointerenter','focus'])entry.addEventListener(event,()=>overview(hint));
+          }else{
+            const line=el('span');
+            line.append(el('strong','',title(t)+note),el('small','',details));
+            entry.append(itemIcon(t),line,el('span','',editable?'+':'›'));
+          }
+          if(editable)draggable(entry,t,true);
           entry.title=[(editable?'Добавить · ':'')+t.name,volumeText(t.ml*(t.qty||1)),desc,
             box?.stock.length?'В комплекте — '+box.stock.map(title).join(', '):''].filter(Boolean).join(' · ');
-          cache.set(t,entry);list.append(entry);
+          cache.set(t,entry);shelf.append(entry);
         }
         if(!matches.length)list.append(el('div','ld-meta',templates.length?'Совпадений нет.':'Инвентарь пуст.'));
         list.scrollTop=scroll;
@@ -600,22 +696,70 @@
       search.oninput=()=>{scroll=0;filter();};
       list.onscroll=()=>{scroll=list.scrollTop;};
       group.onchange=()=>{scroll=0;filter();};
-      shop.append(search,group);
+      picker.append(group,switcher);
+      shop.append(search,picker);
       if(editable)shop.append(into);
-      shop.append(list);filter();
+      shop.append(list,hover);filter();
+    }
+    function switchPanel(next){
+      panel=next;
+      marketHost.hidden=panel!=='market';
+      shop.hidden=panel!=='stock';
+      table.hidden=panel!=='staging';
+      for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.panel===panel));
+      if(!shop.hidden)catalog();
+    }
+    function drawRail(){
+      if(inv.locked)panel=application?'stock':'market';
+      tabs.hidden=inv.locked||!canMove;
+      tabs.replaceChildren();
+      function tab(key,text,tip){
+        const control=action(text,()=>switchPanel(key));
+        control.dataset.panel=key;
+        control.title=tip;
+        tabs.append(control);
+        return control;
+      }
+      if(!application)tab('market','Поле ГМ','Баланс и предложения мастера');
+      if(editable)tab('stock','Предметы','Список и сетка предметов для выдачи');
+      const count=stats.staged.length;
+      const stage=tab('staging','Стол'+(count?' · '+count:''),count?'Перед сохранением освободите временный стол.':'Временная сетка. Сюда можно перетащить вещь.');
+      stage.classList.toggle('ld-warning',!!count);
+      if(canMove&&!inv.locked){
+        const head=el('div','ld-caption');
+        head.append(el('strong','','Временный стол'),el('span','ld-meta',model.staging.cols+'×'+model.staging.rows));
+        const text=count?(application?'Перед отправкой анкеты':'Перед сохранением и получением лотов')+' освободите стол.':
+          'Перетащите сюда вещь или выберите «На стол». Здесь можно разобрать поклажу.';
+        const note=el('div',count?'ld-warning':'ld-meta',text);
+        const actions=el('div','ld-actions');
+        const i=current();
+        if(i&&i.slot!=='staging'&&i.equip!=='evo5')actions.append(action('Сюда · '+i.name,()=>move(i,'staging')));
+        if(count)actions.append(action('Всё со стола в поклажу',()=>{
+          let next=inv;
+          for(const row of [...stats.staged].sort((a,b)=>b.w*b.h-a.w*a.h)){
+            const result=model.place(next,row);
+            if(!result.inventory)return report('Нет места для «'+row.name+'». Все вещи остались на столе.');
+            next=result.inventory;
+          }
+          change({inventory:next},'','Стол свободен.');
+        },'ld-apply'));
+        table.replaceChildren(head,note,grid(staged()),actions);
+      }
+      switchPanel(panel);
     }
     function drawShop(){
-      if(application)return catalog();
+      if(application)return;
       market?.destroy?.();
-      market=window.PPKMarket?.mount(shop,inv,{editable,canMove,pictogram,onTake:options.onTake,
+      market=window.PPKMarket?.mount(marketHost,inv,{editable,canMove,pictogram,onTake:options.onTake,
         onChange:next=>change({inventory:next},selected,'',true)});
     }
     function change(out,id='',message='',marketEdit=false){
-      if(!marketEdit&&shop.querySelector('.load-fields'))return report('Сначала завершите изменения на поле мастера.');
+      if(!marketEdit&&marketHost.querySelector('.load-fields'))return report('Сначала завершите изменения на поле мастера.');
       if(!out.inventory)return report(out.error);
       adjust(out.inventory);
-      const issue=model.validate(out.inventory);
+      const issue=model.validate(out.inventory,true);
       if(issue)return report(issue);
+      if(out.inventory.items.some(i=>i.slot==='staging'&&!stats.staged.some(o=>o.id===i.id)))panel='staging';
       inv=out.inventory;
       stats=model.measure(inv);
       selected=id;
@@ -627,13 +771,14 @@
       if(application&&editable)window.EvoCue?.('select');
       options.onChange?.(snapshot());
     }
-    function move(i,slot,pos=null){
+    function move(i,slot,pos=null,fromCatalog=false){
       if(!canMove)return;
       const out=model.place(inv,pose(i),slot,pos);
+      if(fromCatalog&&out.inventory&&model.kitOf(i))openId=i.id;
       if(out.inventory&&slotList[slot]){
         openId='';layer=layers.findIndex(([,keys])=>keys.includes(slot));
       }
-      change(out);
+      change(out,'',fromCatalog?i.name+' · добавлено':'');
     }
     function revealInfo(){
       if(state.clientWidth<=660){
@@ -682,6 +827,12 @@
     function pointerTarget(event,i,offset){
       const at=document.elementFromPoint(event.clientX,event.clientY);
       if(!at||!state.contains(at))return;
+      if(at.closest('[data-panel="staging"]'))return {slot:'staging',auto:true};
+      const placed=at.closest('[data-item]');
+      if(placed&&i.id!==placed.dataset.item&&inv.items.some(row=>row.id===i.id)){
+        const other=inv.items.find(row=>row.id===placed.dataset.item);
+        if(other&&model.canMerge(i,other))return {slot:other.slot,merge:other.id};
+      }
       const grid=at.closest('.ld-grid');
       if(grid){
         const r=grid.getBoundingClientRect();
@@ -700,6 +851,12 @@
     function preview(i,p){
       clearMarks();
       if(!p||!canMove)return;
+      if(p.auto||p.merge){
+        const node=layout.querySelector(p.auto?'[data-panel="staging"]':'[data-item="'+p.merge+'"]');
+        const ok=p.auto?model.place(inv,i,p.slot):model.merge(inv,i.id,p.merge);
+        node?.classList.add(ok.inventory?'ld-over':'ld-blocked');
+        return;
+      }
       const [w,h]=size(i);
       const s=model.isGrid(p.slot)&&shelf(p.slot);
       const blocked=s&&(p.x<0||p.y<0||p.x+w>s.cols||p.y+h>s.rows)||
@@ -721,19 +878,25 @@
       node.addEventListener('pointerleave',()=>{if(!selected&&!target&&!drag)readout();});
       if(!canMove)return;
       node.addEventListener('contextmenu',e=>{e.preventDefault();rotateItem(i,e.shiftKey);});
+      draggable(node,i);
+    }
+    function draggable(node,t,fromCatalog=false){
       node.addEventListener('pointerdown',e=>{
         if(e.button!==0||!e.isPrimary||drag)return;
+        // A swipe on the catalogue scrolls it on touch devices.
+        if(fromCatalog&&e.pointerType==='touch')return;
+        const i=fromCatalog?newItem(t):t;
         const r=node.getBoundingClientRect(),[w,h]=size(i);
         const [ax,ay]=anchor(pose(i));
-        const offset=model.isGrid(i.slot)&&pose(i)===i?{x:Math.floor((e.clientX-r.left)/r.width*w),y:Math.floor((e.clientY-r.top)/r.height*h)}:{x:ax,y:ay};
-        drag={id:e.pointerId,x:e.clientX,y:e.clientY,node,offset,i:pose(i)};
+        const offset=((model.isGrid(i.slot)&&pose(i)===i)||node.classList.contains('ld-sample'))?{x:Math.floor((e.clientX-r.left)/r.width*w),y:Math.floor((e.clientY-r.top)/r.height*h)}:{x:ax,y:ay};
+        drag={fromCatalog,id:e.pointerId,x:e.clientX,y:e.clientY,node,offset,i:pose(i)};
         node.setPointerCapture(e.pointerId);
       });
     }
     function endDrag(){
       if(!drag)return;
       drag.node.classList.remove('ld-drag');
-      clearTimeout(drag.timer);drag.ghost?.remove();
+      clearTimeout(drag.timer);cancelAnimationFrame(drag.frame);drag.ghost?.remove();
       clearMarks();
       drag=null;
     }
@@ -745,30 +908,50 @@
         ghost.append(itemIcon(drag.i),el('span','',drag.i.name));
         state.append(ghost);drag.node.classList.add('ld-drag');
       }
-      const bounds=state.getBoundingClientRect();
+      drag.pointer={clientX:e.clientX,clientY:e.clientY};
+      dragPreview();
+    });
+    function dragPreview(){
+      const e=drag.pointer,bounds=state.getBoundingClientRect();
       drag.ghost.style.transform='translate('+(e.clientX-bounds.left)+'px,'+(e.clientY-bounds.top+state.scrollTop)+'px)';
-      const tab=document.elementFromPoint(e.clientX,e.clientY)?.closest('.ld-layer');
+      const tab=document.elementFromPoint(e.clientX,e.clientY)?.closest('.ld-layer,[data-panel="staging"]');
       if(drag.tab!==tab){
         clearTimeout(drag.timer);drag.tab=tab;
-        if(tab&&drag.i.slot==='main'&&tab.getAttribute('aria-pressed')!=='true'){
-          const idx=Array.from(left.querySelectorAll('.ld-layer')).indexOf(tab);
-          if(idx>=0)drag.timer=setTimeout(()=>{if(drag){layer=idx;body();}},300);
+        if(tab&&state.contains(tab)&&tab.getAttribute('aria-pressed')!=='true'){
+          if(tab.dataset.panel)drag.timer=setTimeout(()=>{if(drag)switchPanel('staging');},300);
+          else if(!openId&&drag.node.closest('.ld-rig')!==left){
+            const idx=Array.from(left.querySelectorAll('.ld-layer')).indexOf(tab);
+            if(idx>=0)drag.timer=setTimeout(()=>{if(drag){layer=idx;body();}},300);
+          }
         }
       }
       const p=pointerTarget(e,drag.i,drag.offset);
-      if(p?.slot!==drag.at?.slot||p?.x!==drag.at?.x||p?.y!==drag.at?.y){
+      if(p?.slot!==drag.at?.slot||p?.x!==drag.at?.x||p?.y!==drag.at?.y||p?.merge!==drag.at?.merge){
         drag.at=p;preview(drag.i,p);
       }
-    });
+      // The table is below the pack on small displays. Keep dragging past the
+      // visible edge to reach the next grid without releasing the item.
+      cancelAnimationFrame(drag.frame);
+      const step=e.clientY<bounds.top+36?-8:e.clientY>bounds.bottom-36?8:0;
+      if(step&&state.scrollHeight>state.clientHeight){
+        drag.frame=requestAnimationFrame(()=>{
+          if(!drag?.ghost)return;
+          const before=state.scrollTop;
+          state.scrollTop+=step;
+          if(before!==state.scrollTop)dragPreview();
+        });
+      }
+    }
     let suppress=false;
     state.addEventListener('pointerup',e=>{
       if(!drag||drag.id!==e.pointerId)return;
-      const {ghost,i,offset}=drag;
+      const {ghost,i,offset,fromCatalog}=drag;
       endDrag();
       if(!ghost)return;
       suppress=true;setTimeout(()=>suppress=false,0);
       const p=pointerTarget(e,i,offset);
-      if(p)move(i,p.slot,{x:p.x,y:p.y});
+      if(p?.merge)return combine(i,p.merge);
+      if(p)move(i,p.slot,p.auto?null:{x:p.x,y:p.y},fromCatalog);
     });
     state.addEventListener('click',e=>{if(suppress){e.stopImmediatePropagation();e.preventDefault();}},true);
     state.addEventListener('pointercancel',endDrag);
@@ -802,7 +985,7 @@
       layers.forEach(([label,keys],index)=>{
         const tab=button(label,()=>{layer=index;target='';draw();},'ld-layer');
         tab.setAttribute('aria-pressed',String(layer===index));
-        if(current()?.slot==='main'&&keys.some(k=>slotList[k][1]===current().equip.split('.')[0]))tab.classList.add('ld-fit');
+        if(current()&&keys.some(k=>slotList[k][1]===current().equip.split('.')[0]))tab.classList.add('ld-fit');
         bar.append(tab);
       });
       wrap.append(mannequin(options.race));
@@ -933,7 +1116,7 @@
       board.classList.toggle('ld-huge',stats.rows>9);
       board.style.setProperty('--rows',stats.rows);
       board.style.aspectRatio=stats.cols+'/'+stats.rows;
-      board.setAttribute('aria-label',(stats.parent?.name||'Инвентарь')+' · '+stats.count+' ячеек');
+      board.setAttribute('aria-label',(stats.parent?.name||(slot==='staging'?'Временный стол':'Инвентарь'))+' · '+stats.count+' ячеек');
       const groups=new Map(),used=new Set();
       for(const i of stats.packed){
         for(const [x,y] of model.cells(i))used.add((i.y+y)*stats.cols+i.x+x);
@@ -976,6 +1159,14 @@
           tile.classList.toggle('ld-open',i.id===openId);
           tile.append(el('span','ld-case-mark',i.id===openId?'▾':'▸'));
           tile.ondblclick=()=>showCase(i.id===openId?'':i.id);
+        }
+        const supply=model.usesOf(i);
+        if(supply){
+          tile.title+=' · Остаток '+supply.left+'/'+supply.max+(supply.locked?' · только ГМ':'');
+          const line=el('span','ld-supply-line');
+          line.style.setProperty('--supply',100*supply.left/supply.max+'%');
+          if(!supply.left)line.classList.add('ld-empty');
+          tile.append(line);
         }
         tile.setAttribute('aria-label',tile.title);
         tile.classList.toggle('ld-stack',group.length>1);
@@ -1032,7 +1223,7 @@
       const bar=el('div','ld-actions');
       if(!i&&target){
         const [key,x]=target.split(':');
-        const possible=stats.packed.filter(o=>key==='pocket'?o.w*o.h===1&&volume(o)<=model.unit:key==='outer'?model.canHook(o):model.canWear(o,key));
+        const possible=[...stats.packed,...stats.staged].filter(o=>key==='pocket'?o.w*o.h===1&&volume(o)<=model.unit:key==='outer'?model.canHook(o):model.canWear(o,key));
         read.append(el('strong','',slotTitle(key,+x)));
         if(possible.length&&canMove){
           const list=el('select','ld-choice');
@@ -1057,6 +1248,7 @@
         }
         if(canMove)bar.append(action('Уложить',()=>change(model.repack(inv),'','Вещи уложены.')));
         if(editable&&!application)bar.append(action('Предел веса',limitEditor),action('+ Выдать',()=>itemEditor(null),'ld-apply'));
+        if(silentDelete&&editable)bar.append(action('Вернуть запрос удаления',()=>{silentDelete=false;pref('silentDelete','no');readout();}));
         if(bar.childElementCount)read.append(bar);
         return;
       }
@@ -1086,6 +1278,8 @@
       if(insideId)read.append(el('div','ld-meta',model.slotLabel(inv,i)));
       const note=i.note||model.profile(i).desc;
       if(note)read.append(el('div','ld-note',note));
+      const supply=model.usesOf(i);
+      if(supply)read.append(stockLevel(i,supply,hover));
       if(hover)return;
       if(canMove){
         if(i.equip==='evo5'){
@@ -1104,7 +1298,8 @@
           const x=stats.pocketOwners.findIndex((_,n)=>!stats.pockets[n]);
           if(x>=0)bar.append(action('В карман',()=>move(i,'pocket',{x,y:0})));
         }
-        if(i.slot==='main'){
+        if(i.slot==='main'||i.slot==='staging'){
+          if(i.slot==='staging')bar.append(action('В поклажу',()=>move(i,'main'),'ld-apply'));
           const slot=equipSlot(i);
           if(slot)bar.append(action(i.equip&&i.equip!=='hand'?'Надеть':'В руку',()=>move(i,slot),'ld-apply'));
           if(i.w!==i.h||i.shape)bar.append(action('Повернуть',()=>rotateItem(i)));
@@ -1114,22 +1309,126 @@
             if(x!==undefined)bar.append(action('На стропу',()=>move(i,'outer',{x,y:0})));
           }
         }else if(!insideId)bar.append(action(i.slot==='reserve'?'Уложить':'Снять',()=>move(i,'main'),'ld-apply'));
-        if(editable)bar.append(action('Изменить',()=>itemEditor(i)),action('Удалить',()=>{
-          bar.replaceChildren(el('span','','Убрать «'+i.name+'»?'),
-            action('Да',()=>{
-              change(model.remove(inv,i.id));
-            },'ld-danger'),action('Нет',()=>readout()));
-        },'ld-danger'));
+        if((insideId||i.slot==='pocket'||i.slot==='handL'||i.slot==='handR')&&i.equip&&i.equip!=='hand'){
+          const slot=equipSlot(i);
+          if(slot)bar.append(action('Надеть',()=>move(i,slot),'ld-apply'));
+        }
+        if(i.slot!=='staging')bar.append(action('На стол',()=>move(i,'staging')));
+        if(model.stackable(i)){
+          if(i.qty>1)bar.append(action('Разделить',()=>splitPanel(i,read)));
+          const matches=inv.items.filter(t=>i.id!==t.id&&model.canMerge(i,t));
+          if(matches.length)bar.append(action('Объединить',()=>mergePanel(i,matches,read)));
+        }
+        if(editable)bar.append(action('Изменить',()=>itemEditor(i)),action('Удалить',()=>confirmRemoval(i,read),'ld-danger'));
       }
 
       read.append(bar);
     }
+    function confirmRemoval(i,read){
+      const skip=el('input');
+      skip.type='checkbox';
+      const remove=()=>{
+        const result=model.remove(inv,i.id);
+        if(result.inventory&&skip.checked){
+          silentDelete=true;
+          pref('silentDelete','yes');
+        }
+        change(result);
+      };
+      if(silentDelete)return remove();
+      const label=el('label','ld-check'),bar=el('div','ld-actions');
+      label.append(skip,'Не спрашивать больше');
+      bar.append(action('Да',remove,'ld-danger'),action('Нет',()=>readout()));
+      read.replaceChildren(el('strong','','Убрать «'+title(i)+'»?'),label,bar);
+      read.scrollTop=0;
+    }
+    function splitPanel(i,read){
+      const qty=number(1,1,i.qty-1),dest=el('select','ld-choice');
+      qty.className='ld-choice';
+      const bar=el('div','ld-actions ld-stack-fields');
+      dest.add(new Option('В поклажу','main'));
+      dest.add(new Option('На стол','staging'));
+      if(inside())dest.add(new Option('Внутрь · '+inside().parent.name,inside().slot));
+      const submit=()=>{
+        if(!qty.reportValidity())return;
+        const result=model.split(inv,i.id,qty.valueAsNumber,dest.value);
+        change(result,result.id,'Отделено · '+qty.value+' шт.');
+      };
+      qty.setAttribute('aria-label','Сколько отделить');
+      dest.setAttribute('aria-label','Куда положить');
+      bar.append(qty,dest,action('Отделить',submit,'ld-apply'),action('Отмена',()=>readout()));
+      read.replaceChildren(el('strong','','Разделить · '+title(i)),bar);
+      read.scrollTop=0;
+      qty.focus({preventScroll:true});qty.select();
+    }
+    function combine(i,targetId){
+      const result=model.merge(inv,i.id,targetId);
+      const target=inv.items.find(o=>o.id===targetId);
+      if(result.inventory&&target?.slot==='staging')panel='staging';
+      change(result,'','Стопки объединены.');
+    }
+    function mergePanel(i,matches,read){
+      const dest=el('select','ld-choice'),bar=el('div','ld-actions');
+      dest.setAttribute('aria-label','К какой стопке добавить');
+      for(const row of matches){
+        const cell=model.isGrid(row.slot)?' · '+(row.x+1)+'×'+(row.y+1):'';
+        dest.add(new Option((row.slot==='staging'?'Стол':model.slotLabel(inv,row))+cell+' · '+row.qty+' шт.',row.id));
+      }
+      bar.append(dest,action('Сложить',()=>combine(i,dest.value),'ld-apply'),action('Отмена',()=>readout()));
+      read.replaceChildren(el('strong','','К какой стопке добавить «'+title(i)+'»?'),bar);
+      read.scrollTop=0;
+    }
+    function stockLevel(i,s,hover){
+      const root=el('div','ld-supply');
+      const caption=el('span');
+      const ceiling=gm||application?s.max:initialUses.get(i.id)??s.left;
+      const value=left=>caption.textContent='Остаток '+left+' / '+s.max;
+      value(s.left);
+      root.append(caption);
+      if(!canMove||hover||s.locked&&!gm){
+        if(s.locked)root.append(el('span','ld-meta','Меняет только ГМ'));
+        return root;
+      }
+      const range=el('input');
+      Object.assign(range,{type:'range',min:0,max:s.max,step:1,value:s.left});
+      range.setAttribute('aria-label','Остаток · '+i.name);
+      const set=(n,refocus)=>{
+        const next=Math.max(0,Math.min(n,ceiling));
+        if(next===s.left)return;
+        change(model.setUses(inv,i.id,next,gm,ceiling),i.id);
+        if(refocus)center.querySelector('.ld-supply input')?.focus({preventScroll:true});
+      };
+      const minus=action('−',()=>set(s.left-1)),plus=action('+',()=>set(s.left+1));
+      minus.disabled=s.left===0;plus.disabled=s.left>=ceiling;
+      minus.setAttribute('aria-label','Израсходовать одну единицу');
+      plus.setAttribute('aria-label','Вернуть одну единицу');
+      range.disabled=!ceiling;
+      range.title=ceiling===s.max?'Оставшееся количество':'Можно вернуть до '+ceiling+' до сохранения';
+      range.oninput=()=>{
+        if(range.valueAsNumber>ceiling)range.value=ceiling;
+        range.style.setProperty('--supply',100*range.valueAsNumber/s.max+'%');
+        value(range.value);
+      };
+      range.oninput();
+      range.onchange=()=>set(range.valueAsNumber,true);
+      root.append(minus,range,plus);
+      if(gm){
+        const lock=action(s.locked?'Снять замок':'Запретить игроку',()=>{
+          const item={...i,uses:{...s,locked:!s.locked}};
+          change({inventory:{...inv,items:inv.items.map(o=>o===i?item:o)}},i.id);
+        });
+        lock.setAttribute('aria-pressed',String(s.locked));
+        lock.title=s.locked?'Разрешить игроку менять остаток':'Запретить игроку менять остаток';
+        root.append(lock);
+      }
+      return root;
+    }
     function openEditor(heading){
-      if(shop.querySelector('.load-fields')){report('Сначала завершите изменения на поле мастера.');return;}
+      if(marketHost.querySelector('.load-fields')){report('Сначала завершите изменения на поле мастера.');return;}
       const edit=el('div','ld-edit load-fields');
       edit.append(el('strong','',heading));
       left.hidden=center.hidden=true;
-      layout.prepend(edit);shop.inert=true;
+      layout.prepend(edit);rail.inert=true;
       return edit;
     }
     function limitEditor(){
@@ -1159,7 +1458,7 @@
       const ml=number(i?.ml??100,.01,250000,.01),w=number(i?.w??1,1,10),h=number(i?.h??1,1,10);
       const restored=typeof draft?.image==='string'&&(!draft.image||draft.image.startsWith('data:image/webp;base64,'))?draft.image:i?.image;
       const picture=imageField(restored,remember),pockets=number(i?.pockets??0,0,8);
-      const form=shapeField(i?.shape,w,h);
+      const form=shapeField(i?.shape,w,h),supply=gm?supplyEditor(i):null;
       const inputs={presets,name,type,qty,grams,ml,w,h,pockets,note,shape:form.select};
       function remember(){
         if(!draftKey||!edit.isConnected)return;
@@ -1177,14 +1476,16 @@
       }
       const summary=el('div','ld-meta');
       function sample(p){
+        supply?.reset(p);
         name.value=p.name;grams.value=p.grams;ml.value=p.ml;w.value=p.w;h.value=p.h;qty.value=1;type.value=p.equip;pockets.value=p.pockets||0;form.select.value=p.shape||'';
       }
       function refresh(){
         form.sync();
-        place.replaceChildren(new Option('В сетке','main:0'));
+        place.replaceChildren(new Option('В сетке','main:0'),new Option('На столе','staging:0'));
         for(const parent of inv.items)if(parent!==i&&model.containerOf(parent))
           place.add(new Option('Внутрь · '+parent.name,'in-'+parent.id+':0'));
-        qty.disabled=!!type.value;
+        const preset=presets.value===''?i:model.templates[+presets.value];
+        qty.disabled=!!type.value||(supply?supply.active.checked:!!model.usesOf(preset));
         if(qty.disabled)qty.value=1;
         const test={equip:type.value,qty:qty.valueAsNumber,grams:grams.valueAsNumber,ml:ml.valueAsNumber};
         for(const key of Object.keys(slotList))if(model.canWear(test,key)){
@@ -1211,6 +1512,7 @@
         if(presets.value!=='')sample(model.templates[+presets.value]);
         refresh();
       });
+      supply?.active.addEventListener('change',refresh);
       form.select.addEventListener('change',refresh);
       place.addEventListener('change',()=>destination=place.value);
       type.addEventListener('change',()=>{
@@ -1245,6 +1547,8 @@
         }
         if(!pockets.disabled&&pockets.valueAsNumber)item.pockets=pockets.valueAsNumber;
         if(picture.value())item.image=picture.value();
+        if(supply&&!supply.apply(item))return;
+        if(!supply&&i?.uses&&presets.value===''&&model.defaultUses(item)?.max===i.uses.max)item.uses=i.uses;
         let result=model.isGrid(where)&&i?.slot===where?model.place(inv,item,where,{x:i.x,y:i.y}):null;
         if(!result?.inventory)result=model.place(inv,item,where,model.isGrid(where)?null:{x:+index,y:0});
         if(result.inventory&&model.containerId(where))openId=model.containerId(where);
@@ -1253,16 +1557,19 @@
         change(result,'',i?'Вещь изменена.':'Вещь добавлена.');
       }
       actions.append(action(i?'Применить':application?'Добавить':'Выдать',save,'ld-apply'),action('Отмена',()=>{clearDraft();draw();}));
-      edit.append(fields,option('Описание',note),picture.node,actions);
+      edit.append(fields);
+      if(supply)edit.append(supply.node);
+      edit.append(option('Описание',note),picture.node,actions);
       if(!draft){name.focus({preventScroll:true});edit.scrollIntoView({block:'nearest'});}
     }
     function draw(){
       const restoreFocus=!!(selected&&document.activeElement&&state.contains(document.activeElement));
       endDrag();
       layout.querySelector('.ld-edit')?.remove();
-      left.hidden=center.hidden=shop.inert=false;
+      left.hidden=center.hidden=rail.inert=false;
       clearTimeout(timeout);notice.textContent='';
       layout.classList.toggle('ld-block',inv.locked);
+      drawRail();
       if(inv.locked){
         left.hidden=true;
         center.replaceChildren(el('strong','','Инвентарь заблокирован'),el('span','ld-meta','Мастер откроет доступ по ходу игры.'+
@@ -1273,7 +1580,6 @@
       left.classList.toggle('ld-case',!!dest);
       if(dest){observer?.disconnect();casePanel(dest);}
       else{openId='';body();}
-      if(application&&shop.querySelector('.ld-catalog'))catalog();
       center.replaceChildren(equipmentHeader(),grid(stats));
       if(stats.pocketOwners.length)center.append(pocketTray());
       center.append(el('div','ld-readout'));
@@ -1299,5 +1605,5 @@
     }
     return {editing,getValue:snapshot,destroy:()=>{observer?.disconnect();endDrag();clearTimeout(timeout);market?.destroy?.();state.remove();}};
   }
-  window.PPKInventory={mount,pictogram,imageField,shapeField,drawShape,itemIcon,empty:model.empty,demo:model.demo,validate:model.validate};
+  window.PPKInventory={mount,pictogram,imageField,shapeField,supplyEditor,drawShape,itemIcon,empty:model.empty,demo:model.demo,validate:model.validate};
 })();

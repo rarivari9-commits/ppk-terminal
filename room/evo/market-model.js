@@ -10,7 +10,7 @@
     Object.keys(value).length===keys.length && keys.every(k=>Object.hasOwn(value,k));
   const balanceKeys=['id','name','amount','color'];
   const itemKeys=['name','grams','ml','w','h','qty','equip','note'];
-  const itemProps=['image','pockets','shape','rot','flip'];
+  const itemProps=['image','pockets','shape','rot','flip','uses'];
   const columns=10, defaultRows=8;
   // The stable talon id preserves offer references and the old general balance.
   const currencies=[

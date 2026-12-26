@@ -325,3 +325,96 @@
   .ld24 .ld-case .ld-matrix{margin:12px 5px}
   .ld24 .ld-case .ld-case-metrics{gap:5px;margin-bottom:8px}
 }
+
+/* The right bay keeps the selected item, filters and active container intact. */
+.ld24 .ld-shop{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ld24 :is(.ld-stock,.ld-stage,.ld-market){min-width:0;min-height:0;flex:1}
+.ld24 .ld-stock{display:flex;gap:7px;flex-direction:column}
+.ld24 .ld-side-tabs{display:flex;gap:3px;border-bottom:1px solid var(--ld-line)}
+.ld24 .ld-side-tabs .ld-key{
+  flex:1 1 auto;padding:5px;border:0;border-bottom:2px solid transparent;
+  white-space:nowrap;color:var(--ld-low);
+}
+.ld24 .ld-side-tabs .ld-key[aria-pressed=true]{
+  color:var(--ld-lit);border-color:var(--ld-ice);
+  background:linear-gradient(transparent,var(--ld-glass));
+}
+.ld24 .ld-side-tabs .ld-key.ld-warning,.ld24 .ld-warning{color:#ffd191}
+.ld24 .ld-side-tabs .ld-key.ld-warning{border-color:currentColor;background-color:#714c1e35}
+.ld24 .ld-stage{display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;min-width:0}
+.ld24 .ld-stage .ld-matrix{margin:8px 6px}
+.ld24 .ld-stage .ld-actions .ld-key{max-width:100%;overflow-wrap:anywhere}
+.ld24 .ld-stage .ld-grid{width:min(100cqw,calc(100cqh * var(--cols) / var(--rows)),500px)}
+.ld24 .ld-stage .ld-tile .ld-item-name{display:none}
+.ld24 .ld-stage .ld-tile .ld-symbol{max-width:100%}
+.ld24 .ld-stage .ld-cell{background:radial-gradient(circle,var(--ld-line) 0 1px,transparent 1.4px)}
+.ld24 :is(.ld-tile,.ld-pocket,.ld-key).ld-over{outline:2px solid #bbffd2;outline-offset:-2px;background:#1a6753}
+.ld24 :is(.ld-tile,.ld-pocket,.ld-key).ld-blocked{outline:2px solid #ffb59b;outline-offset:-2px;background:#74262c}
+.ld24 .ld-catalog-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.ld24 .ld-view{min-width:78px;color:var(--ld-ice)}
+.ld24 .ld-catalog{flex:1;min-height:0;overflow:auto;scrollbar-color:var(--ld-low) transparent;scrollbar-width:thin}
+.ld24 .ld-catalog.ld-packed{display:block;container-type:inline-size}
+.ld24 .ld-catalog .ld-samples{
+  --across:var(--min-cols);--cell:calc(100cqw / var(--across));
+  display:grid;grid-auto-flow:row dense;grid-template-columns:repeat(var(--across),minmax(0,1fr));
+  grid-auto-rows:var(--cell);align-content:start;
+  background:linear-gradient(to right,var(--ld-line) 1px,transparent 1px),
+             linear-gradient(to bottom,var(--ld-line) 1px,transparent 1px);
+  background-size:var(--cell) var(--cell);
+}
+.ld24 .ld-samples .ld-sample{
+  --ink:color-mix(in srgb,var(--ld-ice) 22%,transparent);
+  background:linear-gradient(0deg,#102439aa,transparent),linear-gradient(90deg,transparent 98%,var(--ink) 98%),
+             linear-gradient(0deg,transparent 98%,var(--ink) 98%),radial-gradient(ellipse at 50% 25%,var(--ink),var(--ld-glass));
+  background-size:auto,var(--cell) var(--cell),var(--cell) var(--cell),auto;
+}
+.ld24 .ld-samples .ld-sample:hover{color:white;--ink:color-mix(in srgb,var(--ld-ice) 38%,transparent)}
+.ld24 .ld-samples .ld-sample .ld-symbol{object-fit:contain;max-width:90%;max-height:90%}
+.ld24 .ld-entry .ld-symbol{pointer-events:none}
+.ld24 .ld-overview{min-height:2.6em;line-height:1.26;padding:4px 0;border-top:1px solid var(--ld-line);font-size:13px;color:var(--ld-lit)}
+.ld24 :is(.ld-overview,.ld-warning){overflow-wrap:anywhere}
+.ld24 .ld-readout .ld-stack-fields .ld-choice:first-child{width:75px}
+.ld24 .ld-readout .ld-stack-fields select{flex:1 0 145px}
+.ld24 .ld-check{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--ld-lit);padding-block:5px;font:13px var(--ld-type)}
+.ld24 .ld-check input[type=checkbox]{width:17px;height:17px;min-height:17px;flex:none;margin:0;padding:0;accent-color:var(--ld-ice);cursor:pointer}
+.ld24 .ld-supply-line{
+  position:absolute;top:1px;left:1px;right:1px;height:3px;z-index:1;pointer-events:none;
+  background:linear-gradient(to right,var(--ld-ice) var(--supply),#102335 var(--supply));
+}
+.ld24 .ld-supply-line.ld-empty{background:#ff9976}
+.ld24 .ld-supply{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font:13px var(--ld-type);padding-top:5px}
+.ld24 .ld-supply .ld-key{padding:3px 6px;font-size:12px;min-width:28px;min-height:29px}
+.ld24 .ld-supply .ld-key:is(:disabled,[aria-pressed=true]){color:var(--ld-low);background-color:var(--ld-glass)}
+.ld24 .ld-supply .ld-key:disabled{opacity:.55;cursor:default}
+.ld24 .ld-supply input[type=range]{
+  --track:linear-gradient(90deg,var(--ld-ice) var(--supply),var(--ld-line) var(--supply));
+  flex:1;min-width:52px;margin:0;height:26px;padding:0;cursor:pointer;
+  background:var(--track) no-repeat center / 100% 6px;border:0;appearance:none;
+}
+.ld24 .ld-supply input::-webkit-slider-thumb{
+  appearance:none;width:10px;height:20px;border:1px solid var(--ld-lit);background:var(--ld-ice);box-shadow:0 0 8px var(--ld-line)
+}
+.ld24 .ld-supply input::-moz-range-thumb{width:10px;height:20px;border:1px solid var(--ld-lit);border-radius:0;background:var(--ld-ice)}
+.ld24 .ld-supply-editor{padding:7px 10px;border:1px solid var(--ld-line)}
+.ld24 .ld-supply-fields{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
+.ld24 .ld-supply-fields .ld-check{grid-column:1/-1}
+.ld24 .ld-supply-editor .ld-field{font:13px var(--ld-type)}
+@container ld (max-width:960px){
+  .ld24 .ld-catalog:not(.ld-packed){display:grid;align-content:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));column-gap:10px}
+  .ld24 .ld-catalog .ld-samples{--across:12}
+}
+@container ld (max-width:660px){
+  .ld24 .ld-catalog .ld-samples{--across:var(--min-cols)}
+  .ld24 .ld-shop{height:clamp(460px,66dvh,605px)}
+  .ld24 .ld-hold{--read:180px}
+  .ld24 .ld-hold:has(.ld-actions){grid-template-rows:auto minmax(0,1fr) var(--read)}
+  .ld24 .ld-hold:has(.ld-pockets){grid-template-rows:auto minmax(0,1fr) auto var(--read)}
+  .ld24 .ld-supply .ld-key{min-height:34px;min-width:34px}
+  .ld24 .ld-stack-fields{display:grid;grid-template-columns:75px minmax(0,1fr)}
+  .ld24 .ld-stack-fields .ld-key{padding-inline:3px}
+}
+
+@container ld (max-width:360px){
+  .ld24 .ld-hold{--read:216px;height:535px}
+  .ld24 .ld-hold:has(.ld-pockets){min-height:635px}
+}

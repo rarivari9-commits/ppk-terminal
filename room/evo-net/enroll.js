@@ -91,7 +91,7 @@
       if(f.inventory.locked)kit.append(tip('В начале истории инвентарь заблокирован.'));
       if(wallet.length)kit.append(el('p','',wallet.map(x=>x.name+' × '+x.amount).join('   ·   ')));
       if(!f.inventory.items.length&&!f.inventory.locked)kit.append(tip('Без вещей'));
-      for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,row.grams*row.qty+' г',row.w+'×'+row.h,I.slotLabel(f.inventory,row),row.note].filter(Boolean).join(' · ')));
+      for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,row.grams*row.qty+' г',row.w+'×'+row.h,I.slotLabel(f.inventory,row),I.portionLabel(row),row.note].filter(Boolean).join(' · ')));
       block('Снаряжение и талоны',kit);
     }
     prose('Дополнительно',f.extra);

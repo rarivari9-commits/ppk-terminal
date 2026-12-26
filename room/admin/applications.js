@@ -107,7 +107,7 @@
       if(items.length){
         const render=i=>{
           const row=div('app-item'),info=div('');
-          const where=[M.slotLabel(inv,i),M.equipLabels[i.equip],i.pockets?'Карманы × '+i.pockets:''].filter(Boolean).join(' · ');
+          const where=[M.slotLabel(inv,i),M.portionLabel(i),M.equipLabels[i.equip],i.pockets?'Карманы × '+i.pockets:''].filter(Boolean).join(' · ');
           info.append(el('strong',i.name+' × '+i.qty),note([M.mass(i)+' г',M.volume(i)+' мл',i.w+' × '+i.h,where].filter(Boolean).join(' · ')));
           if(M.isCustom(i))info.prepend(el('span','Авторский предмет','kicker'));
           if(i.note)info.append(el('p',i.note,'app-text'));

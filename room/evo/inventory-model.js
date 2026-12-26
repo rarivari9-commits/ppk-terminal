@@ -27,7 +27,8 @@
     braceletL:['Браслет Л','bracelet'],braceletR:['Браслет П','bracelet'],ringL:['Кольцо Л','ring'],ringR:['Кольцо П','ring']
   };
   const garments=['shirt','jacket','vest','belt','pants','inner'];
-  const labels={base:'На базе',pocket:'Карман',main:'Поклажа',outer:'Боковые стропы',reserve:'Из старой укладки'};
+  const staging=Object.freeze({slot:'staging',cols:10,rows:6,count:60});
+  const labels={base:'На базе',pocket:'Карман',main:'Поклажа',outer:'Боковые стропы',reserve:'Из старой укладки',staging:'Стол'};
   const equipLabels={};
   for(const [key,[name,kind]] of Object.entries(slotList)){
     labels[key]=name;
@@ -70,7 +71,7 @@
     ['Запечатанное письмо',21,9,1,1],['Путевой лист',8,6,1,1],['Фото семьи',3,2,1,1],
     ['Значок конвоира',14,8,1,1,'badge'],['Кассета с записью',72,130,1,1],['Жетон аванпоста',30,20,1,1,'pendant'],
     ['Антисептик',96,110,1,1],['Медицинские ножницы',59,85,1,1],['Таблетки в блистере',16,27,1,1],
-    ['Медицинские перчатки',32,76,1,1],['Шоколадный батончик',60,85,1,1],['Мясная порция',220,275,1,1],
+    ['Медицинские перчатки',32,76,1,1,'glove'],['Шоколадный батончик',60,85,1,1],['Мясная порция',220,275,1,1],
     ['Рукоятка отвёртки',120,155,1,1],['Биты крестовые',84,66,1,1],['Биты плоские',76,66,1,1],
     ['Иглы в футляре',13,19,1,1],['Нитки',32,65,1,1],['Огниво',57,65,1,1],['Сухая растопка',24,105,1,1],
     ['Пачка патронов 7.62',440,325,1,1],['Гермобокс',245,1880,2,2],['Дорожный пенал',86,690,2,1],
@@ -144,12 +145,44 @@
     ["in-tow-strap","Буксировочная стропа",1640,1820,2,2,"ИН","wire","Широкая тяговая лента с прошитыми петлями на концах.","стропа буксировка вытянуть эвакуация транспорт",2,"ИН"],
     ["in-hand-winch","Ручная ремонтная лебёдка",3860,2650,3,2,"ИН","winch","Ручная лебёдка со съёмным рычагом и фиксатором барабана.","лебедка тяга подъем груз механизм",5,"ИН"]
   ]){
-    const t=byName.get(name)||{name,grams,ml,w,h,equip:['manipulator','lamp','injector','radio','winch'].includes(art)?'hand':''};
+    const t=byName.get(name)||{name,grams,ml,w,h,equip:art==='gloves'?'glove':['manipulator','lamp','injector','radio','winch'].includes(art)?'hand':''};
     if(!byName.has(name)){byName.set(name,t);templates.push(t);}
     trades.set(id,t);
     info.set(name,{id,type,art,desc,aliases,price,currency});
   }
   const getTrade=id=>trades.get(id);
+  // Remaining portions are separate from stack quantities. Tracking a dose
+  // does not change the footprint or the nominal transport weight of a pack.
+  const portions=new Map([
+    ['Таблетки в блистере',10],['Антисептик',10],['Полевой инъектор',1],
+    ['Пачка патронов 7.62',20],['Пачка чая',20],['Прессованный дорожный чай',12],
+    ['Термос',5],['Фляга',4],['Питьевая вода в пломбированной таре',8],
+    ['Зажигалка',50],['Канистра топлива',5],['Топливо для походного обогревателя',4],
+    ['Изолента',10],['Низкотемпературная смазка',10],
+    ['Chocolate Bites',6],['Protein Bars',3],['Gummi Bugs',8]
+  ]);
+  function matchesTemplate(i,t){
+    return t&&(i.qty??1)===1&&i.grams===t.grams&&i.ml===t.ml&&i.w===t.w&&i.h===t.h&&i.shape===t.shape;
+  }
+  function defaultUses(i){
+    const max=portions.get(i?.name),t=byName.get(i?.name);
+    return max&&matchesTemplate(i,t)&&i.equip===t.equip?{max,left:max,locked:false}:null;
+  }
+  const usesOf=i=>i?.uses??defaultUses(i);
+  function portionLabel(i){
+    const u=usesOf(i);
+    return u?'Остаток '+u.left+'/'+u.max+(u.locked?' · заблокировано':''):'';
+  }
+  function withDefaults(i){
+    if(!i||typeof i!=='object')return i;
+    // v33 gave both types of glove no wearable slot. Match the old physical
+    // template, not just its name, and never replace a custom equipment type.
+    const t=byName.get(i.name);
+    if(i.equip===''&&t?.equip==='glove'&&matchesTemplate(i,t))return {...i,equip:'glove'};
+    if(Object.hasOwn(i,'uses'))return i;
+    const uses=defaultUses(i);
+    return uses?{...i,uses}:i;
+  }
   const families=[
     ['МД',/бинт|салфетк|аптечк|грелка|шина складная|термопокрывало|антисептик|медицинск|таблетки|перевяз/i,'medical'],
     ['ПР',/тушёнк|сухо[йе]|сухари|галет|шоколад|ча[йя]|крупы|соль/i,'food'],
@@ -188,7 +221,7 @@
     const template=byName.get(name);
     const stock=contents.map(entry=>{
       const [part,qty=1]=Array.isArray(entry)?entry:[entry];
-      return {...byName.get(part),qty,note:'',rot:false};
+      return withDefaults({...byName.get(part),qty,note:'',rot:false});
     });
     const tare=Math.round((template.grams-stock.reduce((n,i)=>n+i.grams*i.qty,0))*100)/100;
     cases.set(name,{template,cols,rows,count:cols*rows,ml,limit,stock,tare});
@@ -203,7 +236,7 @@
     return c&&i.grams===c.tare?c:null;
   }
   const containerId=slot=>typeof slot==='string'&&/^in-[a-zA-Z0-9_-]{1,64}$/.test(slot)?slot.slice(3):'';
-  const isGrid=slot=>slot==='main'||!!containerId(slot);
+  const isGrid=slot=>slot==='main'||slot==='staging'||!!containerId(slot);
   const slotLabel=(inv,i)=>containerId(i.slot)?
     'Внутри · '+(inv.items.find(o=>o.id===containerId(i.slot))?.name||'контейнер'):labels[i.slot];
   function boxStats(inv,id){
@@ -235,15 +268,15 @@
       let id;
       do{id=item.id.slice(0,55)+'_kit_'+(++n);}while(ids.has(id));
       ids.add(id);
-      const fit=locate({...c,slot},{...entry,id},stored);
+      const fit=locate({...c,slot},{...entry,id,...(entry.uses?{uses:{...entry.uses}}:{})},stored);
       if(!fit)return {error:'Проверьте укладку комплекта.'};
       stored.push(fit);
     }
-    const next={...inv,items:items.concat(stored)},error=validate(next);
+    const next={...inv,items:items.concat(stored)},error=validate(next,true);
     return error?{error}:{inventory:next};
   }
   function unpackSaved(inv){
-    if(!Array.isArray(inv?.items)||!inv.items.some(i=>kitOf(i)?.stock.length&&!containerOf(i))||validate(inv))return inv;
+    if(!Array.isArray(inv?.items)||!inv.items.some(i=>kitOf(i)?.stock.length&&!containerOf(i))||validate(inv,true))return inv;
     for(const i of inv.items)if(kitOf(i)?.stock.length&&!containerOf(i))inv=unpackKit(inv,i).inventory||inv;
     return inv;
   }
@@ -322,6 +355,8 @@
   function validateStart(inv,limit,grants={},locked=false,adminRole=false){
     const err=validate(inv);
     if(err)return err;
+    if(inv.items.some(i=>i.uses&&(i.uses.locked||i.uses.max!==defaultUses(i)?.max)))
+      return 'Установить лимит расхода и блокировку может только мастер.';
     if(inv.items.some(i=>i.equip==='evo5')!==!!adminRole)return 'Проверьте выдачу EVO-5 по специальности.';
     const plan=start(limit,grants,locked);
     if(inv.limit!==limit||inv.locked!==plan.locked||!same(inv.wallet,plan.wallet)||inv.gmRows!==plan.gmRows||
@@ -355,11 +390,16 @@
     if(!bounded(i.w,1,10)||!bounded(i.h,1,10)||!bounded(i.qty,1,9999)||!amount(i.grams)||!amount(i.ml))return 'Проверьте вес, объём, размер и количество.';
     if(typeof i.equip!=='string'||(i.equip!==''&&!Object.hasOwn(equipLabels,i.equip)))return 'Выберите тип снаряжения.';
     if(i.equip&&i.qty!==1)return 'Снаряжение выдаётся поштучно.';
+    if(Object.hasOwn(i,'uses')){
+      const u=i.uses;
+      if(i.qty!==1||!exact(u,['max','left','locked'])||!bounded(u.max,1,9999)||
+        !bounded(u.left,0,u.max)||typeof u.locked!=='boolean')return 'Проверьте лимит и остаток для одного предмета.';
+    }
     if(typeof i.note!=='string'||i.note.length>450||i.note.includes('\0'))return 'Описание может содержать до 450 знаков.';
     return '';
   }
   function itemError(i){
-    if(!i||!exact(i,[...fields,...['image','pockets','shape','flip'].filter(k=>Object.hasOwn(i,k))])||typeof i.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(i.id)||
+    if(!i||!exact(i,[...fields,...['image','pockets','shape','flip','uses'].filter(k=>Object.hasOwn(i,k))])||typeof i.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(i.id)||
       typeof i.slot!=='string'||(!Object.hasOwn(labels,i.slot)&&!containerId(i.slot))||typeof i.rot!=='boolean'||
       !bounded(i.x,0,i.slot==='pocket'?47:9)||!bounded(i.y,0,12))return 'Проверьте данные предмета.';
     return checkItem(i);
@@ -371,9 +411,11 @@
   }
   function measure(inv){
     const equipped={},outer=[],pockets=[],pocketOwners=[],packed=[],reserve=[];
+    const staged=inv.items.filter(i=>i.slot==='staging');
+    const offBody=new Set(staged.map(i=>'in-'+i.id));
     let total=0,count=8,hooks=0,ml=0;
     for(const i of inv.items){
-      if(i.slot==='base')continue;
+      if(i.slot==='base'||i.slot==='staging'||offBody.has(i.slot))continue;
       total+=mass(i);
       if(containerId(i.slot))continue;
       if(i.slot==='main'){packed.push(i);ml+=volume(i);}
@@ -391,7 +433,7 @@
       if(worn?.pockets)for(let k=0;k<worn.pockets;k++)pocketOwners.push({id:worn.id,name:worn.name,number:k+1});
     }
     const cols=count<=8?4:count<=24?6:count<=48?8:10;
-    return {equipped,outer,pockets,pocketOwners,packed,reserve,total:Math.round(total*100)/100,count,hooks,ml,cols,rows:Math.ceil(count/cols)};
+    return {equipped,outer,pockets,pocketOwners,packed,reserve,staged,total:Math.round(total*100)/100,count,hooks,ml,cols,rows:Math.ceil(count/cols)};
   }
   const collision='Место занято.';
   function positionError(stats,i,others){
@@ -399,7 +441,7 @@
     if(i.x+w>stats.cols||i.y+h>stats.rows||
       ((i.y+h-1)*stats.cols+i.x+w>stats.count&&cells(i).some(([x,y])=>(i.y+y)*stats.cols+i.x+x>=stats.count)))return 'Предмет выходит за пределы сетки.';
     let n=volume(i);
-    if(n>unit*cells(i).length+.00001)return 'Объём превышает 500 мл на ячейку.';
+    if(stats.slot!=='staging'&&n>unit*cells(i).length+.00001)return 'Объём превышает 500 мл на ячейку.';
     for(const other of others){
       const [ow,oh]=size(other);
       if(other.x>=i.x+w||other.y>=i.y+h||i.x>=other.x+ow||i.y>=other.y+oh)continue;
@@ -416,7 +458,9 @@
     if(mass(i)>2500||volume(i)>6000)return 'На стропе помещается до 2,5 кг и 6 л.';
     return '';
   }
-  function validate(inv){
+  // Only transient editor actions and local drafts may use the sorting mat.
+  // Submission, player save, GM save and purchases all use the strict default.
+  function validate(inv,allowStaging=false){
     if(!exact(inv,['items','limit','wallet','offers','locked','gmRows'])||typeof inv.locked!=='boolean'||!Array.isArray(inv.items)||inv.items.length>maxItems)return 'Проверьте состав инвентаря.';
     if(!bounded(inv.limit,100,250000))return 'Предел веса от 0,1 до 250 кг.';
     if(inv.locked&&inv.items.some(i=>i?.slot!=='base'))return 'Инвентарь заблокирован. Разблокировка доступна мастеру.';
@@ -454,6 +498,15 @@
       s.packed.push(i);s.total+=mass(i);s.used+=volume(i);
     }
     const s=measure(inv);
+    if(s.staged.length){
+      if(allowStaging!==true)return 'Перед сохранением освободите временный стол.';
+      const placed=[];
+      for(const i of s.staged){
+        const err=positionError(staging,i,placed);
+        if(err)return i.name+' · '+err;
+        placed.push(i);
+      }
+    }
     if(!evoReady(s)&&s.packed.some(i=>i.equip==='evo5'))return packNeeded;
     if(s.pockets.length>s.pocketOwners.length)return 'Выньте вещи из карманов перед снятием одежды.';
     if(s.total>inv.limit+.00001)return 'Превышен предел веса.';
@@ -480,22 +533,95 @@
     if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
     return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
   }
-  function validateMove(before,after){
+  // Only small, interchangeable pieces can share a quantity. A closed kit must
+  // never turn into several full kits merely because its quantity changed.
+  function stackable(i){
+    if(!i||i.w!==1||i.h!==1||i.equip||i.uses||i.shape||i.ml>unit||i.grams>500)return false;
+    const single={...i,qty:1};
+    return !kitOf(single)&&!defaultUses(single)&&withDefaults(single).equip==='';
+  }
+  // Never group by display name alone. Notes, images and custom dimensions
+  // distinguish lots, and SQL JSONB is free to reorder the keys in a record.
+  const identity=i=>JSON.stringify([i.name,i.grams,i.ml,i.w,i.h,i.equip,i.note,i.pockets,i.image,i.shape]);
+  function canMerge(a,b){
+    return stackable(a)&&stackable(b)&&a.id!==b.id&&identity(a)===identity(b)&&
+      a.qty+b.qty<=9999&&b.slot!=='reserve';
+  }
+  function merge(inv,sourceId,targetId){
+    const source=inv.items.find(i=>i.id===sourceId),target=inv.items.find(i=>i.id===targetId);
+    if(inv.locked||!canMerge(source,target))return {error:'Объединить можно только одинаковые мелкие предметы.'};
+    const items=inv.items.filter(i=>i!==source).map(i=>i===target?{...i,qty:i.qty+source.qty}:i);
+    const inventory={...inv,items},error=validate(inventory,true);
+    return error?{error}:{inventory,id:targetId};
+  }
+  function split(inv,id,amount,slot='main',pos=null){
+    const source=inv.items.find(i=>i.id===id);
+    if(!stackable(source)||!bounded(amount,1,source.qty-1))return {error:'Оставьте хотя бы одну штуку в исходной стопке.'};
+    if(inv.items.length>=maxItems)return {error:'Для новой стопки нет места в описи.'};
+    const piece={...source,id:crypto.randomUUID(),qty:amount};
+    const items=inv.items.map(i=>i===source?{...i,qty:i.qty-amount}:i);
+    const out=place({...inv,items},piece,slot,pos);
+    return out.error?out:{...out,id:piece.id};
+  }
+  // The slider can undo edits up to the saved level, not refill an item.
+  // commitMove independently checks the authoritative snapshot at save time.
+  function setUses(inv,id,left,admin=false,ceiling){
+    const item=inv.items.find(i=>i.id===id),uses=usesOf(item);
+    if(!uses)return {error:'У этого предмета нет счётчика.'};
+    if(!admin&&uses.locked)return {error:'Мастер заблокировал изменение остатка.'};
+    if(!bounded(left,0,admin?uses.max:ceiling??uses.left))return {error:'Проверьте доступный остаток.'};
+    const items=inv.items.map(i=>i===item?{...i,uses:{...uses,left}}:i);
+    const inventory={...inv,items},error=validate(inventory,true);
+    return error?{error}:{inventory};
+  }
+  // Rebuild using server-owned records. Single items keep their IDs. For
+  // stacks we conserve quantity per exact item type across ALL compartments.
+  function commitMove(before,after){
     const error=validate(after);
-    if(error)return error;
-    const denied='Можно перемещать только выданные предметы.';
-    if(validate(before)||before.limit!==after.limit||before.gmRows!==after.gmRows||before.locked!==after.locked||before.items.length!==after.items.length||
+    if(error)return {error};
+    const denied={error:'Можно перемещать и разделять только выданные предметы.'};
+    if(validate(before)||before.limit!==after.limit||before.gmRows!==after.gmRows||before.locked!==after.locked||
       !same(before.wallet,after.wallet)||!same(before.offers,after.offers))return denied;
     const original=new Map(before.items.map(i=>[i.id,i]));
-    for(const i of after.items){
-      const was=original.get(i.id);
-      if(!was||(i.slot==='reserve'&&was.slot!=='reserve')||
-         ['name','grams','ml','qty','w','h','equip','note','pockets','image','shape'].some(k=>i[k]!==was[k]))return denied;
+    const stacks=new Map(),fixed=new Set(),items=[];
+    for(const i of before.items){
+      if(!stackable(i)){fixed.add(i.id);continue;}
+      const key=identity(i);
+      if(!stacks.has(key))stacks.set(key,{sample:i,qty:0,canSplit:false});
+      const group=stacks.get(key);
+      group.qty+=i.qty;
+      group.canSplit=group.qty>1;
     }
-    return '';
+    for(const i of after.items){
+      const was=original.get(i.id),key=identity(i);
+      if(was&&identity(was)!==key)return denied;
+      if(i.slot==='reserve'&&(was?.slot!=='reserve'||i.qty>was.qty))return denied;
+      if(stackable(i)){
+        const group=stacks.get(key);
+        if(!group||group.qty<i.qty||(was&&fixed.has(was.id)))return denied;
+        // A single loose piece cannot give rise to a new stack ID.
+        if(!was&&(!group.canSplit||i.id===issued.id||i.id==='prototype'||Object.hasOwn(Object.prototype,i.id)))return denied;
+        group.qty-=i.qty;
+        items.push(relocate({...group.sample,id:i.id,qty:i.qty},i));
+        continue;
+      }
+      if(!was||!fixed.delete(i.id)||i.qty!==was.qty)return denied;
+      const u=usesOf(was),v=usesOf(i);
+      if(u?.max!==v?.max||u?.locked!==v?.locked)return denied;
+      if(u&&(v.left>u.left||(u.locked&&v.left!==u.left)))
+        return {error:u.locked?'Мастер заблокировал изменение остатка.':'Пополнить запас может только мастер.'};
+      const moved=relocate(was,i);
+      if(u)moved.uses={...u,left:v.left};
+      items.push(moved);
+    }
+    if(fixed.size||[...stacks.values()].some(g=>g.qty!==0))return denied;
+    const inventory={...before,items};
+    const invalid=validate(inventory);
+    return invalid?{error:invalid}:{inventory};
   }
+  const validateMove=(before,after)=>commitMove(before,after).error||'';
   function locate(s,i,others,mergeFirst=false){
-    if(volume(i)>unit*cells(i).length+.00001)return null;
+    if(s.slot!=='staging'&&volume(i)>unit*cells(i).length+.00001)return null;
     const turns=[i];
     if(i.shape){
       for(let n=0;n<3;n++)turns.push(turn(turns.at(-1)));
@@ -542,7 +668,7 @@
       else return {error:'Нет места для «'+i.name+'». Освободите ячейки или добавьте сумку.'};
     }
     const next={...inv,items:prepared.concat(stored)};
-    const error=validate(next);
+    const error=validate(next,true);
     return error?{error}:{inventory:next};
   }
   function place(inv,item,slot='main',pos=null){
@@ -550,7 +676,7 @@
     if((!Object.hasOwn(labels,slot)&&!containerId(slot))||slot==='reserve')return {error:'Выберите место.'};
     const was=inv.items.find(i=>i.id===item.id);
     let next={...inv,items:inv.items.filter(i=>i.id!==item.id)};
-    let i={...item,slot,x:pos?.x??0,y:pos?.y??0,rot:isGrid(slot)&&!!item.rot};
+    let i={...withDefaults(item),slot,x:pos?.x??0,y:pos?.y??0,rot:isGrid(slot)&&!!item.rot};
     if(!isGrid(slot))delete i.flip;
     if(i.equip==='evo5'&&slot==='main'&&!evoReady(measure(next)))return {error:packNeeded};
     const bad=itemError(i);
@@ -563,6 +689,11 @@
         if(!fit)return {error:'В контейнере нет места нужной формы.'};
         i=fit;
       }
+    }
+    if(slot==='staging'&&!pos){
+      const fit=locate(staging,i,measure(next).staged);
+      if(!fit)return {error:'На столе нет места нужной формы.'};
+      i=fit;
     }
     if(slot!=='base'&&slot!=='outer'&&!isGrid(slot)&&slot!=='pocket'&&!canWear(i,slot))return {error:'Предмет не подходит для этого места.'};
     const old=!isGrid(slot)&&next.items.find(o=>o.slot===slot&&o.x===i.x);
@@ -592,7 +723,7 @@
       if(fit)i=fit;
     }
     next.items.push(i);
-    const err=validate(next);
+    const err=validate(next,true);
     const result=!err?{inventory:next}:old||(bagChange&&(!pos||slot!=='main'))?repack(next):{error:err};
     return result.inventory&&!was?unpackKit(result.inventory,i):result;
   }
@@ -606,10 +737,10 @@
       if(x<0)return {error:'Сначала освободите карманы этой вещи.'};
       next.items[n]={...next.items[n],x};
     }
-    return validate(next)?repack(next):{inventory:next};
+    return validate(next,true)?repack(next):{inventory:next};
   }
   function placeAuto(inv,item){
-    const base={...item,x:0,y:0,slot:'main',rot:item.rot??false};
+    const base={...withDefaults(item),x:0,y:0,slot:'main',rot:item.rot??false};
     const err=itemError(base);
     if(err)return {error:err};
     if(inv.items.some(i=>i.id===item.id))return {error:'Повторный идентификатор.'};
@@ -635,8 +766,12 @@
     }
     return main;
   }
+  function upgradeItems(inv){
+    if(!Array.isArray(inv?.items)||!Array.isArray(inv.offers))return inv;
+    return unpackSaved({...inv,items:inv.items.map(withDefaults),offers:inv.offers.map(withDefaults)});
+  }
   function upgrade(inv,demo=false){
-    if(!inv?.gear)return unpackSaved(globalThis.PPKMarketModel.upgrade(inv,demo));
+    if(!inv?.gear)return upgradeItems(globalThis.PPKMarketModel.upgrade(inv,demo));
     const updated=globalThis.PPKMarketModel.upgrade({limit:inv.limit,items:[]},demo);
     const previous=new Set(inv.items.map(i=>i.id));
     const idFor=id=>{let key=id,n=1;while(previous.has(key))key=id+'_'+n++;return key;};
@@ -656,7 +791,7 @@
     // are listed separately, keep their weight and can only leave the reserve.
     const result=repack(updated,new Map(inv.items.map(i=>[i.id,i.slot+':'+i.x+':'+i.y])));
     if(result.error)throw Error(result.error);
-    return unpackSaved(result.inventory);
+    return upgradeItems(result.inventory);
   }
   function demo(){
     const items=[];
@@ -684,7 +819,7 @@
     put('wool','Шерстяной носок','sockR',0,0,1,{name:'Полосатый носок'});
     put('time','Часы','watchL');
     put('axe','Ледоруб','main',4,3,1,{rot:true});
-    return unpackSaved({limit:22000,items,...globalThis.PPKMarketModel.demo()});
+    return upgradeItems({limit:22000,items,...globalThis.PPKMarketModel.demo()});
   }
   // One source of truth for the private GM chart and public observations.
   // Hidden records and exact clinical data never leave the server on this path.
@@ -726,7 +861,8 @@
       return [plain];
     });
   }
-  globalThis.PPKInventoryModel={empty,demo,start,validateStart,garments,isCustom,visibleInjuries,upgrade,validate,validateMove,measure,place,placeAuto,remove,repack,
+  globalThis.PPKInventoryModel={empty,demo,start,validateStart,garments,isCustom,visibleInjuries,upgrade,validate,validateMove,commitMove,measure,place,placeAuto,remove,repack,
+    staging,stackable,canMerge,merge,split,defaultUses,usesOf,setUses,portionLabel,
     containerOf,kitOf,containerId,slotLabel,isGrid,boxStats,profile,groups,getTrade,
     size,mass,volume,cells,shapes,turn,mirror,relocate,evoReady,supportsEvo,withEvo,canHook,canWear,labels,bags,equipLabels,slotList,templates,unit,checkItem};
 })();

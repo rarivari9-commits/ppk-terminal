@@ -190,6 +190,7 @@
     const grams=number(source.grams,.01,250000,.01),ml=number(source.ml,.01,250000,.01);
     const w=number(source.w,1,10),h=number(source.h,1,10),qty=number(source.qty,1,9999);
     const contour=window.PPKInventory.shapeField(source.shape,w,h);
+    const supply=window.PPKInventory.supplyEditor(source);
     const stock=number(source.stock,1,limits.stock),price=number(source.price,0,limits.money);
     const picture=window.PPKInventory.imageField(source.image),pockets=number(source.pockets||0,0,8);
     const currency=el('select');
@@ -242,8 +243,8 @@
         }
       }
       pockets.disabled=!model.garments.includes(equip.value);
-      if (equip.value) qty.value='1';
-      qty.disabled=Boolean(equip.value);
+      qty.disabled=Boolean(equip.value)||supply.active.checked;
+      if(qty.disabled)qty.value='1';
       currency.disabled=!price.valueAsNumber;
       const sample={name:name.value.trim(),equip:equip.value,w:+w.value,h:+h.value,shape:p.shape,grams:+grams.value,ml:+ml.value,qty:+qty.value};
       const data=model.profile(sample),c=inv.wallet.find(v=>v.id===currencies[data.currency]);
@@ -268,10 +269,11 @@
       ui.apply.disabled=impossible;
     };
     preset.addEventListener('change',()=>{
-      if (preset.value==='') return;
+      if (preset.value===''){supply.reset({});return update();}
       const template=model.templates[Number(preset.value)];
       for (const [key,field] of Object.entries({name,grams,ml,w,h,equip,shape:contour.select})) field.value=template[key]??'';
       qty.value=1;
+      supply.reset(template);
       note.value=template.note||'';pockets.value=template.pockets||0;
       reset();
     });
@@ -282,7 +284,7 @@
       field('Штук в лоте',qty,2),field('Лотов в наличии',stock,2),field('Карманы на одежде',pockets,2),field('Контур',contour.select,2),placement,summary,
       field('Цена за лот · 0 для добычи',price,2),field('Валюта',currency,2),
       field('Описание',note,4));
-    grid.append(recommendation);
+    grid.append(supply.node,recommendation);
     ui.content.append(grid,picture.node);
     if (existing) {
       const remove=button('Удалить лот',()=>{
@@ -301,6 +303,7 @@
         grams:grams.valueAsNumber,ml:ml.valueAsNumber,w:w.valueAsNumber,h:h.valueAsNumber,note:note.value.trim(),
         price:price.valueAsNumber,currency:price.valueAsNumber?currency.value:'talon',stock:stock.valueAsNumber};
       if(picture.busy())return ui.error('Изображение ещё обрабатывается.');
+      if(!supply.apply(offer))return;
       if(picture.value())offer.image=picture.value();
       if(contour.select.value)offer.shape=contour.select.value;
       if(rot)offer.rot=true;
@@ -329,6 +332,8 @@
     if (item.equip) text.append(el('span','mk-caption',window.PPKInventoryModel.equipLabels[item.equip]));
     head.append(symbol(options,item),text);
     ui.content.append(head);
+    const uses=window.PPKInventoryModel.usesOf(item);
+    if(uses)ui.content.append(el('div','mk-note','Остаток '+uses.left+' / '+uses.max+(uses.locked?' · меняет только ГМ':'')));
     const note=item.note||window.PPKInventoryModel.profile(item).desc;
     if(note)ui.content.append(el('div','mk-note',note));
     const contents=packing(item);
@@ -347,7 +352,10 @@
         ui.content.append(remainder);
       }
     }
-    if (inv.locked||!options.onTake) {
+    if (inv.items.some(i=>i.slot==='staging')) {
+      ui.apply.disabled=true;
+      ui.error('Сначала освободите временный стол и сохраните укладку.');
+    } else if (inv.locked||!options.onTake) {
       ui.apply.disabled=true;
       ui.error(inv.locked?'Инвентарь заблокирован.':'Получение предметов недоступно.');
     }
