@@ -16,6 +16,7 @@
     [0x000,0x0fc,0x102,0x102,0x3ff,0x201,0x2cd,0x201,0x3ff,0x186],
     [0x000,0x000,0x204,0x3ff,0x3fe,0x148,0x178,0x180,0x300,0x000]
   ];
+  let flying=false;
   let w=0,h=0,mode='',grab,dragged,running=false,raf=0,prev=-100,ctx,quiet=false,layout,pointer=null;
   const clamp=(n,min,max)=>Math.max(min,Math.min(n,Math.max(min,max)));
   const key=()=>'ppk.evo.positions.v2.'+mode;
@@ -35,7 +36,8 @@
     try{localStorage.setItem(key(),JSON.stringify(layout));}catch{}
     window.dispatchEvent(new Event('evo:layout'));
   }
-  function resize(reset=false){
+  function resize(reset=false,inFlight=false){
+    if(flying&&!inFlight)return;
     if(!field.clientWidth||!field.clientHeight)return;
     w=field.clientWidth;h=field.clientHeight;
     const portrait=w/h<1.04||w<480, next=portrait?'vertical':'horizontal';
@@ -90,7 +92,10 @@
       ctx.beginPath();ctx.moveTo(a-x*d,b-y*d);ctx.lineTo(a,b);ctx.strokeStyle=g;ctx.lineWidth=2;ctx.stroke();
       ctx.fillStyle=warm?'#ffebc4':'#c2fbff';ctx.fillRect(a-2,b-2,4,4);
     }
-    for(const p of points)ctx.clearRect(p.x+p.offset-p.xpad,p.y+p.radius,p.xpad*2,p.nameH+4);
+    for(const p of points){
+      const s=p.flightScale??1;
+      ctx.clearRect(p.x+(p.offset-p.xpad)*s,p.y+p.radius*s,p.xpad*2*s,(p.nameH+4)*s);
+    }
   }
   function drift(t){
     const ease=1-Math.exp(-Math.min(t-prev,80)/230);
@@ -127,7 +132,7 @@
     }
     if(!quiet||grab)wake();
   }
-  function wake(){if(!raf&&running)raf=requestAnimationFrame(tick);}
+  function wake(){if(!raf&&running&&!flying)raf=requestAnimationFrame(tick);}
   for(const p of points){
     const btn=p.node,icon=document.createElement('canvas');
     icon.width=icon.height=40;icon.setAttribute('aria-hidden','true');
@@ -181,11 +186,54 @@
   // Only public symbols and saved anchors cross into the room renderer.
   function projection(){
     if(!w||!h)return null;
-    return {edges:pairs,nodes:points.map(p=>({
+    return {wide:mode==='horizontal',edges:pairs,nodes:points.map(p=>({
       x:p.baseX/w,y:p.baseY/h,label:p.label.textContent,bits:glyphs[p.i],warm:p.node.classList.contains('station')
     }))};
   }
-  window.PPKGraph={resize,projection,positions:()=>points.map(p=>[p.baseX/(w||1),p.baseY/(h||1)]),play(on,reduced){
+  // The actual buttons fly between the lens and their responsive layout.
+  // Never write intermediate positions to the user's saved arrangement.
+  function beginFlight(opening){
+    const drift=points.map(p=>opening?[0,0]:[p.x-p.baseX,p.y-p.baseY]);
+    flying=true;pointer=null;
+    grab?.p.node.classList.remove('pulled');grab=null;
+    cancelAnimationFrame(raf);raf=0;
+    resize(false,true);
+    let bounds=field.getBoundingClientRect();
+    let width=innerWidth,height=innerHeight;
+    const mix=(a,b,u)=>a+(b-a)*u;
+    return {
+      move(pins,box,u,weight){
+        if(!pins||!weight)return;
+        if(innerWidth!==width||innerHeight!==height){
+          resize(false,true);bounds=field.getBoundingClientRect();width=innerWidth;height=innerHeight;
+        }
+        const unit=Math.min(box.width/960,box.height/520);
+        for(const p of points){
+          const q=pins[p.i],delta=drift[p.i];
+          const fromX=box.x+q.x*box.width/960-bounds.x;
+          const fromY=box.y+q.y*box.height/520-bounds.y;
+          // The nearest hubs lift free first. The curve vanishes at both
+          // ends, so reversing at a given fraction gives the same geometry.
+          const k=u+Math.min(.22,Math.max(-.22,q.z/530))*u*(1-u);
+          const arc=u*(1-u)*Math.min(68,h*.11);
+          p.x=mix(fromX,p.baseX+delta[0],k);
+          p.y=mix(fromY,p.baseY+delta[1],k)-arc*(.55+.45*Math.sin(p.i*2));
+          const projected=q.d*unit/((p.radius-3)*1.76);
+          // Ease out of the optical zoom before it overshoots the hit area.
+          const size=projected<.8?projected:1.04-.24*Math.exp((.8-projected)/.24);
+          const scale=p.flightScale=mix(size,1,u);
+          p.node.style.transform='translate3d('+p.x+'px,'+p.y+'px,0) translate(-50%,-50%) scale('+scale+')';
+        }
+        draw(performance.now());
+      },
+      finish(){
+        flying=false;prev=performance.now();
+        for(const p of points){p.flightScale=null;fitPoint(p);}
+        wake();
+      }
+    };
+  }
+  window.PPKGraph={resize,projection,beginFlight,positions:()=>points.map(p=>[p.baseX/(w||1),p.baseY/(h||1)]),play(on,reduced){
     running=on;quiet=reduced;pointer=null;
     if(on){resize();wake();}
     else{cancelAnimationFrame(raf);raf=0;grab=null;points.forEach(p=>p.node.classList.remove('pulled'));}

@@ -90,9 +90,104 @@ window.PPKEvoProjection=(()=>{
   let raf=0,lastDraw=0,started=null,assembled=null,failed=false,queued=false;
   let motion=true,angle=0,panX=0,panY=0,targetX=0,targetY=0,opacity=1;
 
+  // Follow the moving lens until the image fills the window. Opening and
+  // closing evaluate the same continuous path in opposite directions.
+  const dockGraphs=new WeakMap(),epochs=new WeakMap();
+  let flight=null,placement=null,flightRaf=0;
+  const mix=(a,b,u)=>a+(b-a)*u;
+  function ramp(u,a,b){
+    const t=clamp((u-a)/(b-a),0,1);
+    return t*t*(3-2*t);
+  }
+  function drawFlight(now=performance.now()){
+    const f=flight;
+    if(!f)return;
+    const t=f.duration?clamp((now-f.start)/f.duration,0,1):1;
+    const u=f.u=mix(f.from,f.to,window.PPK_ROOM_MOTION.track(t));
+    const {source,bridge,data}=f,origin=placement;
+    const spread=ramp(u,.28,.99),face=ramp(u,.12,.38);
+    const open=ramp(u,.12,.94),sky=ramp(u,.47,.94);
+    const w=innerWidth,h=innerHeight;
+    // Keep an undistorted optical field through the change of glyphs.
+    // Once detached, the backdrop extends past the screen's four edges.
+    const plane=bridge.home?1.235:1;
+    const width=mix(origin.width,w*plane,open);
+    const tall=bridge.home?clamp((h/w-.65)*1.5,0,1):0;
+    const unfold=mix(open,ramp(u,.245,.905),tall);
+    const height=mix(origin.height,h*plane,unfold);
+    const cx=mix(origin.x+origin.width/2,w/2,open);
+    const cy=mix(origin.y+origin.height/2,h/2,unfold);
+    const x=cx-width/2,y=cy-height/2;
+    const box={x,y,width,height};
+    const transform='translate3d('+x+'px,'+y+'px,0)';
+    glass.style.transform=transform+' scale('+width/960+','+height/520+')';
+    glass.style.opacity=String(mix(opacity,1,open)*(1-ramp(u,.67,.99)));
+    beam.style.opacity=String(origin.beam*(1-ramp(u,.03,.63)));
+    if(bridge.home){
+      const age=(now-f.epoch)/1000;
+      const build=Math.max(f.build,ramp(u,0,.26));
+      const pins=render(age,build,data.graph,motion,angle,panX,panY,false,data.linked,face,ramp(u,.03,.71));
+      // The public network may approach while the session is refreshed.
+      // Keep the operator rail hidden if the saved identity is unconfirmed.
+      const rails=f.confirmed&&!f.confirmed()?0:ramp(u,.62,.97);
+      bridge.move(pins,box,spread,face,sky,rails);
+    }else{
+      // An open dossier, inventory or archive stays alive in its original
+      // iframe. Preserve scrolling, controls and unsaved form state.
+      const rw=mix(960,w,open),rh=mix(520,h,open);
+      source.style.width=rw+'px';source.style.height=rh+'px';
+      source.style.transform=transform+' scale('+width/rw+','+height/rh+')';
+      source.style.opacity=String(mix(opacity*.98,1,open));
+      source.style.filter='brightness('+mix(1.38,1,open)+') saturate('+mix(1.16,1,open)+')';
+    }
+    if(t<1)flightRaf=requestAnimationFrame(drawFlight);
+  }
+  function travel(source,opening,duration,training,confirmed){
+    const data=snapshots.get(source);
+    if(!placement||!data||!source?.contentWindow?.PPKEvoFlight)return false;
+    if(!flight&&source.contentWindow.PPKEvoFlight.home()!==(data.page==='home'))return false;
+    cancelAnimationFrame(raf);raf=0;cancelAnimationFrame(flightRaf);
+    const now=performance.now();
+    if(!flight){
+      const home=data.page==='home';
+      source.inert=true;
+      source.classList.add('evo-travel');
+      if(home){source.removeAttribute('style');source.classList.add('evo-network');}
+      const bridge=source.contentWindow.PPKEvoFlight(opening,training);
+      phase(home?'online':'page');
+      glass.style.visibility=beam.style.visibility='visible';
+      glass.classList.add('travelling');
+      const graph=home?(data.graph.wide?data.graph:dockGraphs.get(source)||data.graph):null;
+      flight={source,bridge,confirmed,data:{...data,graph},u:opening?0:1,epoch:started??now-3100,
+        build:!opening?1:assembled===null?0:clamp((now-assembled)/1160,0,1)};
+    }
+    flight.start=performance.now();flight.duration=duration;
+    flight.from=flight.u;flight.to=opening?1:0;
+    drawFlight();
+    return true;
+  }
+  function settle(full){
+    if(!flight)return;
+    cancelAnimationFrame(flightRaf);
+    const {source,bridge,epoch}=flight;
+    if(!full&&frame!==source)epochs.set(source,epoch);
+    flight=null;
+    bridge.finish(full);
+    source.classList.remove('evo-travel','evo-network');
+    source.removeAttribute('style');
+    glass.classList.remove('travelling');
+    source.inert=!full;
+    key='';
+    glass.style.visibility=beam.style.visibility='hidden';
+  }
+  function redraw(){
+    if(placement)place(...placement.args);
+  }
   function receive(source,data){
     if(!data.ready||data.page==='home'&&!data.graph?.nodes?.length)return false;
     snapshots.set(source,data);
+    if(data.graph?.wide)dockGraphs.set(source,data.graph);
+    if(flight)return true;
     if(frame===source){
       failed=false;
       if(key)refresh();
@@ -117,7 +212,7 @@ window.PPKEvoProjection=(()=>{
   }
   function opticalTick(){
     raf=0;
-    if(!frame||!key||asleep||document.hidden)return;
+    if(flight||!frame||!key||asleep||document.hidden)return;
     const now=performance.now(),data=snapshots.get(frame);
     const age=(now-started)*.001;
     const page=data&&data.page!=='home';
@@ -148,14 +243,16 @@ window.PPKEvoProjection=(()=>{
   },{passive:true});
   window.addEventListener('blur',()=>{targetX=targetY=0;});
   function hide(){
+    if(flight)return;
     cancelAnimationFrame(raf);raf=0;queued=false;
     if(!key)return;
     key='';glass.style.visibility=beam.style.visibility='hidden';
     if(frame)frame.style.visibility='hidden';
   }
   function attach(next){
+    if(flight)settle(false);
     hide();if(frame)frame.removeAttribute('style');
-    frame=next;asleep=true;failed=false;started=null;
+    frame=next;asleep=true;failed=false;started=epochs.get(next)??null;epochs.delete(next);
     assembled=next&&snapshots.has(next)?-Infinity:null;
   }
   function project(on){
@@ -198,7 +295,7 @@ window.PPKEvoProjection=(()=>{
     return {x:left,y:top,width,height};
   }
   function place(x,y,level,fx,zoom=1,bayFraction=1){
-    if(asleep||!frame||!panel.power||!panel.hinge||document.hidden||level<.015||
+    if((!flight&&(asleep||!frame))||!panel.power||!panel.hinge||document.hidden||level<.015||
        !Number.isFinite(x+y+zoom)||y<38||cabinet>=parkAt)return hide();
     // Only the desk/bay views may reframe the glass. During a turn to
     // the shelves the projection travels out of view with its physical lens.
@@ -218,7 +315,12 @@ window.PPKEvoProjection=(()=>{
     motion=fx;opacity=alpha;
     if(started===null)started=performance.now();
     const hash=[x,y,left,bottom,width,level,alpha,panel.jobs].join('/');
-    if(hash===key&&!redraw)return;key=hash;
+    if(hash===key&&!redraw&&!flight)return;
+    placement={x:center-width*rise/2,y:bottom-height*rise,width:width*rise,height:height*rise,
+      beam:alpha*clamp(2.1-2*offAxis,0,1),args:[x,y,level,fx,zoom,bayFraction]};
+    beam.style.transform='matrix('+[width*rise/bw,0,(x-center)/bh,(y-bottom)/bh,center-width*rise/2,bottom].join(',')+')';
+    if(flight)return;
+    key=hash;
     const tr='translate3d('+(center-width*rise/2)+'px,'+(bottom-height*rise)+'px,0) scale('+scale+')';
     frame.style.transform=glass.style.transform=tr;
     glass.style.visibility=frame.style.visibility=beam.style.visibility='visible';
@@ -227,11 +329,11 @@ window.PPKEvoProjection=(()=>{
     glass.style.opacity=String(alpha);
     if(panel.jobs)glass.dataset.job='✉  НОВЫЙ ЗАКАЗ  ·  '+panel.jobs;
     else if(glass.hasAttribute('data-job'))delete glass.dataset.job;
-    // A single affine transform maps the texture to a tilted shaft of light.
-    // Fade only the shaft if the source leaves a narrow viewport.
-    beam.style.transform='matrix('+[width*rise/bw,0,(x-center)/bh,(y-bottom)/bh,center-width*rise/2,bottom].join(',')+')';
-    beam.style.opacity=String(alpha*clamp(2.1-2*offAxis,0,1));
+    beam.style.opacity=String(placement.beam);
   }
-  return {place,rect,hide,attach,project,setCabinet,receive,queueOpen(){queued=true;},
+  return {place,rect,hide,attach,project,setCabinet,receive,travel,settle,redraw,
+    atNetwork(source){return snapshots.get(source)?.page==='home'&&source.contentWindow.PPKEvoFlight?.home();},
+    get travelling(){return !!flight;},get progress(){return flight?.u??1;},
+    queueOpen(){queued=true;},
     get failed(){return failed;},get towardShelf(){return cabinet>0;},get parked(){return cabinet>=parkAt;}};
 })();

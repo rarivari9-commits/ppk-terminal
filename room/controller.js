@@ -93,7 +93,7 @@
   // draft and history intact. A hidden preview must not poll, play, or focus.
   const ui=window.PPKEvoDisplay.panel,projector=window.PPKEvoProjection;
   let dockTimer=0,monitorTimer=0,dockUser=null,visibleDock=false;
-  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=38',location.href);
+  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=39',location.href);
   function releaseEvo(){
     projector.attach(null);dockedEvo?.remove();dockedEvo=null;
     visibleDock=false;ui.jobs=0;PPKEvoDisplay.show();
@@ -108,6 +108,7 @@
       training:false,sound:false,effects:state.effects,volume:outputLevel()}});
   }
   function syncDock(){
+    if(projector.travelling)return;
     const atStation=!journey||journey==='enter-evo'||(journey==='returning'&&dockedEvo);
     const visible=sceneReady&&!projector.parked&&state.evoAccepted&&ui.hinge&&ui.power&&!document.hidden&&atStation;
     if(!visible){
@@ -686,13 +687,25 @@
       if (serial!==journeySerial && journey!=='returning' && document.fullscreenElement) document.exitFullscreen().catch(()=>{});
     }).catch(()=>{requestedFullscreen=false;});
   }
+  const evoFlightTime=()=>state.effects?(scene('getBay')?1280:1630):0;
   async function returnToRoom(){
     if(!journey || journey==='returning')return;
     const serial=++journeySerial;
     const previousEvo=!!terminalFrame?.dataset.evo;
+    const reversing=projector.travelling;
+    const retreat=state.effects?Math.max(160,evoFlightTime()*Math.sqrt(projector.progress)):0;
     journey='returning';
     document.body.classList.add('camera-travel');
-    await fadeTo(1,state.effects?220:65);
+    const back=(previousEvo||reversing)&&
+      projector.travel(terminalFrame||dockedEvo,false,retreat,state.training);
+    if(back){
+      scene('setSuspended',false);
+      window.roomSound?.setAmbient?.(true);
+      $('room-canvas').focus({preventScroll:true});
+      await scene('setShot',null,retreat);
+      if(serial!==journeySerial)return;
+      projector.settle(false);
+    }else await fadeTo(1,state.effects?220:65);
     if(serial!==journeySerial)return;
     if (terminalFrame) {
       clearTimeout(terminalLoadTimer);
@@ -711,14 +724,17 @@
     if(serial!==journeySerial)return;
     requestedFullscreen=false;enteredFullscreen=false;
     concealPanel();
-    scene('setSuspended',false);
+    if(!back)scene('setSuspended',false);
     syncDock();scene('setBoot',false);
-    window.roomSound?.setAmbient?.(true);
-    // Keep the curtain opaque through the first room paint after the resize.
-    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    if(serial!==journeySerial)return;
-    const retreat=dockedEvo&&!scene('getBay')&&previousEvo?1370:1020;
-    await Promise.all([scene('setShot',null,state.effects?retreat:0),fadeTo(0,state.effects?Math.round(retreat*.53):80)]);
+    if(back)projector.redraw();
+    else{
+      window.roomSound?.setAmbient?.(true);
+      // A film or a cold terminal needs a room paint behind the curtain.
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      if(serial!==journeySerial)return;
+      const duration=dockedEvo&&!scene('getBay')&&previousEvo?1370:1020;
+      await Promise.all([scene('setShot',null,state.effects?duration:0),fadeTo(0,state.effects?Math.round(duration*.53):80)]);
+    }
     if(serial!==journeySerial)return;
     journey=null;document.body.classList.remove('camera-travel');syncDock();
     finishDismissal();
@@ -778,14 +794,30 @@
       scene('setBoot',true);
       await wait(state.effects?1450:540);
     }
-    if(serial!==journeySerial || !await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
+    if(serial!==journeySerial)return;
+    const duration=evoFlightTime();
+    // Keep the session check in parallel with the flight. Never expand a
+    // personal page until the owner of the saved screen is confirmed.
+    const network=evo&&projector.atNetwork(dockedEvo);
+    if(evo&&!network&&dockedEvo?.dataset.owner!=='guest')await terminalWait;
+    if(serial!==journeySerial)return;
+    const confirmed=()=>dockedEvo?.dataset.owner===ownerKey(terminalUser);
+    const throughGlass=evo&&dockedEvo?.dataset.ready&&(network||confirmed())&&
+      projector.travel(dockedEvo,true,duration,state.training,confirmed);
+    if(throughGlass){
+      await Promise.all([scene('setShot','evoScreen',duration),terminalWait]);
+      if(serial!==journeySerial)return;
+      if(!confirmed())await fadeTo(1,150);
+      if(serial!==journeySerial)return;
+      projector.settle(true);
+    }else if(!await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
     const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=34',location.href);
     if(archiveId(id))target.hash=id;
     checkpoint(true);
     scene('setSuspended',true);
     window.roomSound?.setAmbient?.(false);
     if (evo && dockedEvo) {
-      await terminalWait;
+      if(!throughGlass)await terminalWait;
       if(serial!==journeySerial)return;
       if(dockedEvo && dockedEvo.dataset.owner!==ownerKey(terminalUser)) releaseEvo();
     }
@@ -1379,6 +1411,7 @@
     window.addEventListener('pageshow',event=>{
       if(!event.persisted || !journey)return;
       ++journeySerial;journey=null;clearEvoReturn();
+      projector.settle(false);syncDock();
       if (terminalFrame) {
         clearTimeout(terminalLoadTimer); terminalFrame.remove(); terminalFrame=null; terminalUser=null;
       }

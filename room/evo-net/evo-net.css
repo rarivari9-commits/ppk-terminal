@@ -335,3 +335,13 @@ body.amber-node{
 .projected .node strong{font-size:19px;letter-spacing:.015em}
 .projected .node .core:after{border-width:3px}
 .projected .rail{font-weight:bold}
+
+/* During lens travel the 3D room is the base layer. Only the live network
+   spans both views. The rails and terrain settle independently behind it. */
+html.landing{background:transparent}
+.landing .glass,.landing .raster{opacity:var(--bridge-sky,0)}
+.landing .sight,.landing .rail,.landing #alert{opacity:var(--bridge-ui,0)}
+.landing #nodes{opacity:var(--bridge-hubs,0)}
+.landing .node strong{opacity:var(--bridge-label,0)}
+.landing .node{pointer-events:none;will-change:transform}
+.landing .node .core,.landing .node .core:after{transition:none}

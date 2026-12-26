@@ -114,7 +114,7 @@ window.makeEvoOptics=function makeEvoOptics(surface){
     const cut=31;
     return [[-w+cut,-h],[w,-h],[w,h-cut],[w-cut,h],[-w,h],[-w,-h+cut]].map(([x,y])=>project(x,y,z));
   }
-  function backdrop(k,link){
+  function backdrop(k,link,transfer=0){
     if(!k)return;
     const hull=plate(-106,444,226),front=plate(-53,442,223);
     const tint=c.createLinearGradient(-400,-180,375,206);
@@ -147,6 +147,8 @@ window.makeEvoOptics=function makeEvoOptics(surface){
       const u=front[i],v=front[j];
       stroke([u,{x:mix(u.x,v.x,.14),y:mix(u.y,v.y,.14)}],mint,4.5,k);
     }
+    k*=1-transfer;
+    if(!k)return;
     const name=project(-402,-185,-46),status=project(402,-185,-46);
     text('EVO-5',name.x,name.y,31,mint,k,'left');
     text(link===false?'АВТОНОМНО':link===null?'ПРИЁМ…':'EVO-NET',status.x,status.y,22,link===false?gold:ice,k,'right');
@@ -172,21 +174,21 @@ window.makeEvoOptics=function makeEvoOptics(surface){
     node.bits.forEach((mask,y)=>{for(let x=0;x<10;x++)if(mask&(512>>x))g.fillRect(x*3.4-17,y*3.4-17,3.5,3.5);});
     stamps.set(key,canvas);return canvas;
   }
-  function constellation(graph,k,link){
-    const net=ease(k*2),ink=ease((k-.4)/.6);
+  function constellation(graph,k,link,transfer){
+    const net=ease(k*2),ink=ease((k-.4)/.6)*(1-ease(transfer*2));
     // The rear plane unfolds from a single vertical slice. The leading
     // edges of the scan extinguish as the anchors reach their final depths.
     if(net<1){
       const edge=net*487;
       c.save();c.beginPath();c.rect(-edge,-260,2*edge,520);c.clip();
-      backdrop(net,link);
+      backdrop(net,link,transfer);
       for(const x of [-edge,edge]){
         const v=212*ease(k*5);
         stroke([{x,y:-v},{x,y:v}],ice,4,.72*sin(net*PI));
         glow(x,0,66,mint,.7*sin(net*PI));
       }
       c.restore();
-    }else backdrop(1,link);
+    }else backdrop(1,link,transfer);
     const nodes=graph.nodes.map((node,i)=>{
       const lift=ease((k-(i%3)*.075)/.85);
       const x=(node.x-.5)*742+6*sin(clock*.71+i*1.4);
@@ -196,6 +198,10 @@ window.makeEvoOptics=function makeEvoOptics(surface){
       const home=project(x,y,-68),p=project(X,Y,Z),base=project(X,Y,Z-34*lift);
       return {...p,node,home,base,i,lift,color:node.warm?gold:ice};
     });
+    // Give the live buttons the exact projected optical centres before
+    // sorting for occlusion. The connector endpoints use these same points.
+    const pins=nodes.map(p=>({x:p.x+480,y:p.y+260,d:67*p.k*p.lift,z:p.z}));
+    if(transfer===1)return pins;
     if(k<1){
       for(let i=0;i<dust.length;i++){
         const p=particle(i),q=nodes[i%nodes.length],s=ease(k*1.27-i%6*.05);
@@ -210,7 +216,7 @@ window.makeEvoOptics=function makeEvoOptics(surface){
     }
     for(const [i,j] of graph.edges){
       const p=nodes[i],q=nodes[j];
-      const alpha=net*min(p.lift,q.lift),u=(clock*.29+i*.37)%1;
+      const alpha=(1-transfer)*net*min(p.lift,q.lift),u=(clock*.29+i*.37)%1;
       const hot={x:mix(p.x,q.x,u),y:mix(p.y,q.y,u)};
       stroke([p,q],p.color,10,alpha*.10);
       stroke([p,q],p.color,2.8,alpha*.85);
@@ -226,12 +232,12 @@ window.makeEvoOptics=function makeEvoOptics(surface){
       const side=sy*sp;
       c.save();
       c.translate(p.base.x,p.base.y);c.transform(rx,side,0,ry,0,0);
-      c.globalAlpha=p.lift*.77;c.lineWidth=2.2;c.strokeStyle=p.color;
+      c.globalAlpha=(1-transfer)*p.lift*.77;c.lineWidth=2.2;c.strokeStyle=p.color;
       c.fillStyle=p.node.warm?'#975323':'#0a6892';
       c.beginPath();c.arc(0,0,size*.216,0,tau);c.fill();c.stroke();
       c.restore();
       c.save();c.translate(p.x,p.y);c.transform(rx,side,0,ry,0,0);
-      c.globalAlpha=p.lift;c.drawImage(hub(p.node),-size/2,-size/2,size,size);
+      c.globalAlpha=(1-transfer)*p.lift;c.drawImage(hub(p.node),-size/2,-size/2,size,size);
       c.restore();
     }
     for(const p of nodes){
@@ -246,12 +252,14 @@ window.makeEvoOptics=function makeEvoOptics(surface){
         text(s,x,y+24*j,23.5,col,ink,'center',w-5);
       }
     }
+    return pins;
   }
-  return function render(t,build,graph,fx,angle,panX,panY,failed,link=true){
+  return function render(t,build,graph,fx,angle,panX,panY,failed,link=true,transfer=0,straighten=0){
     clock=fx?t:1.75;
     const yaw=.20-.37*angle+(fx ? .20*panX+.043*sin(clock*.62) : 0);
     const pitch=-.19+(fx ? .11*panY+.028*cos(clock*.73) : 0);
-    cy=cos(yaw);sy=sin(yaw);cp=cos(pitch);sp=sin(pitch);
+    cy=cos(yaw*(1-straighten));sy=sin(yaw*(1-straighten));
+    cp=cos(pitch*(1-straighten));sp=sin(pitch*(1-straighten));
     // Bound the near corners at extreme angles, without cropping the pane.
     fit=1;
     for(const p of [...plate(-106,444,226),...plate(-53,442,223)]){
@@ -259,7 +267,8 @@ window.makeEvoOptics=function makeEvoOptics(surface){
     }
     c.setTransform(surface.width/960,0,0,surface.height/520,surface.width/2,surface.height/2);
     c.clearRect(-481,-261,962,522);c.lineJoin='round';
-    if(build>0&&graph)constellation(graph,build,link);
+    const pins=build>0&&graph?constellation(graph,build,link,transfer):null;
     if(build<.60)spindle(fx?t:2.1,build,!!graph,failed);
+    return pins;
   };
 };

@@ -31,3 +31,15 @@
 }
 #evo-light{z-index:2}
 body.panel-open #evo-projection,body.camera-travel #evo-projection,#evo-projection:disabled{pointer-events:none}
+
+/* The one live frame moves above the projection for the duration of a ride. */
+#room-evo-idle.evo-travel,#room-terminal-screen.evo-travel{
+  position:fixed;inset:0 auto auto 0;z-index:96;visibility:visible;
+  transform-origin:0 0;pointer-events:none;filter:none;background:transparent;
+}
+#room-evo-idle.evo-network,#room-terminal-screen.evo-network{
+  width:100%;height:100%;opacity:1;transform:none!important;
+}
+#evo-projection.travelling{pointer-events:none}
+#evo-projection.travelling:after{display:none}
+#evo-projection.travelling canvas{filter:none}

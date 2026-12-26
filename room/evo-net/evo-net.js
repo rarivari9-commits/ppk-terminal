@@ -541,6 +541,43 @@
     if(projected&&!paused)window.PPKGraph.resize();
     window.PPKMatrix.state(home,paused||projected,reduced);
   }
+  // Same-origin visual bridge. Layout and drawing stay inside this
+  // document. No DOM copies, personal fields or screenshots leave it.
+  window.PPKEvoFlight=(opening,trainingOn)=>{
+    const root=document.documentElement;
+    const home=section==='home';
+    if(home){
+      root.classList.add('landing');
+      window.evoProjecting=false;
+      document.body.classList.remove('projected');
+      $('training').hidden=!trainingOn;
+      window.PPKMatrix.state(true,false,reduced);
+    }
+    const graph=home?window.PPKGraph.beginFlight(opening):null;
+    return {
+      home,
+      move(pins,box,spread,weight,sky,rails){
+        root.style.setProperty('--bridge-sky',sky);
+        root.style.setProperty('--bridge-ui',rails);
+        root.style.setProperty('--bridge-hubs',weight);
+        // Release the lens lettering before the full-size captions appear.
+        root.style.setProperty('--bridge-label',Math.max(0,2*weight-1));
+        graph?.move(pins,box,spread,weight);
+      },
+      finish(full){
+        graph?.finish();
+        if(home){
+          root.classList.remove('landing');
+          for(const k of ['sky','ui','hubs','label'])root.style.removeProperty('--bridge-'+k);
+          window.evoProjecting=!full;
+          document.body.classList.toggle('projected',!full);
+          $('training').hidden=!(full&&trainingOn);
+          if(!full)window.PPKMatrix.state(true,true,reduced);
+        }
+      }
+    };
+  };
+  window.PPKEvoFlight.home=()=>section==='home';
   function profile(p) {
     window.evoProjecting=!!room&&window.frameElement?.id==='room-evo-idle';
     document.body.classList.toggle('projected',!!window.evoProjecting);
