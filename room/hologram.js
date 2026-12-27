@@ -164,13 +164,14 @@
       runs.length = 0;
       return true;
     }
-    if (immediate || !animated() || document.hidden || !target.animate) {
+    if (immediate || !animated() || document.hidden || !target.animate ||
+        (tooltip && !show && entering && Number(startOpacity)<.025)) {
       finish();
       return surface.done = complete;
     }
 
-    const duration = show ? (modal ? 440 : 230) : (modal ? 270 : 155);
-    const delay = show && tooltip && !partial ? 75 : 0;
+    const duration = tooltip ? (show ? 163 : 85) : show ? (modal ? 440 : 230) : (modal ? 270 : 155);
+    const delay = show && tooltip && !partial ? 58 : 0;
     // Negative insets protect the free-floating filaments outside the card.
     const source = side > 0 ? 'inset(48.6% 80% 50.3% 1%)' :
       side < 0 ? 'inset(48.6% 1% 50.3% 80%)' : 'inset(49.3% 51% 50.1% 31%)';
@@ -188,6 +189,8 @@
       {clipPath:'inset(48% 24% 51% 9%)',opacity:.74,offset:.78},
       {clipPath:'inset(49% 65% 51% 33%)',opacity:0,offset:1}
     ];
+    // Leaving a half-built readout must never brighten it again.
+    if(tooltip && !show)for(const frame of frames)frame.opacity=Math.min(frame.opacity,Number(startOpacity));
     const main = target.animate(frames,{duration,delay,easing:'cubic-bezier(.32,.04,.28,.98)',fill:'both'});
     runs.push(main);
     const traceFrames = show ? [
@@ -222,10 +225,10 @@
     if (leader) {
       runs.push(leader.querySelector('path').animate(
         show ? [{strokeDashoffset:1},{strokeDashoffset:0}] : [{strokeDashoffset:0},{strokeDashoffset:1}],
-        {duration:show ? 150 : duration,fill:'both'}));
+        {duration:show ? 120 : duration,delay,fill:'both'}));
       runs.push(leader.querySelector('circle').animate(
         show ? [{opacity:0},{opacity:1}] : [{opacity:1},{opacity:0}],
-        {duration:show ? 100 : duration,fill:'both'}));
+        {duration:show ? 90 : duration,delay,fill:'both'}));
     }
     return surface.done = main.finished.then(finish, () => false);
   }

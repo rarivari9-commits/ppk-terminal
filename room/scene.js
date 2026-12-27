@@ -33,6 +33,7 @@ function mergeRoomSurfaces(T,parts,inverse){
 
 // All dimensions are in metres. The bench surface is the common datum for the props.
 function makeEnvironment(T, scene) {
+  const lightModel=window.PPK_ROOM_LIGHT;
   let seed = 23087;
   const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -549,8 +550,28 @@ function makeEnvironment(T, scene) {
     const sprite=new T.Sprite(new T.SpriteMaterial({map:glowMap,color,opacity,transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false}));
     sprite.position.set(x,y,z);sprite.scale.set(size,size,1);scene.add(sprite);return sprite;
   };
-  const flameMat=flat(0xffdb89,{toneMapped:false});
-  const coreMat=flat(0xfff7cc,{toneMapped:false});
+  // The tip bends more than the gas near the wick. The changing thickness
+  // seen through the curved surface gives the flame a thin amber edge.
+  const flameMat=new T.ShaderMaterial({
+    uniforms:{bend:{value:0},heat:{value:1}},transparent:true,depthWrite:false,
+    vertexShader:`uniform float bend;varying float height,thickness;
+      void main(){
+        vec3 p=position;
+        height=p.y/.11;
+        p.x+=bend*height*height;
+        vec4 mv=modelViewMatrix*vec4(p,1.);
+        thickness=abs(dot(normalize(normalMatrix*normal),normalize(-mv.xyz)));
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`uniform float heat;varying float height,thickness;
+      void main(){
+        float heart=thickness*(1.-smoothstep(.23,.89,height));
+        vec3 tint=mix(vec3(1.,.43,.09),vec3(1.,.95,.58),heart);
+        tint=mix(vec3(.44,.69,1.),tint,smoothstep(.02,.18,height));
+        float veil=(.48+.52*thickness)*(1.-smoothstep(.72,1.,height));
+        gl_FragColor=vec4(tint,veil*heat);
+      }`});
+  const coreMat=flat(0xfff6b6,{toneMapped:false});
   const glass=new T.MeshPhysicalMaterial({color:0xf3ddac,roughness:.12,metalness:.12,clearcoat:1,transparent:true,opacity:.17,depthWrite:false,side:T.DoubleSide});
   const lampPaint=material(0x424a40,{metalness:.62,roughness:.58});
   const roomControls = {};
@@ -589,10 +610,11 @@ function makeEnvironment(T, scene) {
     const movingWheel=wheelGroup;
     g.userData.tooltipAnchor=wheelPos.clone();
     g.userData.highlightMeshes=movingWheel.children.filter(n=>n.isMesh);
-    const wick=box(0,.158,0,.018,.018,.006,black,g);
+    const wick=box(0,.158,0,.018,.018,.006,black.clone(),g);
+    wick.material.emissive.setHex(0xff5616);
     const fire=new T.Group();fire.position.y=.164;g.add(fire);
-    const f=lathe(0,0,0,[[.003,0],[.011,.011],[.019,.028],[.016,.043],[.011,.060],[.005,.077],[0,.110]],flameMat,fire,18);
-    const heart=ball(0,.028,.013,.009,.027,.007,coreMat,fire);
+    const f=lathe(0,0,0,[[.003,0],[.011,.011],[.019,.028],[.016,.043],[.011,.060],[.005,.077],[0,.110]],flameMat.clone(),fire,18);
+    const heart=ball(0,.030,0,.008,.024,.007,coreMat,fire);
     f.castShadow=heart.castShadow=false;
     f.receiveShadow=heart.receiveShadow=false;
     const light=new T.PointLight(0xffa34c,2.95*s*s,range,2);
@@ -608,7 +630,8 @@ function makeEnvironment(T, scene) {
       shadow.autoUpdate=false;shadow.needsUpdate=true;
     }
     const halo=glow(x,base+.21*s,z+.01,.99*s,0xffc67a,.54);
-    lamps.push({id,light,peak:light.intensity,halo,fire,wick,wheel:movingWheel,target:1,level:1,control:1});
+    lamps.push({id,light,peak:light.intensity,halo,fire,wick,flame:f.material.uniforms,
+      wheel:movingWheel,target:1,level:1,control:1});
     batch(housing,g);
     contact(x,base+.002,z,.41*s,.36*s);
   }
@@ -665,8 +688,17 @@ function makeEnvironment(T, scene) {
   // A tapered additive shaft becomes visible only just below the pendant.
   const volumeG=new T.ConeGeometry(.90,1.96,44,1,true);
   const volumeM=new T.ShaderMaterial({uniforms:{strength:{value:1}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.FrontSide,
-    vertexShader:'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader:'varying vec2 vUv;uniform float strength;void main(){float a=pow(sin(3.14159*clamp(vUv.y,0.,1.)),1.75)*smoothstep(.04,.95,vUv.y);gl_FragColor=vec4(.94,.61,.31,a*.028*strength);}'});
+    vertexShader:`varying vec2 scatter;
+      void main(){
+        vec4 mv=modelViewMatrix*vec4(position,1.);
+        scatter=vec2(uv.y,dot(normalMatrix*normal,normalize(-mv.xyz)));
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`varying vec2 scatter;uniform float strength;
+      void main(){
+        float a=smoothstep(.04,.88,scatter.x)*(1.-smoothstep(.84,1.,scatter.x));
+        gl_FragColor=vec4(.98,.68,.39,a*.061*strength*smoothstep(.02,.95,scatter.y));
+      }`});
   const volume=mesh(volumeG,volumeM,px,py-1.02,pz,scene);volume.castShadow=false;volume.receiveShadow=false;
   // Batch static surfaces by material and shadow behaviour. Moving particles and lights stay independent.
   function batch(group,destination=scene,keepPivot=false) {
@@ -732,12 +764,13 @@ function makeEnvironment(T, scene) {
   function setLighting(values,immediate=false){
     switchLight(ceiling,values.ceilingSwitch,immediate);
     for(const lamp of lamps)switchLight(lamp,values[lamp.id],immediate);
+    if(immediate)update.exposure=null;
   }
   function warmUp(unit,dt,animate){
     const move=unit.motion;
     if(!move)return;
     const bulb=unit===ceiling,on=unit.target;
-    const duration=bulb?(on?.36:.29):(on?.56:.41);
+    const duration=lightModel.duration(bulb,on);
     const t=animate?Math.min(duration,move.age+dt):duration;
     move.age=t;
     if(t>=duration){
@@ -745,12 +778,8 @@ function makeEnvironment(T, scene) {
     }
     const {glide}=window.PPK_ROOM_MOTION;
     unit.control=move.control+(on-move.control)*glide(t/(bulb?.135:.355),.42);
-    // Close the switch before the filament warms. A wick takes longer to
-    // catch and briefly flares as the fuel starts to climb.
-    const lag=bulb?.061:on?.096:.032;
-    const u=glide((t-lag)/(duration-lag),.41);
-    const flare=!bulb&&on?.118*(1-move.from)*Math.sin(Math.PI*u)**2:0;
-    unit.level=move.from+(on-move.from)*u+flare;
+    const u=lightModel.rise(t/duration,bulb,on);
+    unit.level=move.from+(on-move.from)*u;
   }
   function update(time,effects=true){
     const animate=effects!==false;
@@ -762,6 +791,11 @@ function makeEnvironment(T, scene) {
     warmUp(ceiling,dt,animate);
     ceilingLevel=ceiling.level;
     const opening=1-curtainShade, daylight=opening*.79+opening*opening*.21;
+    // Let shadows become legible over a second. Only the steady room lights
+    // affect adaptation. TV frames and moving flames must not pump exposure.
+    const target=1.04+.32*(1-ceilingLevel)+.14*(1-daylight);
+    if(!animate||update.exposure==null)update.exposure=target;
+    else update.exposure+=(target-update.exposure)*(1-Math.exp(-dt/(target>update.exposure ? .54 : .24)));
     flecks.visible=animate&&(daylight>.03||ceilingLevel>.03);
     flecks.material.uniforms.age.value=time;
     flecks.material.uniforms.cold.value=daylight;
@@ -769,34 +803,40 @@ function makeEnvironment(T, scene) {
     if(animate&&daylight>.025&&time-lastSnow>.045 || lastSnow<0){snow(time);lastSnow=time;}
     update.shelfPower.value=ceiling.control*.3+ceilingLevel*.7;
     toggle.rotation.x=(ceiling.control-.5)*1.34;
+    const filament=Math.sqrt(ceilingLevel);
     bulbGlass.emissive.copy(ember).lerp(hotBulb,ceilingLevel);
-    pendant.color.copy(ember).lerp(warmBeam,Math.sqrt(ceilingLevel));
+    pendant.color.copy(ember).lerp(warmBeam,filament);
     pendant.intensity=36*ceilingLevel;
     warmBounce.intensity=4.6*ceilingLevel;
-    bulbGlass.emissiveIntensity=3.2*ceilingLevel;
-    inside.emissiveIntensity=.67*ceilingLevel;
-    pendantGlow.material.opacity=.43*ceilingLevel;
+    bulbGlass.emissiveIntensity=3.2*filament;
+    inside.emissiveIntensity=.67*filament;
+    pendantGlow.material.opacity=.46*filament;
     pendantGlow.visible=ceilingLevel>.002;
     volumeM.uniforms.strength.value=ceilingLevel;
     volume.visible=animate&&ceilingLevel>.006;
-    coldBounce.intensity=.08+4.0*daylight;
-    windowLight.intensity=.018+.62*daylight;
-    fill.intensity=.025+.15*daylight+.27*ceilingLevel;
-    ambient.intensity=.066+.21*daylight+.26*ceilingLevel;
+    coldBounce.intensity=.08+4.32*daylight;
+    windowLight.intensity=.018+.66*daylight;
+    fill.intensity=.032+.15*daylight+.24*ceilingLevel;
+    ambient.intensity=.08+.21*daylight+.24*ceilingLevel;
     for(let i=0;i<lamps.length;i++){
       const lamp=lamps[i];
       warmUp(lamp,dt,animate);
-      const wave=animate?Math.sin(time*8.3+i*16)*.051+Math.sin(time*12.42+i*7)*.031+Math.cos(time*22.16+i)*.014:0;
+      const wave=animate?lightModel.draft(time,i):0;
+      const heat=Math.sqrt(lamp.level);
       lamp.wheel.rotation.z=(1-lamp.control)*2.5;
       lamp.wick.position.y=.153+.005*lamp.control;
       lamp.fire.visible=lamp.level>.007;
-      const flare=lamp.motion&&lamp.target?Math.sin(Math.PI*lamp.level)**2*.23:0;
-      lamp.fire.scale.set(.58+.42*lamp.level,.035+lamp.level*(1+wave*1.5)+flare,.63+.37*lamp.level);
-      lamp.fire.rotation.z=animate?wave*1.22:0;
+      const flare=lamp.motion&&lamp.target?(1-lamp.motion.from)*Math.sin(Math.PI*lamp.level)**2*.23:0;
+      lamp.fire.scale.set(.52+.48*lamp.level,.035+heat*(1+wave*.16)+flare,.63+.37*lamp.level);
+      lamp.fire.rotation.z=wave*.066;
+      lamp.flame.bend.value=wave*.017;
+      lamp.flame.heat.value=heat;
+      lamp.wick.material.emissiveIntensity=.74*heat+.32*Math.abs(lamp.control-lamp.level);
       lamp.fire.position.y=.155+.009*lamp.level;
-      lamp.light.intensity=lamp.peak*lamp.level*(1+wave);
+      lamp.light.color.setRGB(1,.17+.215*heat,.034+.046*heat);
+      lamp.light.intensity=lamp.peak*lamp.level*(.93+wave*.084+flare*.55);
       lamp.halo.visible=lamp.level>.005;
-      lamp.halo.material.opacity=.54*lamp.level*(1+wave);
+      lamp.halo.material.opacity=.6*heat*(1+wave*.16+flare);
     }
   }
   // Public environment controls are shared by the live renderer and offline baker.
@@ -1272,7 +1312,9 @@ function makeProps(T, scene) {
   };
   // Portable set with a steel liner, separately hinged door, spring keys,
   // knurled dial and vented end caps. Static pieces join the normal batch.
-  const radio=register('radio',-3.1,benchSurface,-.21,.35);
+  // Split the angle between the two seats. From the left the dial used to
+  // obscure the stop key and the row of buttons was almost edge-on.
+  const radio=register('radio',-3.1,benchSurface,-.21,.16);
   radio.userData.tooltipAnchor=new T.Vector3(-.26,.31,.211);
   const radioFace=window.PPKRadio.face(),deckMap=new T.CanvasTexture(radioFace.canvas);
   deckMap.colorSpace=T.SRGBColorSpace;
@@ -1414,7 +1456,9 @@ function makeProps(T, scene) {
     return o;
   };
   tapeAudio(1,-.21,.792,.021);tapeAudio(2,-2.12,.782,-.026);
-  tapeAudio(3,-2.637,.728,.11);
+  // Keep the playable tape in front of its deck from both camera bearings,
+  // including 16:10 displays where it used to land outside the right rim.
+  tapeAudio(3,-3.04,.628,.11);
   const cassettes=['audio1','audio2','audio3'].map(id=>{
     const mesh=objects[id];
     return {id,mesh,pos:mesh.position.clone(),q:mesh.quaternion.clone(),last:0};
@@ -1572,7 +1616,10 @@ function startInteractiveRoom() {
     }
     return true;
   });
-  const bayPickRoots=[objects.evo,objects.dataCup,objects.lampEvo];
+  // Pick the actual deck hierarchy from both seats. The door, keys and dial
+  // are children of radio, so they must not be raycast a second time.
+  const bayPickRoots=[objects.evo,objects.dataCup,objects.lampEvo,objects.lampLeft,
+    objects.radio,objects.audio1,objects.audio2,objects.audio3];
 
   const homes = {}, highlight = {}, levels = {};
   const portable = ['tape1','tape2','tablet'];
@@ -1588,7 +1635,6 @@ function startInteractiveRoom() {
   let settling=false;
   let dialAngle=objects.volume.rotation.z;
   let evoAccepted=false, evoProgress=0, evoMove=null;
-  const baySubjects=new Set([...Object.keys(station.objects),'lampEvo']);
   let changed=true;
   let pendingPresentation=null;
   let effects=true, hovered=null, inserted=null, video=null, videoMat=null, videoMap=null;
@@ -1723,7 +1769,17 @@ function startInteractiveRoom() {
         if(node===objects.evo)return null;
         if(node.userData.action){
           if(!game.canInteract(node.userData.action))return null;
-          if(bayOpen&&!baySubjects.has(node.userData.action))return null;
+          if(node===objects.radio){
+            // Extend the small key faces a little onto the surrounding
+            // blank fascia. Never steal the handle, speaker or end panels.
+            objects.radio.worldToLocal(deckPoint.copy(hit.point));
+            const pad=pointerType==='touch'?.035:.011;
+            if(deckPoint.z>.17 && Math.abs(deckPoint.y-.098)<.035+pad &&
+               deckPoint.x>=-.364-pad && deckPoint.x<=.179+pad){
+              return ['deck-back','deck-play','deck-forward','deck-pause','deck-stop'][
+                T.MathUtils.clamp(Math.floor((deckPoint.x+.365)/.1093),0,4)];
+            }
+          }
           if(node===objects.vcr){
             objects.vcr.worldToLocal(deckPoint.copy(hit.point));
             // Extend the small keys over adjacent blank fascia, keeping the
@@ -1786,7 +1842,7 @@ function startInteractiveRoom() {
       canvas.style.cursor='grabbing';
       return;
     }
-    if(e.pointerType==='touch')return;
+    if(e.pointerType==='touch'||down?.id?.startsWith('deck-'))return;
     if(!down&&e.pointerType==='mouse') pan.set((e.clientX/innerWidth-.5)*2,(e.clientY/innerHeight-.5)*2);
     dropHover();
     hoverFrame=requestAnimationFrame(()=>{
@@ -1818,8 +1874,11 @@ function startInteractiveRoom() {
     // but never activate a press that ended in a drag, even if move was lost.
     const touch=e.pointerType==='touch';
     const moved=touch && Math.hypot(e.clientX-released.x,e.clientY-released.y)>released.slop;
+    // A key sinks into its socket while held. Keep the original pick on
+    // a stationary click even if its own mesh has moved out of the ray.
+    const latched=released.id?.startsWith('deck-')&&Math.hypot(e.clientX-released.x,e.clientY-released.y)<5;
     if(!released.drag&&!moved&&released.id&&!game.blocked()&&!bayMove&&!cabinetMove&&
-       (touch||isEvoKey(released.id)||getHit(e.clientX,e.clientY,e.pointerType)===released.id))game.release(released.id);
+       (touch||latched||isEvoKey(released.id)||getHit(e.clientX,e.clientY,e.pointerType)===released.id))game.release(released.id);
     else game.cancel();
     if(touch)game.hover(null);
     if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
@@ -2193,6 +2252,7 @@ function startInteractiveRoom() {
   }
   const disposeNavigation=window.PPK_BAY_CONTROLS(canvas,{
     inBay:()=>bayOpen, move:setBay, blocked:()=>autoFallback||game.blocked()||!!shot||!!bayMove||!!cabinetMove,
+    allowEdge:()=>!bayOpen||!hovered,
     canSwipe:(opening,e)=>{
       if(isAntenna(down?.id)||['evoVolume','evoHinge','deck-volume'].includes(down?.id))return false;
       if(bayOpen||camera.aspect>=.92)return true;
@@ -2379,6 +2439,7 @@ function startInteractiveRoom() {
     // group when the camera is reading the cabinet on the opposite wall.
     objects.evo.visible=objects.dataCup.visible=cabinetProgress<.8;
     updateRoom(time,effects); props.update?.(time,effects,video);
+    renderer.toneMappingExposure=updateRoom.exposure;
     try {renderer.render(scene,camera);} catch {useBakedRoom();return;}
     if(!started)sampleAfter=performance.now()+2000;
     started=true;
@@ -2387,7 +2448,7 @@ function startInteractiveRoom() {
   const api = {
     setVideo,insert,setTracking,setBay,getBay:()=>bayOpen,setEvo,
     refreshEvo(){changed=true;schedule();},
-    refreshRadio(shadow=false){if(shadow)renderer.shadowMap.needsUpdate=true;if(!bayOpen&&!cabinetOpen){changed=true;schedule();}},
+    refreshRadio(shadow=false){if(shadow)renderer.shadowMap.needsUpdate=true;if(!cabinetOpen){changed=true;schedule();}},
     setCabinet,getCabinet:()=>cabinetOpen,setCabinetContent,
     present(){
       return new Promise((resolve,reject)=>{

@@ -23,7 +23,11 @@
 }
 #evo-projection[data-phase=page] canvas{display:none}
 #evo-projection:hover canvas{filter:brightness(1.17)}
-#evo-projection:focus-visible{outline:4px solid #a5ffe8;outline-offset:3px}
+#evo-projection:focus-visible:not(.travelling) canvas{
+  filter:drop-shadow(0 0 8px #8affdcbd) brightness(1.2)
+}
+#evo-projection[data-phase=page]:focus-visible{outline:4px solid #a5ffe8;outline-offset:3px}
+@media (forced-colors:active){#evo-projection:focus-visible{outline:5px solid Highlight}}
 #evo-projection[data-job]:is([data-phase=online],[data-phase=page])::after{
   content:attr(data-job);position:absolute;bottom:10px;right:24px;padding:8px 19px;
   font:700 26px monospace;letter-spacing:2px;box-shadow:0 0 26px #22ffb3;

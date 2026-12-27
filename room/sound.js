@@ -1,4 +1,4 @@
-// Gesture-activated field recordings and procedural indoor ambience. Source credits in SOUND-CREDITS.txt.
+// Gesture-activated field recordings, room acoustics and equipment cues. Source credits in SOUND-CREDITS.txt.
 (() => {
   'use strict';
   let ctx, bus, windBus, curtainFilter, fanBus, noise;
@@ -7,7 +7,7 @@
   let curtainsClosed = false;
   let suspendedForPage = false;
   let roomEntered = false;
-  let lastKey = -1;
+  let lastKey = -1,lastKnob = -1;
   let reels = null;
 
   // The cover and the film share one gesture-unlocked context with the room.
@@ -160,22 +160,105 @@
     metal: [8.2067,0.23],
   };
 
-  function windLevel() {
-    if (!windWanted) return 0;
-    return curtainsClosed ? .31 : 1;
+  // Only enable the microphone takes after the room's first user gesture.
+  // Source time continues during a view change; no restarts or timer loops.
+  let atBay=false,atCabinet=false,listening=false,deckRecording=null;
+  let windPan,heaterPan;
+  const deckPosition=()=>atBay?.43:atCabinet?-.48:-.3;
+
+  function ramp(param,target,seconds){
+    if(!param||!ctx)return;
+    const now=ctx.currentTime;
+    if(param.cancelAndHoldAtTime)param.cancelAndHoldAtTime(now);
+    else{
+      const current=param.value;
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(current,now);
+    }
+    param.setTargetAtTime(target,now,seconds);
+  }
+  function gainTo(node,value,seconds){ramp(node?.gain,value,seconds);}
+
+  function roomMix(seconds=.25){
+    if(!bus)return;
+    // The window moves to the right of the listener in the EVO alcove.
+    // The blower remains inside, independent of the curtain and its filter.
+    const ambience=windWanted?(listening?.49:1):0;
+    ramp(windPan,atBay?.27:atCabinet?-.57:-.17,seconds);
+    ramp(heaterPan,atBay?.65:atCabinet?.12:.41,seconds);
+    ramp(curtainFilter.frequency,curtainsClosed?455:atCabinet?1620:3200,seconds);
+    gainTo(windBus,ambience*(curtainsClosed?.019:.057)*(atCabinet?.74:1),seconds);
+    gainTo(fanBus,ambience*(atBay?.023:atCabinet?.039:.032),seconds);
+  }
+  function setListening(on){
+    if(on===listening)return;
+    listening=on;roomMix(on?.14:.43);
+  }
+  window.addEventListener('ppkbaychange',e=>{atBay=e.detail;roomMix(.46);});
+  window.addEventListener('ppkcabinetchange',e=>{atCabinet=e.detail;roomMix(.46);});
+
+  function roomLoop(name,input,start,end){
+    decode(name).then(buffer=>{
+      if(!buffer||ctx.state==='closed'||buffer.duration<end)return;
+      const loop=ctx.createBufferSource(),entry=ctx.createGain();
+      loop.buffer=buffer;loop.loop=true;loop.loopStart=start;loop.loopEnd=end;
+      entry.gain.value=0;
+      loop.connect(entry).connect(input);
+      loop.start(ctx.currentTime,start);
+      gainTo(entry,1,.42);
+    });
+  }
+  function positionBus(node){
+    if(!ctx.createStereoPanner){node.connect(bus);return;}
+    const panner=ctx.createStereoPanner();
+    node.connect(panner).connect(bus);
+    return panner.pan;
   }
 
-  function gainTo(node, value, seconds) {
-    if (!node || !ctx) return;
-    const gain = node.gain;
-    const now = ctx.currentTime;
-    if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(now);
-    else {
-      const current = gain.value;
-      gain.cancelScheduledValues(now);
-      gain.setValueAtTime(current, now);
+  // Distinct recorded actions, with their leading silence trimmed to
+  // align the impact with the visible end of each mechanical stroke.
+  const strokes={
+    play:[.062,.33],pause:[.585,.28],stop:[1.08,.27],seek:[1.56,.27],
+    latch:[2.08,.37],release:[2.55,.29]
+  };
+  function stroke(name,at,level,position=deckPosition(),rate=1){
+    if(!deckRecording)return foley('knob',at,level,position,rate);
+    const [offset,length]=strokes[name];
+    const v=voice(deckRecording,bus,level,position,rate);
+    v.source.start(at,offset,length);
+    return true;
+  }
+  function cassette(enter,ms){
+    if(!enabled||!bus||document.hidden||ctx.state!=='running')return;
+    const at=ctx.currentTime+.006,duration=ms/1000;
+    const point=deckPosition();
+    if(duration>.2){
+      foley('tape',at+(enter?.06:.28)*duration,.35,point,enter?1.06:.93);
+      if(enter)stroke('release',at+duration*.62,.18,point,.92);
     }
-    gain.setTargetAtTime(value, now, seconds);
+    stroke(enter?'latch':'release',at+duration*(enter?.91:.07),.46,point);
+  }
+
+  // The cradle moves at .89 turns of its travel per second. Take a short
+  // section of the recorded drive, clear of the actual cassette clicks.
+  let cradle=null;
+  function driveOptics(open,animate){
+    if(cradle){fadeVoice(cradle,.06);cradle=null;}
+    if(!animate||!enabled||!deckRecording||!bus||document.hidden||ctx.state!=='running')return;
+    const now=ctx.currentTime,at=now+.06;
+    const v=cradle=voice(deckRecording,bus,0,atBay?-.06:-.36);
+    const rate=v.source.playbackRate,level=v.gain.gain;
+    rate.setValueAtTime(.42,at);
+    rate.linearRampToValueAtTime(open?.85:.73,at+.19);
+    rate.linearRampToValueAtTime(open?.72:.64,at+.81);
+    rate.linearRampToValueAtTime(.36,at+1.00);
+    level.setValueAtTime(0,at);
+    level.linearRampToValueAtTime(.10,at+.13);
+    level.linearRampToValueAtTime(.078,at+.77);
+    level.linearRampToValueAtTime(0,at+1.035);
+    v.source.addEventListener('ended',()=>{if(cradle===v)cradle=null;},{once:true});
+    v.source.start(at,open?3.29:4.25);
+    v.source.stop(at+1.04);
   }
 
   function makeNoiseBuffer() {
@@ -209,36 +292,9 @@
     node.connect(destination);
   }
 
-  function lfo(target, hz, amplitude, type = 'sine') {
-    const mod = ctx.createOscillator();
-    mod.type = type;
-    mod.frequency.value = hz;
-    const depth = ctx.createGain();
-    depth.gain.value = amplitude;
-    mod.connect(depth).connect(target);
-    mod.start();
-  }
-
-  function windLayer(position, frequency, quality, floor, gust, speed, offset) {
-    const breeze = ctx.createBufferSource();
-    breeze.buffer = noise;
-    breeze.loop = true;
-    const shelter = filter('highpass', 68, .63);
-    const resonance = filter('bandpass', frequency, quality);
-    const distant = filter('lowpass', 1400, .6);
-    const volume = ctx.createGain();
-    volume.gain.value = floor;
-    lfo(volume.gain, speed, gust);
-    lfo(resonance.frequency, speed * 1.8, frequency * .22);
-    breeze.connect(shelter).connect(resonance).connect(distant).connect(volume);
-    pan(volume, windBus, position);
-    breeze.start(0, offset);
-  }
-
   function init() {
     if (!audioContext()) return;
     prepareRoom();
-    noise = makeNoiseBuffer();
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -13;
     limiter.knee.value = 15;
@@ -246,20 +302,16 @@
     bus = ctx.createGain();
     bus.gain.value = enabled ? .68 : 0;
     bus.connect(limiter).connect(ctx.destination);
-    windBus = ctx.createGain();
-    windBus.gain.value = 0;
-    curtainFilter=filter('lowpass',curtainsClosed?335:2700,.63);
-    windBus.connect(curtainFilter).connect(bus);
-    // Two broad, slow-moving bands heard through a closed window.
-    windLayer(-.43, 245, .62, .085, .035, .076, 0);
-    windLayer(-.18, 680, 1.08, .048, .028, .111, 2.13);
-    // The heater is inside. Its small fan stays in the right of the stereo
-    // field when the curtains muffle the gusts from the window on the left.
-    fanBus=ctx.createGain();fanBus.gain.value=0;pan(fanBus,bus,.56);
-    const blower=ctx.createBufferSource();blower.buffer=noise;blower.loop=true;
-    blower.connect(filter('bandpass',305,.74)).connect(fanBus);blower.start(0,2.3);
-    gainTo(fanBus, windWanted ? .036 : 0, .65);
-    gainTo(windBus, windLevel(), .65);
+    windBus=ctx.createGain();windBus.gain.value=0;
+    fanBus=ctx.createGain();fanBus.gain.value=0;
+    curtainFilter=filter('lowpass',curtainsClosed?455:3200,.63);
+    windBus.connect(curtainFilter);
+    windPan=positionBus(curtainFilter);
+    heaterPan=positionBus(fanBus);
+    roomMix(.38);
+    decode('deck-40').then(buffer=>{deckRecording=buffer;});
+    roomLoop('heater-40',fanBus,.25,11.25);
+    roomLoop('wind-40',windBus,.32,21.32);
   }
 
   function unlock() {
@@ -292,24 +344,18 @@
   function setEnabled(value) {
     const wasEnabled = enabled;
     enabled = !!value;
-    if (!enabled) {setReel(0); stopFilm();}
+    if (!enabled) {setReel(0); driveOptics(false,false); stopFilm();}
     if (!wasEnabled && enabled && roomEntered) unlock();
     gainTo(bus, enabled ? .68 : 0, .008);
     gainTo(screenBus, enabled ? 1 : 0, .008);
   }
-  function setAmbient(value) {
-    windWanted = !!value;
-    gainTo(windBus, windLevel(), .2);
-    gainTo(fanBus, windWanted ? .036 : 0, .2);
+  function setAmbient(value,seconds=.26) {
+    windWanted=!!value;roomMix(seconds);
   }
   function setCurtains(value){
+    const changed=curtainsClosed!==!!value;
     curtainsClosed=!!value;
-    if(!curtainFilter)return;
-    const now=ctx.currentTime,frequency=curtainFilter.frequency;
-    if(frequency.cancelAndHoldAtTime)frequency.cancelAndHoldAtTime(now);
-    else{const current=frequency.value;frequency.cancelScheduledValues(now);frequency.setValueAtTime(current,now);}
-    frequency.setTargetAtTime(curtainsClosed?335:2700,now,.24);
-    gainTo(windBus, windLevel(), .28);
+    if(changed)roomMix(.29);
   }
 
   function envelope(duration, level, at, attack) {
@@ -322,7 +368,7 @@
 
   function grit(at, length, frequency, q, level, position = 0) {
     const source = ctx.createBufferSource();
-    source.buffer = noise;
+    source.buffer = (noise ||= makeNoiseBuffer());
     const band = filter('bandpass', frequency, q);
     const amp = envelope(length, level, at, Math.min(length * .15, .009));
     source.connect(band).connect(amp);
@@ -363,47 +409,28 @@
     grit(start + .29, .033, 2600, 1, .12, left);
   }
 
-  function setReel(direction) {
-    if (reels && reels.direction===direction) return;
-    if (reels) {
-      const {sources,level,motor}=reels;
+  function setReel(direction,onDeck=false) {
+    if(reels&&reels.direction===direction)return;
+    if(reels){
+      const {active,position}=reels;
       const now=ctx.currentTime;
-      gainTo(level,.0001,.017);
-      motor.frequency.cancelScheduledValues(now);
-      motor.frequency.setTargetAtTime(62,now,.03);
-      motor.onended=()=>{
-        for (const source of sources) source.disconnect();
-        level.disconnect();
-      };
-      for (const source of sources) source.stop(now+.085);
-      if (enabled && !document.hidden) grit(now+.035,.045,920,.65,.10,-.2);
+      if(active){
+        ramp(active.source.playbackRate,.53,.04);
+        fadeVoice(active,.14);
+      }
+      if(enabled&&!document.hidden)stroke('release',now+.06,.26,position);
       reels=null;
     }
-    if (!direction || !enabled || document.hidden || !bus || ctx.state==='closed') return;
-    const t=ctx.currentTime, backwards=direction<0;
-    key(t,-.20,.74);
-    const level=ctx.createGain();
-    level.gain.setValueAtTime(.0001,t);
-    level.gain.exponentialRampToValueAtTime(.11,t+.085);
-    pan(level,bus,-.20);
-
-    // Motor pitch and gear chatter rise together as the tape picks up speed.
-    const motor=ctx.createOscillator(), flutter=ctx.createOscillator();
-    const wobble=ctx.createGain();
-    motor.type='triangle';
-    motor.frequency.setValueAtTime(78,t);
-    motor.frequency.exponentialRampToValueAtTime(backwards?248:207,t+.18);
-    flutter.frequency.value=backwards?17:13;
-    wobble.gain.value=7;
-    flutter.connect(wobble).connect(motor.frequency);
-    motor.connect(level);
-    const tape=ctx.createBufferSource();
-    tape.buffer=noise;
-    tape.loop=true;
-    tape.playbackRate.value=backwards?1.28:1.06;
-    tape.connect(filter('bandpass',backwards?1730:1350,.9)).connect(level);
-    motor.start(t);flutter.start(t);tape.start(t,1.7);
-    reels={direction,motor,level,sources:[motor,flutter,tape]};
+    if(!direction||!enabled||document.hidden||!bus||ctx.state==='closed')return;
+    const now=ctx.currentTime,position=onDeck?deckPosition():-.19;
+    stroke('seek',now,.37,position,direction<0?.94:1.04);
+    reels={direction,position};
+    if(!deckRecording)return;
+    const v=reels.active=voice(deckRecording,bus,0,position,.45);
+    v.source.loop=true;v.source.loopStart=3.2;v.source.loopEnd=5.2;
+    v.source.start(now+.052,3.2);
+    v.source.playbackRate.setTargetAtTime(direction<0?1.07:.93,now+.05,.095);
+    gainTo(v.gain,.145,.05);
   }
 
   function play(name = 'click') {
@@ -412,7 +439,12 @@
     const at = ctx.currentTime + .009;
     switch (name) {
       case 'paper': foley('paper',at,.49,.26);break;
-      case 'knob': foley('knob',at,.41,-.19);break;
+      case 'deck-play': case 'deck-pause': case 'deck-stop': case 'deck-seek':
+        stroke(name.slice(5),at,.43);break;
+      case 'deck-knob': case 'knob':
+        if(at-lastKnob<.078)break;
+        lastKnob=at;
+        foley('knob',at,.28,name==='deck-knob'?deckPosition():-.19,.94+Math.random()*.1);break;
       case 'evoKey':
         if (foley('knob',at,.55,-.34,.94+Math.random()*.10)) break;
         key(at,-.34,.65);break;
@@ -461,7 +493,7 @@
         pitch(at,.058,249,91,.083,'sine',.30);
         grit(at+.048,.028,1380,.66,.10,.30);break;
       case 'wick': case 'wickLeft': case 'wickRight': {
-        const position=name==='wickLeft'?-.46:name==='wickRight'?.50:0;
+        const position=name==='wickLeft'?(atBay?.52:-.46):name==='wickRight'?(atCabinet?.13:.5):-.44;
         if (foley('wick',at,.51,position,.94+Math.random()*.08)) break;
         grit(at,.17,1280,1.24,.098,position);
         grit(at+.042,.1,1950,.72,.064,position);
@@ -517,5 +549,5 @@
   });
 
   window.PPK_SOUNDS = {engine,primeFilm,impact,stopFilm};
-  window.roomSound = { enterRoom, unlock, setEnabled, setAmbient, setCurtains, setReel, play };
+  window.roomSound = { enterRoom, unlock, setEnabled, setAmbient, setCurtains, setReel, cassette, driveOptics, setListening, play };
 })();

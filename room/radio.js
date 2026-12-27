@@ -67,7 +67,11 @@
   let training=true,effects=true,enabled=true,held='',wind=null,bookmark=0,lastPaint=-1,anim=0;
   let close,playFocus,rev=0,desired=cursor,liveLine='',loaded=false,stamp=0,transition;
   let context,balance,vu,samples,level=0;
-  const noise=name=>window.roomSound?.play(name);
+  const noise=name=>window.roomSound?.play(name==='tape'?name:'deck-'+name);
+  const audible=()=>window.roomSound?.setListening(!!(enabled&&volume&&moving()&&audio.readyState>=2&&!document.hidden));
+  for(const event of ['playing','pause','ended','volumechange'])audio.addEventListener(event,audible);
+  audio.addEventListener('waiting',()=>window.roomSound?.setListening(false));
+  document.addEventListener('visibilitychange',audible);
   const duration=()=>Number.isFinite(audio.duration)&&audio.duration>0 ? audio.duration : 402.82;
   const moving=()=>!audio.paused&&!audio.ended;
   const hub=()=>desired!==null?desired:Number.isFinite(audio.currentTime)?audio.currentTime:cursor;
@@ -364,6 +368,7 @@
     }else if(moving())anim=requestAnimationFrame(loop);
   }
   function mix(){
+    audible();
     gain.value=volume;
     gain.setAttribute('aria-valuetext',volume+' %');
     audio.muted=!enabled||volume===0;
@@ -470,7 +475,7 @@
       const dir=id==='back'?-1:1;
       const start=performance.now(),from=hub();
       w.playing=moving();audio.pause();
-      window.roomSound?.setReel?.(dir);
+      window.roomSound?.setReel?.(dir,true);
       w.timer=setInterval(()=>{
         const next=from+dir*(performance.now()-start)*.016;
         seek(next);
@@ -622,7 +627,7 @@
   function move(entry,enter){
     const ms=effects?(panel.hidden?(enter?1190:1010):690):1;
     transfer={entry,enter,since:performance.now(),ms};
-    rack();noise(enter?'audio1':'tape');window.roomScene?.refreshRadio(true);
+    rack();window.roomSound?.cassette(enter,ms);window.roomScene?.refreshRadio(true);
     if(!panel.hidden&&effects){
       caddy.hidden=false;caddy.style.setProperty('--label',entry.color);
       caddy.firstElementChild.textContent=entry.name;

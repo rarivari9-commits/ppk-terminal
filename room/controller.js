@@ -153,6 +153,7 @@
     monitorChange('evoVolume','ГРОМКОСТЬ');
   }
   function useStation(id){
+    const deployed=ui.hinge&&ui.power;
     if(id==='evoPower')ui.power=!ui.power;
     else if(!ui.power)return;
     if(id==='evoVolume'){changeMonitor(ui.volume>=.999?0:ui.volume+.1);return;}
@@ -181,6 +182,7 @@
         }
       }else note=n===4?'AI · РЕЗЕРВ':'MANU · РЕЗ.';
     }else sound('evoKey');
+    if(deployed!==(ui.hinge&&ui.power))window.roomSound?.driveOptics(ui.hinge&&ui.power,state.effects);
 
     toDock({type:'ppk:evo:audio',volume:outputLevel()});
     monitorChange(id,note);
@@ -308,6 +310,10 @@
     const knob=scene('bounds','volume') || (volumeAnchor && [
       volumeAnchor[0]-17,volumeAnchor[1]-17,volumeAnchor[0]+17,volumeAnchor[1]+17
     ]);
+    // Keep instructions clear of both the physical controls and the projected graph.
+    const screen=$('evo-projection');
+    const box=screen?.style.visibility==='visible' && screen.getBoundingClientRect();
+    const projectionBounds=box && [box.left,box.top,box.right,box.bottom];
     const candidates=[
       [left-width-gap,ay-height-24], [right+gap,ay-height-24],
       [ax-width*.78,top-height-gap], [ax+18,top-height-gap],
@@ -335,7 +341,8 @@
       // the line as well as beside the label.
       const tvRoutePenalty=id==='tv' && knob && end>knob[0] && Math.min(originY,endY)<knob[3]+5 && Math.max(originY,endY)>knob[1]-5 ? 250 : 0;
       const score=(dialOverlap?1e7+dialOverlap*16:0)
-        +intersects(x,y,bounds,10)*8+Math.hypot(end-originX,endY-originY)
+        +intersects(x,y,bounds,10)*8+intersects(x,y,projectionBounds,6)*3
+        +Math.hypot(end-originX,endY-originY)
         +tvRoutePenalty+index*2;
       if(score<bestScore){ bestScore=score;best={x,y,end,endY,elbow,originX,originY}; }
     });
@@ -388,17 +395,21 @@
     if(touchInput && inspecting && (id==='volume'||action==='Нажмите'))action='Короткое касание';
     const opening=tip.hidden||displayedTip!==id||tip.dataset.projection==='exit';
     displayedTip=id;
-    if(opening || $('tip-action').textContent!==action || $('tip-info').textContent!==info){
+    const refreshLabel=opening || $('tip-action').textContent!==action || $('tip-info').textContent!==info || $('tip-name').textContent!==name;
+    if(refreshLabel){
       $('tip-name').textContent=name; $('tip-info').textContent=info; $('tip-action').textContent=action;
-      const icons={tv:'tv',volume:'speaker',terminal:'terminal',vcr:'vcr',rewind:'vcr',forward:'vcr',tablet:'tablet',
+      const icons={tv:'tv',volume:'speaker','deck-volume':'speaker',terminal:'terminal',vcr:'vcr',rewind:'vcr',forward:'vcr',tablet:'tablet',
         cabinetLamp:'lantern',cabinetTerminal:'terminal',cabinetNote:'guide',evoScreen:'evo',antennaLeft:'evo',antennaRight:'evo',dataCup:'cup',lampEvo:'lantern',lampLeft:'lantern',lampRight:'lantern',curtains:'curtain',ceilingSwitch:'switch'};
       $('tip-icon').setAttribute('href','#ico-'+(icons[id]||(id.startsWith('evo')||frontKeys.includes(id)?'evo':'tape')));
     }
     tip.classList.toggle('transport-tip',Object.hasOwn(windDirections,id));
     tip.hidden=false;
     const point=scene('anchor',id)||[x,y];
+    if(!refreshLabel && tipRoute && tipRoute.viewportW===innerWidth && tipRoute.viewportH===innerHeight &&
+        Math.abs(point[0]-tipRoute.ax)<1 && Math.abs(point[1]-tipRoute.ay)<1)return;
     const pos=placeReadout(id,point,tip.offsetWidth,tip.offsetHeight);
-    tipRoute={...pos,left:pos.x,top:pos.y,right:pos.x+tip.offsetWidth,bottom:pos.y+tip.offsetHeight};
+    tipRoute={...pos,ax:point[0],ay:point[1],viewportW:innerWidth,viewportH:innerHeight,
+      left:pos.x,top:pos.y,right:pos.x+tip.offsetWidth,bottom:pos.y+tip.offsetHeight};
     tip.style.left=Math.round(pos.x)+'px';tip.style.top=Math.round(pos.y)+'px';
     const line=leader.querySelector('path');
     line.setAttribute('d',`M ${pos.originX} ${pos.originY} L ${pos.elbow} ${pos.endY} H ${pos.end}`);
@@ -805,6 +816,7 @@
     const throughGlass=evo&&dockedEvo?.dataset.ready&&(network||confirmed())&&
       projector.travel(dockedEvo,true,duration,state.training,confirmed);
     if(throughGlass){
+      window.roomSound?.setAmbient?.(false,.41);
       await Promise.all([scene('setShot','evoScreen',duration),terminalWait]);
       if(serial!==journeySerial)return;
       if(!confirmed())await fadeTo(1,150);
@@ -1135,7 +1147,7 @@
       state[id]=!state[id];
       applyLighting(!state.effects);
       if(id==='lampEvo')updateBayControls();
-      sound(id==='ceilingSwitch'?(state.ceilingSwitch?'lightOn':'lightOff'):id==='lampRight'?'wickRight':'wickLeft');
+      sound(id==='ceilingSwitch'?(state.ceilingSwitch?'lightOn':'lightOff'):id==='lampRight'?'wickRight':id==='lampEvo'?'wick':'wickLeft');
       persist();
     } else if (id==='curtains') {
       state.curtains=!state.curtains;
@@ -1243,12 +1255,16 @@
   const bayControls=document.createElement('div');
   bayControls.className='bay-keyboard-controls';
   bayControls.setAttribute('role','group');
-  bayControls.setAttribute('aria-label','Стол со станцией EVO-5');
+  bayControls.setAttribute('aria-label','Станция EVO-5 и магнитофон «Волна»');
   bayControls.hidden=true;
   function updateBayControls(){
     for(const button of bayControls.children){
       const [name,,action]=labels[button.dataset.object];
       const id=button.dataset.object;
+      if(id==='radio'){
+        button.setAttribute('aria-label',name+'. Кассеты и управление');
+        continue;
+      }
       button.disabled=!canInteract(id);
       button.setAttribute('aria-label',antennas.includes(id)||frontKeys.includes(id)?name:name+'. '+(typeof action==='function'?action():action));
       if(id==='evoVolume')button.setAttribute('aria-valuenow',String(Math.round(ui.volume*100)));
@@ -1273,7 +1289,9 @@
       if(terminalFrame && !event.state?.roomTerminal && journey!=='returning') returnToRoom();
       else if(!journey && event.state?.roomTerminal) openTerminal(event.state.roomTerminal.id,true,!!event.state.roomTerminal.evo);
     });
-    for(const id of bayParts){
+    // The deck is shared with the central view, so it must not be added
+    // to bayParts (which also triggers automatic travel to the station).
+    for(const id of [...bayParts,'radio']){
       const button=document.createElement('button');
       button.type='button';button.dataset.object=id;
       if(antennas.includes(id)) {

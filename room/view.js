@@ -46,19 +46,20 @@ window.PPK_ROOM_MOTION = (() => {
 })();
 
 // A second real camera position at the workbench. Back away on narrow screens
-// so the data cup, projector and the wick wheel remain in the same composition.
+// to keep the wick wheel on the left and the recorder controls on the right.
 window.PPK_EVO_VIEW = function evoView(aspect) {
-  const fit=Math.max(1,1.28/aspect);
+  const fit=Math.max(1,1.55/aspect);
   const scale=Math.min(fit,1.43);
+  const x=-4.61+.16*Math.min(1,(fit-1)*4);
   // Keep the lens inside the ceiling and front wall. For an upright phone
   // widen the vertical field after reaching the end of the physical dolly.
   const fov=Math.atan(Math.tan(18.5*Math.PI/180)*fit/scale)*360/Math.PI;
-  return {x:-4.61, y:1.51, z:.06, eyeX:-4.61-1.10*scale,
+  return {x, y:1.51, z:.06, eyeX:x-1.10*scale,
     eyeY:1.51+1.54*scale, eyeZ:.06+2.67*scale, fov};
 };
 
 // The desk is the middle stop. Dragging the room left moves the camera right.
-window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwipe}) {
+window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwipe,allowEdge}) {
   const listeners=new AbortController(), options={signal:listeners.signal};
   let edgeTimer=0,edge=0,press=null;
   const stop=()=>inBay()?-1:window.PPKCabinet?.isOpen()?1:0;
@@ -107,9 +108,10 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
     event.preventDefault();
     if(!start.button.hidden)start.button.click();
   },{...options,passive:false});
+  const station=shortcut('evo','EVO-5',()=>travel(-1));
+  const audio=shortcut('tape','Аудио',()=>window.roomGame.activate('radio'));
   const desk=[
-    shortcut('evo','EVO-5',()=>travel(-1)),
-    shortcut('tape','Аудио',()=>window.roomGame.activate('radio')),
+    station,
     shortcut('terminal','Терминал',()=>window.roomGame.activate('terminal')),
     shortcut('tablet','Планшет',()=>window.roomGame.activate('tablet')),
     shortcut('list','Стенд',()=>travel(1))
@@ -118,6 +120,7 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
   function sync(){
     const atDesk=stop()===0;
     for(const button of desk)button.hidden=!atDesk;
+    audio.hidden=stop()===1;
     back.hidden=atDesk;
   }
   canvas.parentElement.append(rail);
@@ -134,7 +137,9 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
     if(side===edge)return;
     clearEdge();edge=side;
     // Keep the edge armed only once until the user leaves it.
-    if(side)edgeTimer=setTimeout(()=>travel(side),650);
+    // At EVO-5 the recorder and tape can sit right against the screen edge.
+    // Check after hover picking has settled before starting a camera ride.
+    if(side)edgeTimer=setTimeout(()=>{if(!allowEdge||allowEdge())travel(side);},650);
   },options);
   canvas.addEventListener('pointerleave',clearEdge,options);
   canvas.addEventListener('pointerdown',event=>{

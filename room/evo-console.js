@@ -58,26 +58,68 @@ window.PPKEvoProjection=(()=>{
   beam.setAttribute('aria-hidden','true');
   glass.addEventListener('pointerenter',()=>window.roomGame?.hover(null));
   glass.onclick=()=>{if(!window.roomGame.blocked())window.roomGame.activate('evoScreen');};
-  // A soft volume sampled once. No CSS triangle clipping, scan lines or
-  // animated gradient seams. Its lower centre always lands on the lens.
-  const bw=384,bh=144;
+  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));
+  // Light lives behind the optical image. The lens sits INSIDE this
+  // texture, and light scatters right through the image instead of ending
+  // at the rectangular edge of the button. Two cached distributions share
+  // the same axis. The first focuses on the spindle, the second on the plate.
+  const bw=480,bh=280,neck=.87,focus=.19;
   beam.width=bw;beam.height=bh;
-  const ctx=beam.getContext('2d'),texture=ctx.createImageData(bw,bh);
-  for(let row=0,i=0;row<bh;row++){
-    const t=row/(bh-1),spread=.047+.93*(1-t);
-    for(let col=0;col<bw;col++,i+=4){
-      const u=(2*col/bw-1)/spread;
-      const light=(.16+.32*t*t)*Math.exp(-2.6*u*u)+.31*t*Math.exp(-32*u*u);
-      const veil=.06*(1-t)*Math.exp(-24*(Math.abs(u)-.56)**2);
-      // Diffusion in the beam softens the curtain folds behind the optics.
-      const haze=.47*Math.exp(-5*u*u)*(1-t*t);
-      const density=light+veil+haze;
-      const core=(light+veil)/Math.max(.0001,density);
-      texture.data[i]=4+66*core;texture.data[i+1]=50+205*core;texture.data[i+2]=56+152*core;
-      texture.data[i+3]=255*density*Math.min(1,(1-t)*18)*Math.min(1,t*8);
+  const ctx=beam.getContext('2d');
+  function scatter(wide){
+    const map=document.createElement('canvas');
+    map.width=bw;map.height=bh;
+    const c=map.getContext('2d'),texture=c.createImageData(bw,bh);
+    for(let row=0,i=0;row<bh;row++){
+      const d=(neck-(row+.5)/bh)/(neck-focus);
+      const h=Math.max(0,d),end=wide?.85:1.04;
+      const fall=1-ramp(d,wide?.24:.56,end);
+      const radius=.035+(wide?.93:.155)*h;
+      const fade=ramp(d,-.035,.035)*fall;
+      for(let col=0;col<bw;col++,i+=4){
+        const x=Math.abs((2*col+1)/bw-1),q=x/radius;
+        const bloom=Math.exp(-230*x*x-184*d*d);
+        const focusLight=wide?0:.18*Math.exp(-62*x*x-56*(d-1)**2);
+        const veil=.188*Math.exp(-1.35*q*q)*fade;
+        const shaft=.22*Math.exp(-10*q*q-1.6*h)*fade;
+        const rays=.075*fade*(Math.exp(-75*(q-.52)**2)+.55*Math.exp(-120*(q-.86)**2));
+        const halo=.085*Math.exp(-26*x*x-9*(d-.18)**2)*ramp(d,-.17,.02);
+        const density=(veil+shaft+rays+halo+.7*bloom+focusLight)*(1-ramp(x,.78,1));
+        texture.data[i]=28+91*bloom;
+        texture.data[i+1]=222+33*bloom;
+        texture.data[i+2]=193+28*Math.min(1,h)+27*bloom;
+        texture.data[i+3]=255*density;
+      }
     }
+    c.putImageData(texture,0,0);
+    return map;
   }
-  ctx.putImageData(texture,0,0);
+  const pencil=scatter(false),fan=scatter(true);
+  let lastBeam=-1,lastSpread=-1;
+  function illuminate(age,build,animate){
+    const spread=ramp(build,.06,.86);
+    const tick=animate?Math.floor(age*18):0;
+    if(lastBeam===tick&&lastSpread===spread)return;
+    lastBeam=tick;lastSpread=spread;
+    ctx.clearRect(0,0,bw,bh);
+    ctx.globalAlpha=1-spread;
+    if(spread<1)ctx.drawImage(pencil,0,0);
+    ctx.globalCompositeOperation='lighter';
+    if(spread){ctx.globalAlpha=spread;ctx.drawImage(fan,0,0);}
+    // Dust is visible only in the illuminated part of the beam.
+    if(animate){
+      ctx.fillStyle='#befff8';
+      for(let i=0;i<22;i++){
+        const t=(age*(.13+.012*(i%7))+i*.618)%1;
+        const side=Math.sin(13*i+.53*age)*(.08+.45*spread);
+        const x=(1+side*t)*bw/2,y=(neck-(neck-focus)*t)*bh;
+        ctx.globalAlpha=.54*Math.sin(t*Math.PI)**2;
+        const size=1+i%3*.55;
+        ctx.fillRect(x,y,size,size);
+      }
+    }
+    ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+  }
   document.body.append(beam,glass);
   // Keep the live application in a single frame. A new optical session starts
   // with the first light from the lens, independently of the iframe load event.
@@ -126,6 +168,7 @@ window.PPKEvoProjection=(()=>{
     if(bridge.home){
       const age=(now-f.epoch)/1000;
       const build=Math.max(f.build,ramp(u,0,.26));
+      if(u<.63)illuminate(age,build,motion);
       const pins=render(age,build,data.graph,motion,angle,panX,panY,false,data.linked,face,ramp(u,.03,.71));
       // The public network may approach while the session is refreshed.
       // Keep the operator rail hidden if the saved identity is unconfirmed.
@@ -221,6 +264,7 @@ window.PPKEvoProjection=(()=>{
     // personalisation, but keep the local graph available during an outage.
     if(assembled===null&&data&&(!motion||age>=(data.linked===null?4:1.9)))assembled=now;
     const build=assembled===null?0:motion?clamp((now-assembled)/1160,0,1):1;
+    illuminate(age,build,motion);
     if(page&&build===1){
       phase('page');frame.style.opacity=String(opacity*.98);return;
     }
@@ -272,7 +316,6 @@ window.PPKEvoProjection=(()=>{
       window.dispatchEvent(new Event('ppkprojectionchange'));
     }
   }
-  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(n,hi));
   // Slope-continuous limits: hard clamping the image to the screen edge
   // would stop it abruptly halfway through an otherwise smooth camera move.
   const above=(a,b,r)=>Math.max(a,b)+Math.max(0,r-Math.abs(a-b))**2/(4*r);
@@ -318,7 +361,8 @@ window.PPKEvoProjection=(()=>{
     if(hash===key&&!redraw&&!flight)return;
     placement={x:center-width*rise/2,y:bottom-height*rise,width:width*rise,height:height*rise,
       beam:alpha*clamp(2.1-2*offAxis,0,1),args:[x,y,level,fx,zoom,bayFraction]};
-    beam.style.transform='matrix('+[width*rise/bw,0,(x-center)/bh,(y-bottom)/bh,center-width*rise/2,bottom].join(',')+')';
+    const sx=(x-center)/(neck-focus),sy=(y-bottom+height*rise*.535)/(neck-focus);
+    beam.style.transform='matrix('+[width*rise/bw,0,sx/bh,sy/bh,x-width*rise/2-sx*neck,y-sy*neck].join(',')+')';
     if(flight)return;
     key=hash;
     const tr='translate3d('+(center-width*rise/2)+'px,'+(bottom-height*rise)+'px,0) scale('+scale+')';
