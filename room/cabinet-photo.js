@@ -171,10 +171,10 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
         c.save();quad(x0,top,x1,bottom);c.clip();
         // Feather the reflected light at the ends and the felt-lined base.
         const wash=c.createLinearGradient(...xy(x,top),...xy(x,bottom));
-        wash.addColorStop(0,'rgba(215,237,255,.32)');
-        wash.addColorStop(.21,'rgba(212,233,247,.16)');
-        wash.addColorStop(.72,'rgba(190,214,234,.068)');
-        wash.addColorStop(1,'rgba(155,190,224,.025)');
+        wash.addColorStop(0,'rgba(250,232,197,.32)');
+        wash.addColorStop(.21,'rgba(246,230,204,.16)');
+        wash.addColorStop(.72,'rgba(241,213,181,.068)');
+        wash.addColorStop(1,'rgba(216,173,156,.025)');
         c.globalCompositeOperation='screen';c.fillStyle=wash;c.fill();
         const edge=c.createLinearGradient(...xy(x0,top),...xy(x1,top));
         edge.addColorStop(0,'#120d0b77');edge.addColorStop(.16,'#120d0b00');
@@ -190,24 +190,93 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
         c.lineTo(...xy(cx+.011,top-.026,.249));c.lineTo(...xy(cx-.011,top-.026,.249));c.closePath();
       }
       if(b.power){
-        c.shadowBlur=Math.min(9,fr.w*.0035);c.shadowColor='#a9eaff';
+        c.shadowBlur=Math.min(9,fr.w*.0035);c.shadowColor='#ffd49c';
       }
-      c.fillStyle=b.power?'#ecfaff':'#75694f';c.fill();
+      c.fillStyle=b.power?'#fff1d2':'#75694f';c.fill();
       c.restore();
     }
     c.restore();
   }
+  // Print the same numbering and register as the 3D fixture. These elements
+  // are static for a given lighting plate, not a second scene animation.
+  let prints;
+  function fitHardware(c,l,fr,b,step=1){
+    prints??=window.PPK_CABINET_PRINTS();
+    const xy=project(l,fr,step);
+    function surface(map,a,r,d,shadow){
+      c.save();
+      c.transform(r[0]-a[0],r[1]-a[1],d[0]-a[0],d[1]-a[1],a[0],a[1]);
+      c.drawImage(map,0,0,1,1);
+      if(shadow){
+        c.fillStyle='rgba(11,8,6,'+shadow+')';c.fillRect(0,0,1,1);
+      }
+      c.restore();
+    }
+    function plane(corners,colour){
+      c.beginPath();c.moveTo(...corners[0]);
+      for(let j=1;j<corners.length;j++)c.lineTo(...corners[j]);
+      c.closePath();c.fillStyle=colour;c.fill();
+    }
+    function plate(x,y,z,w,h,colour){
+      plane([xy(x-w/2,y+h/2,z),xy(x+w/2,y+h/2,z),xy(x+w/2,y-h/2,z),xy(x-w/2,y-h/2,z)],colour);
+    }
+    for(const slot of window.PPK_CABINET_SLOTS){
+      if(slot.bay!=='small')continue;
+      for(const sign of [-1,1]){
+        plate(slot.x+sign*.139,slot.y-.025,.178,.012,.097,b.power?'#5c655c':'#231f18');
+        plate(slot.x+sign*.139,slot.y+.023,.178,.015,.008,b.power?'#c5ad7f':'#674f33');
+      }
+    }
+    for(const {x,y,z,w,h,art} of prints.fittings){
+      surface(art,xy(x-w/2,y+h/2,z),xy(x+w/2,y+h/2,z),xy(x-w/2,y-h/2,z),
+        b.power?(y<.60?.53:.13):.62);
+    }
+    for(const x of [-1.52,.58])for(const y of [.093,.63,2.359]){
+      const d=x<0?1:-1;
+      plate(x,y,.27,.078,.143,'#3d3f30');
+      plate(x+d*.10,y,.27,.136,.041,'#34392e');
+      for(const k of [-.045,.045])plate(x,y+k,.28,.013,.013,'#ae8249');
+      plate(x+d*.138,y,.28,.013,.013,'#ae8249');
+    }
+    for(const y of [.28,.53,.78]){
+      plate(.947,y,.354,.17,.073,'#100e0a');
+      plate(.947,y,.365,.148,.053,'#765736');
+      for(let j=0;j<3;j++)plate(1.708,y+(j-1)*.025,.353,.152,.012,'#060908');
+    }
+    if(!camera)return;
+    const cos=Math.cos(.12),sin=Math.sin(.12),ct=Math.cos(.22),st=Math.sin(.22);
+    const reg=(x,y,z)=>xy(1.47+x*cos-z*sin,1.015+y,.104+x*sin+z*cos);
+    const face=(x,y,z=.093)=>reg(x,.277+ct*y+st*z,-.062-st*y+ct*z);
+    const housing=(w,h,z)=>[face(-w,h,z),face(w,h,z),face(w,-h,z),face(-w,-h,z)];
+    const rim=housing(.25,.155,.077),caseBack=housing(.25,.155,-.090);
+    plane([rim[0],caseBack[0],caseBack[1],rim[1]],'#605e47');
+    plane([rim[0],caseBack[0],caseBack[3],rim[3]],'#424239');
+    plane(rim,'#1c211e');
+    surface(prints.screen,face(-.232,.140),face(.232,.140),face(-.232,-.14),0);
+    plane([reg(-.255,.14,.037),reg(.255,.14,.037),reg(.255,.14,.21),reg(-.255,.14,.21)],'#17201e');
+    for(let i=0;i<9;i++)for(let j=0;j<3;j++){
+      const x=-.201+i*.050,z=.067+j*.052;
+      const cap=(u,v)=>reg(x+u*.021,.153,z+v*.021);
+      plane([cap(-1,-1),cap(1,-1),cap(1,1),cap(-1,1)],i===8?'#d5884c':'#cfbd94');
+      plane([cap(-1,1),cap(1,1),reg(x+.021,.137,z+.021),reg(x-.021,.137,z+.021)],'#736549');
+    }
+    surface(prints.base,reg(-.25,.126,.211),reg(.25,.126,.211),reg(-.25,.03,.211),.18);
+  }
+
   let shelfPlate=null,shelfSource=null;
   function paintShelves(b,l,fr){
     if(!ready(b.shelf)){
       illuminate(ctx,l,fr,b,1,null);
+      fitHardware(ctx,l,fr,b);
       return;
     }
     if(shelfSource!==b.shelf){
       shelfSource=b.shelf;
       shelfPlate??=document.createElement('canvas');
       const w=shelfPlate.width=b.shelf.naturalWidth,h=shelfPlate.height=b.shelf.naturalHeight;
-      illuminate(shelfPlate.getContext('2d'),l,{x:0,y:0,w,h},b,1,b.shelf);
+      const print=shelfPlate.getContext('2d'),area={x:0,y:0,w,h};
+      illuminate(print,l,area,b,1,b.shelf);
+      fitHardware(print,l,area,b);
     }
     ctx.drawImage(shelfPlate,fr.x,fr.y,fr.w,fr.h);
   }
@@ -312,6 +381,10 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     else if(progress>.22){
       ctx.save();ctx.globalAlpha*=clamp((progress-.22)/.15,0,1);
       illuminate(ctx,l,fr,b,progress,null);ctx.restore();
+      if(progress>.89){
+        ctx.save();ctx.globalAlpha*=timing.glide((progress-.89)/.11,.41);
+        fitHardware(ctx,l,fr,b,progress);ctx.restore();
+      }
     }
     contents(l,fr,k,t,effects);
     // The two workbench lanterns affect the turn as well as the home view.

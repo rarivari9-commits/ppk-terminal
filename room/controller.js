@@ -256,6 +256,8 @@
     audio1:['Чистая кассета 01','Нажмите','Вставить в «Волну» · без записи'],
     audio2:['Чистая кассета 02','Нажмите','Вставить в «Волну» · без записи'],
     tv:['Телевизор','Нажмите','Открыть экран кинескопа'],
+    vhsPlay:['ВМ-12 · Пуск / пауза','Нажмите',()=>!activeVideo?'Приёмник пуст':loading?'Загрузка кассеты':video.paused?'Запустить запись':'Поставить на паузу'],
+    vhsEject:['ВМ-12 · Выброс','Нажмите',()=>activeVideo?'Вернуть кассету на стол':'Приёмник пуст'],
     vcr:['Видеомагнитофон','Нажмите · удерживайте','Пауза или воспроизведение · удерживайте, чтобы извлечь кассету'],
     rewind:['Перемотка назад','Нажмите или удерживайте','Нажатие — 10 секунд назад. Удержание — непрерывная перемотка.'],
     forward:['Перемотка вперёд','Нажмите или удерживайте','Нажатие — 10 секунд вперёд. Удержание — непрерывная перемотка.'],
@@ -287,7 +289,7 @@
     const bounds=scene('bounds',deckKey(id)?'radio':id) || [anchor[0]-8,anchor[1]-8,anchor[0]+8,anchor[1]+8];
     const [left,top,right,bottom]=bounds;
     const ax=clamp(anchor[0],4,innerWidth-4), ay=clamp(anchor[1],4,innerHeight-4);
-    if (Object.hasOwn(windDirections,id)) {
+    if (Object.hasOwn(windDirections,id)||id==='vhsPlay'||id==='vhsEject') {
       const deck=scene('bounds','vcr');
       const glass=scene('bounds','tv');
       const topOfCard=Math.max(bottom,deck?.[3]??bottom,glass?.[3]??bottom)+gap;
@@ -398,11 +400,11 @@
     const refreshLabel=opening || $('tip-action').textContent!==action || $('tip-info').textContent!==info || $('tip-name').textContent!==name;
     if(refreshLabel){
       $('tip-name').textContent=name; $('tip-info').textContent=info; $('tip-action').textContent=action;
-      const icons={tv:'tv',volume:'speaker','deck-volume':'speaker',terminal:'terminal',vcr:'vcr',rewind:'vcr',forward:'vcr',tablet:'tablet',
+      const icons={tv:'tv',volume:'speaker','deck-volume':'speaker',terminal:'terminal',vcr:'vcr',vhsEject:'vcr',vhsPlay:'vcr',rewind:'vcr',forward:'vcr',tablet:'tablet',
         cabinetLamp:'lantern',cabinetTerminal:'terminal',cabinetNote:'guide',evoScreen:'evo',antennaLeft:'evo',antennaRight:'evo',dataCup:'cup',lampEvo:'lantern',lampLeft:'lantern',lampRight:'lantern',curtains:'curtain',ceilingSwitch:'switch'};
       $('tip-icon').setAttribute('href','#ico-'+(icons[id]||(id.startsWith('evo')||frontKeys.includes(id)?'evo':'tape')));
     }
-    tip.classList.toggle('transport-tip',Object.hasOwn(windDirections,id));
+    tip.classList.toggle('transport-tip',Object.hasOwn(windDirections,id)||id==='vhsPlay'||id==='vhsEject');
     tip.hidden=false;
     const point=scene('anchor',id)||[x,y];
     if(!refreshLabel && tipRoute && tipRoute.viewportW===innerWidth && tipRoute.viewportH===innerHeight &&
@@ -418,6 +420,7 @@
   }
   function cancel() {
     clearTimeout(holdTimer);
+    if (held==='vhsPlay'||held==='vhsEject') scene('setVhsKey',held,false);
     if (frontKeys.includes(held)) liftKey(held);
     if (deckKey(held)) window.PPKRadio.deskRelease();
     if (winding) finishWind();
@@ -438,6 +441,7 @@
     gesture();
     hover(id,x,y);
     held = id;
+    if (id==='vhsPlay'||id==='vhsEject') scene('setVhsKey',id,true);
     if (frontKeys.includes(id)) depressKey(id);
     if (deckKey(id)) window.PPKRadio.deskPress(id.slice(5));
     if (Object.hasOwn(windDirections,id)) {
@@ -473,7 +477,7 @@
     cancel();
     if (!use)return;
     if(frontKeys.includes(id)){useStation(id);return;}
-    activate(id);
+    activate(id,true);
   }
   const dialogs = ['welcome','tablet-panel','video-panel','radio-panel'];
   let panelSerial=0;
@@ -890,6 +894,7 @@
   }
   async function openMovie() {
     if(journey)return;
+    if(showingIntake && loading && !panel){notice('Загрузка кассеты');return;}
     if(!activeVideo) {notice('Вставьте видеокассету в приёмник');return;}
     const serial=beginJourney('enter-tv');
     if(!await pushIntoDarkness('tv',serial))return;
@@ -903,21 +908,43 @@
     await fadeTo(0,state.effects?400:80);
     if(serial===journeySerial)document.body.classList.remove('camera-travel');
   }
+  let motorCue=0, retreatTimer=0, showingIntake=false;
+  function showIntake(ms,out){
+    // Full-screen history and the other workstations own their own cameras.
+    clearTimeout(retreatTimer);
+    const focus=state.effects && ms>360 && !panel && !journey && !document.hidden &&
+      !scene('getBay') && !scene('getCabinet');
+    if(focus){
+      if(!showingIntake) scene('setShot','intake',Math.min(out?560:835,ms*.46));
+      showingIntake=true;
+    }
+    if(showingIntake)retreatTimer=setTimeout(()=>{
+      showingIntake=false;
+      if(!journey) scene('setShot',null,state.effects?755:0);
+    },ms+65);
+    if(out || ms>window.PPK_ROOM_MOTION.vhsInMs)sound('eject');
+    if(!out)motorCue=setTimeout(()=>sound('insert'),Math.max(0,ms-1550));
+  }
+  function tapVHS(id){
+    scene('setVhsKey',id,true);
+    scene('setVhsKey',id,false);
+  }
   function resetVideo() {
     finishWind(false);
     if (Object.hasOwn(windDirections,held)) cancel();
     checkpoint(true);
-    ++movieJob; clearTimeout(movieTimer);
+    ++movieJob; clearTimeout(movieTimer);clearTimeout(motorCue);
     hideResumeFilm();
     video.pause(); scene('setVideo',null);
     activeVideo=null; loading=false; initialPosition=0;
     delete video.dataset.tape;
     video.removeAttribute('src'); video.load();
   }
-  function eject() {
+  function eject(physical=false) {
     if (!activeVideo) return;
-    gesture(); resetVideo(); state.tape=null; persist(); scene('insert',null,true);
-    sound('eject');
+    gesture(); if(!physical)tapVHS('vhsEject');
+    resetVideo(); state.tape=null; persist();
+    showIntake(scene('insert',null,true)||0,true);
     if (panel==='video-panel') closePanel();
     notice('Кассета извлечена');
   }
@@ -1022,8 +1049,8 @@
     let entry=movieEntry();
     if (!resume || !entry) entry=history('tape',id);
     initialPosition=Math.max(0,Number(position??(entry.ended?0:entry.position))||0);
-    scene('insert',id,!resume);
-    if (!resume) sound('insert');
+    const wait=scene('insert',id,!resume)||0;
+    if (!resume) showIntake(wait,false);
     video.muted=!state.sound;
     let sourceReady=false, transportReady=resume;
     const start=()=>{
@@ -1044,7 +1071,7 @@
     };
     const source=tapeSource(id);
     if (typeof source==='string') attach(source); else source.then(attach);
-    if (!resume) movieTimer=setTimeout(()=>{transportReady=true;start();},2100);
+    if (!resume) movieTimer=setTimeout(()=>{transportReady=true;start();},wait);
     persist();
   }
   video.addEventListener('loadedmetadata',()=>{
@@ -1118,7 +1145,7 @@
     updateBayControls();
     sound(state.evoAccepted?(immediate?'evoAccept':'evoInsert'):(immediate?'evoKey':'evoEject'));
   }
-  function activate(id) {
+  function activate(id,physical=false) {
     if (journey || panel || !canInteract(id) || !labelFor(id)) return;
     finishWind();
     gesture();
@@ -1168,10 +1195,14 @@
       else window.PPKRadio.deskAction(id.slice(5),()=>video.pause());
     }
     else if (id==='tv') {sound('tv');openMovie();}
-    else if (id==='vcr') {
+    else if (id==='vhsEject') {
+      if(activeVideo)eject(physical);
+      else {if(!physical)tapVHS(id);sound('vcr');notice('Приёмник пуст');}
+    } else if (id==='vcr'||id==='vhsPlay') {
+      if(!physical||id==='vcr')tapVHS('vhsPlay');
       if (!activeVideo) {sound('vcr');notice('Приёмник пуст');}
-      else if (!loading && video.paused) {sound('play');playMovie();}
-      else if (!loading) {sound('pause');video.pause();}
+      else if (!loading && video.paused) {sound('vhs-play');playMovie();}
+      else if (!loading) {sound('vhs-pause');video.pause();}
     } else if (id==='tablet') {sound('tablet');openTablet();}
     else if (id==='terminal') {sound('terminal');openTerminal();}
   }

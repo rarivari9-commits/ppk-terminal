@@ -83,6 +83,103 @@ window.PPK_CABINET_ART = function cabinetArt(item){
   }
   return canvas;
 };
+// Artwork printed on the metalwork is shared by the rendered props and
+// the low-power camera track. Nothing in this layer represents a player item.
+window.PPK_CABINET_PRINTS=function cabinetPrints(){
+  function print(w,h,paint){
+    const sheet=document.createElement('canvas');
+    sheet.width=w;sheet.height=h;
+    const c=sheet.getContext('2d');
+    const fill=(x,y,b,d,color)=>{c.fillStyle=color;c.fillRect(x,y,b,d);};
+    function metal(...colors){
+      const gr=c.createLinearGradient(0,0,0,h);
+      colors.forEach((v,i)=>gr.addColorStop(i/(colors.length-1),v));
+      return gr;
+    }
+    function ink(word,x,y,size,color){
+      c.textBaseline='middle';c.textAlign='center';c.fillStyle=color;c.font='bold '+size+'px monospace';c.fillText(word,x,y);
+    }
+    function stud(x,y,r=6){
+      c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle='#bba074';c.fill();
+      fill(x-r*.68,y-1,r*1.36,2,'#352f21');
+    }
+    paint(c,fill,metal,ink,stud);return sheet;
+  }
+  const fittings=[];
+  function fit(x,y,z,w,h,art){fittings.push({x,y,z,w,h,art});}
+  fit(-.47,2.347,.261,1.45,.096,print(960,64,(c,f,m,ink,stud)=>{
+    f(0,0,960,64,m('#867852','#283333','#1b2625','#675735'));
+    f(5,5,950,54,'#b09a6b');f(7,7,946,50,'#24322d');
+    for(let i=0;i<3;i++)for(const x of [36,804])f(x,20+i*10,120-i*25,4,i===1?'#ca7944':'#c6af7f');
+    ink('СТЕНД КОЛЛЕКЦИЙ',480,33,45,'#f3dbac');
+    stud(19,31);stud(941,31);
+  }));
+  const wood=(text,w=248)=>print(w,42,(c,f,m,ink)=>{
+    f(0,0,w,42,m('#d7b87d','#765837','#524532','#ae8450'));
+    f(4,4,w-8,34,'#303a32');ink(text,w/2,22,25,'#ebd6a5');
+  });
+  const trayYs=[1.82,1.4,.98];
+  trayYs.forEach((y,row)=>{
+    fit(-.807,y+.060,.193,1.311,.050,print(920,36,(c,f,m,ink,stud)=>{
+      f(0,0,920,36,m('#ecd7a1','#9d7843','#55452f','#c6a674'));
+      f(1,5,918,28,'#242a25');
+      for(let i=0;i<4;i++){
+        const x=115+i*230;
+        f(x-35,3,70,30,'#7f633b');f(x-32,5,64,26,'#e1c592');
+        ink(String(row*4+i+1).padStart(2,'0'),x,19,25,'#342519');
+        for(const d of [-1,1]){stud(x+d*100,18,4);f(x+d*66-18,18,36,2,'#867456');}
+      }
+    }));
+  });
+  fit(.224,1.081,.225,.445,.069,wood('ПЛАСТИНКИ'));
+  fit(.224,1.808,.270,.483,.055,wood('ВИДЕОКАССЕТЫ',342));
+  for(let i=0;i<3;i++)for(let j=0;j<2;j++){
+    fit(-1.16+i*.69,.290+j*.256,.269,.206,.067,print(154,48,(c,f,m,ink,stud)=>{
+      f(0,0,154,48,m('#cdac6b','#81663c','#af864c','#72522e'));
+      f(15,5,124,39,'#4e4024');f(18,9,118,32,'#d7c19a');
+      ink(String(i+1).padStart(2,'0')+(j?' А':' Б'),78,25,26,'#43301d');
+      stud(8,24,4);stud(146,24,4);
+    }));
+  }
+  const screen=print(600,365,(c,f,m,ink,stud)=>{
+    f(0,0,600,365,m('#788077','#44534e','#343f3b','#1b2521'));
+    f(5,6,590,351,m('#1e2723','#404940','#303632'));
+    f(12,13,576,332,'#15201e');
+    f(19,19,562,318,'#424e47');
+    f(27,30,469,296,'#141a18');
+    f(35,36,451,280,'#0b1713');
+    const glow=c.createRadialGradient(253,174,12,251,174,258);
+    glow.addColorStop(0,'#1d5147');glow.addColorStop(.9,'#0b2623');glow.addColorStop(1,'#0a1c19');
+    f(42,43,437,268,glow);
+    f(64,65,21,21,'#89e9b7');ink('АРХИВ',165,78,32,'#9ccab0');
+    f(60,102,398,2,'#538c79');
+    for(let i=0;i<5;i++)f(365+i*19,86-i*6,12,i*6+5,'#79b99d');
+    c.shadowBlur=14;c.shadowColor='#69ffcf';
+    ink('ВВОД КОДА',258,173,68,'#baffe3');
+    c.shadowBlur=0;f(60,226,398,2,'#538c79');
+    ink('>',81,266,46,'#95edbf');f(110,274,34,5,'#c7ffe6');
+    for(let i=0;i<6;i++)f(188+41*i,255,25,23,'#66927a');
+    for(let i=0;i<270;i+=5)f(42,i+43,437,1,'#04161168');
+    const glare=c.createLinearGradient(53,61,173,279);
+    glare.addColorStop(0,'#acfbe81d');glare.addColorStop(1,'#92f3d200');
+    f(44,43,432,265,glare);
+    f(504,36,64,57,'#1b2523');ink('04',536,66,34,'#d7c290');
+    f(507,102,57,9,'#b2653c');
+    for(let j=0;j<9;j++){f(511,143+14*j,49,8,'#121b1b');f(511,150+14*j,49,2,'#869283');}
+    f(515,284,42,18,'#111a19');f(519,287,34,11,'#83ecb9');
+    for(const x of [16,584])for(const y of [16,344])stud(x,y,7);
+  });
+  const base=print(600,115,(c,f,m,ink,stud)=>{
+    f(0,0,600,115,m('#718071','#34433e','#202723','#141915'));
+    f(15,14,570,68,'#232a27');
+    f(27,21,138,52,'#b89563');ink('Т-04',95,49,41,'#292620');
+    for(let n=0;n<21;n++)f(186+n*13,27,6,41,'#101715');
+    for(const x of [482,538]){f(x,38,34,19,'#101717');f(x+2,41,30,12,x===482?'#df8a3c':'#70dbac');}
+    stud(13,93,5);stud(587,93,5);
+  });
+  return {fittings,screen,base};
+};
+
 window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
   const g=new T.Group();
   g.name='Стенд коллекционных находок';
@@ -119,12 +216,12 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
           float reach=1./(1.+6.*dot(L,L));
           float edge=mix(.22,1.,smoothstep(-.04,.12,inset));
           // A shallow reflector washes the printed tray names and top sign.
-          float front=smoothstep(.204,.25,shelfP.z);
+          float front=smoothstep(.178,.24,shelfP.z);
           float label=front*(y>2.28 ? .60 : (y<.65 ? .13 : .34));
           float nearRail=1.-smoothstep(.0,.105,dy);
           float scatter=edge*reach*(.45+1.6*facing)*step(y,2.251)
             *(1.+.16*nearRail*cos((shelfP.x-leftEnd)*126.));
-          reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.94,.985,1.)*
+          reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(1.,.959,.86)*
             (label+scatter)*shelfPower*smoothstep(.57,.665,y);
         }
       `);
@@ -140,9 +237,14 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
   let seed=19187;function rand(){return ((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);}
   const woodmap=texture(768,256,(c,w,h)=>{c.fillStyle='#987453';c.fillRect(0,0,w,h);for(let i=0;i<8500;i++){const x=rand()*w,y=rand()*h,l=2+rand()**3*210;c.strokeStyle=rand()>.47?`rgba(43,21,14,${rand()*.2})`:`rgba(232,190,113,${rand()*.24})`;c.lineWidth=rand()*1.2+.28;c.beginPath();c.moveTo(x,y);c.bezierCurveTo(x+l*.2,y+.6,x+l*.68,y+Math.sin(y*.05)*2.4,x+l,y+.1);c.stroke();}});
   const wood=mat(0xc59976,{map:woodmap,bumpMap:woodmap,bumpScale:.002}),edge=mat(0x966848,{map:woodmap}),inside=mat(0x856746,{map:woodmap}),honey=mat(0xebbe8b,{map:woodmap});
-  function panel(x,y,z,w,h,draw,parent=g,unlit=false){const map=texture(800,Math.max(80,Math.round(800*h/w)),draw),m=unlit?new T.MeshBasicMaterial({map}):mat(0xffffff,{map});const o=new T.Mesh(new T.PlaneGeometry(w,h),m);o.position.set(x,y,z);o.receiveShadow=!unlit;parent.add(o);return o;}
-  function plaque(x,y,z,w,h,title,bg='#c5b286',fg='#332d22',parent=g){return panel(x,y,z,w,h,(c,W,H)=>{c.fillStyle=bg;c.fillRect(0,0,W,H);c.strokeStyle=fg;c.lineWidth=3;c.strokeRect(9,7,W-18,H-14);c.textAlign='center';c.textBaseline='middle';c.font=`bold ${Math.min(H*.69,W/(title.length*.65))}px monospace`;c.fillStyle=fg;c.fillText(title,W/2,H*.52);},parent);}
-  function rivet(x,y,z,par=g){const o=new T.Mesh(new T.SphereGeometry(.012,8,5),brass);o.position.set(x,y,z);o.scale.z=.4;par.add(o);}
+  function panel(x,y,z,w,h,draw,parent=g){
+    const width=w<.2?192:800;
+    const map=texture(width,Math.round(width*h/w),draw);
+    const o=new T.Mesh(new T.PlaneGeometry(w,h),mat(0xffffff,{map}));
+    o.position.set(x,y,z);o.receiveShadow=true;parent.add(o);
+  }
+  const studGeometry=new T.SphereGeometry(.012,8,5);
+  function rivet(x,y,z,par=g){const o=new T.Mesh(studGeometry,brass);o.position.set(x,y,z);o.scale.z=.4;par.add(o);}
   const shelfX=-.47,left=-1.52,right=.58;
   for(const x of [left,right]){box(x,1.22,0,.088,2.44,.46,wood);box(x,1.24,.247,.097,2.35,.043,honey);for(const y of [.10,.70,1.40,2.34])rivet(x,y,.27);}
   // Individual back panels and shadowed seams show through the empty collection.
@@ -151,11 +253,30 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
     box(shelfX,y,0,w,.063,.51,wood);box(shelfX,y-.013,.253,w,.042,.024,honey);}
   box(shelfX,2.352,0,2.13,.126,.46,wood);
   box(shelfX,2.347,.25,1.49,.116,.016,deep);
-  plaque(shelfX,2.347,.261,1.45,.096,'СТЕНД КОЛЛЕКЦИЙ','#394741','#f0dfb8');
+  const prints=window.PPK_CABINET_PRINTS();
+  // One atlas, with gutters for mipmaps, replaces the individual label draws.
+  const plates=texture(1024,400,c=>{
+    let x=0,y=0,lineHeight=0;
+    for(const entry of prints.fittings){
+      const a=entry.art;
+      if(x+8+a.width>1024){x=0;y+=lineHeight;lineHeight=0;}
+      c.drawImage(a,x+4,y+4);entry.u=x+4;entry.v=y+4;
+      x+=a.width+8;lineHeight=Math.max(lineHeight,a.height+8);
+    }
+  });
+  const enamel=mat(0xffffff,{map:plates,roughness:.52});
+  for(const {x,y,z,w,h,art,u,v} of prints.fittings){
+    const geometry=new T.PlaneGeometry(w,h),uv=geometry.attributes.uv;
+    for(let i=0;i<uv.count;i++){
+      uv.setXY(i,(u+1+uv.getX(i)*(art.width-2))/1024,1-(v+1+(1-uv.getY(i))*(art.height-2))/400);
+    }
+    const label=new T.Mesh(geometry,enamel);
+    label.position.set(x,y,z);label.receiveShadow=true;g.add(label);
+  }
   for(const x of [shelfX-.725,shelfX+.725])rivet(x,2.347,.265);
   for(const x of [left+.06,right-.06])box(x,.040,.01,.11,.08,.43,deep);
   for(let i=0;i<3;i++){const x=-1.16+i*.69;for(const y of [.252,.508]){
-    box(x,y,.014,.671,.236,.450,inside);box(x,y,.245,.640,.205,.024,wood);plaque(x,y+.038,.26,.178,.046,String(i+1).padStart(2,'0')+(y<.3?' Б':' А'));curve([[x-.08,y-.04,.26],[x-.072,y-.04,.29],[x,y-.046,.307],[x+.072,y-.04,.29],[x+.08,y-.04,.26]],.009,brass);}}
+    box(x,y,.014,.671,.236,.450,inside);box(x,y,.245,.640,.205,.024,wood);box(x,y+.038,.261,.209,.071,.013,brass);for(const dx of [-.08,.08])rivet(x+dx,y-.04,.263);curve([[x-.08,y-.04,.26],[x-.072,y-.04,.29],[x,y-.046,.307],[x+.072,y-.04,.29],[x+.08,y-.04,.26]],.009,brass);}}
   // Three continuous, felt-lined ledges can take objects of different widths.
   const slots=window.PPK_CABINET_SLOTS,split=-.125,trayX=-.807,trayWidth=1.31;
   const felt=mat(0x475650,{roughness:1}),rail=mat(0x9a7951,{metalness:.35});
@@ -166,7 +287,17 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
   for(const y of [.98,1.40,1.82]){
     box(trayX,y+.048,.058,trayWidth,.031,.235,felt);
     const backrest=box(trayX,y+.131,-.013,trayWidth,.17,.021,felt);backrest.rotation.x=-.16;
-    box(trayX,y+.058,.18,trayWidth,.044,.018,rail);
+    for(let i=0;i<4;i++){
+      const x=-1.31+i*.331;
+      // Thin brass ears take the cassette edge, leaving its label visible.
+      for(const side of [-1,1]){
+        box(x+side*.139,y+.097,.116,.012,.097,.141,iron);
+        box(x+side*.139,y+.148,.118,.016,.009,.14,rail);
+      }
+      box(x,y+.157,.011,.201,.015,.013,deep);
+      for(let j=0;j<3;j++)box(x,y+.169+j*.021,.003,.191,.005,.014,black);
+    }
+    box(trayX,y+.058,.18,trayWidth,.053,.021,rail);
     for(const x of [trayX-trayWidth/2,trayX+trayWidth/2])box(x,y+.063,.063,.018,.051,.251,rail);
   }
   // A deep record bin with rounded wire hoops and a short bay for VHS cases.
@@ -183,8 +314,21 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
   for(const dx of [-.29,.29]){
     const stop=box(binX+dx,1.99,-.009,.022,.22,.285,iron);stop.rotation.z=-dx*.18;
   }
-  plaque(binX,1.081,.224,.44,.074,'ПЛАСТИНКИ','#5e6050','#f4e0b4');
-  plaque(binX,1.813,.27,.36,.046,'ВИДЕОКАССЕТЫ','#5e6050','#f4e0b4');
+  // Riveted corner guards on the uprights and the top lip of the archive.
+  for(const x of [left,right]){
+    const dir=x===left?1:-1;
+    for(const y of [.093,.630,2.359]){
+      box(x,y,.273,.088,.143,.012,iron);
+      box(x+dir*.103,y,.274,.125,.043,.012,iron);
+      for(const dy of [-.047,.047])rivet(x,y+dy,.282);
+      rivet(x+dir*.138,y,.282);
+    }
+  }
+  for(const x of [.089,.362]){
+    box(x,1.897,.078,.236,.014,.163,iron);
+    box(x,1.907,.169,.226,.018,.021,rail);
+  }
+  for(const x of [-.033,.227,.49])box(x,2.019,.025,.013,.26,.281,iron);
   // Paper in a brass ticket holder on the lowest ledge.
   const memo=group(-.84,.678,.125);memo.rotation.x=-.125;box(0,.126,0,.558,.255,.012,cream,memo);
   panel(0,.126,.008,.548,.246,(c,w,h)=>{
@@ -221,12 +365,54 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
   const tx=1.32;for(const x of [tx-.49,tx+.49])for(const z of [-.119,.28])box(x,.08,z,.075,.16,.075,iron);
   box(tx,.548,.035,1.14,.846,.55,iron);box(tx,.98,.056,1.24,.067,.646,wood);box(tx,.934,.06,1.18,.035,.60,honey);
   for(let i=0;i<3;i++){const y=.28+i*.25;box(tx,y,.319,1.031,.224,.030,deep);box(tx,y,.338,.994,.198,.025,iron);curve([[tx-.11,y+.015,.354],[tx-.11,y+.015,.382],[tx,y+.014,.397],[tx+.11,y+.015,.382],[tx+.11,y+.015,.354]],.011,brass);}
+  // The head and keyboard still share a pick target. Four radiused castings
+  // hold the slanted glass, key wells and a replaceable indicator strip.
   const machine=group(1.47,1.015,.104);machine.rotation.y=-.12;
-  box(0,.055,0,.482,.108,.348,black,machine);box(0,.106,.002,.493,.062,.359,iron,machine);
-  const head=group(0,.244,-.063,machine);head.rotation.x=-.22;box(0,0,0,.455,.276,.131,iron,head);box(0,.004,.067,.418,.241,.027,black,head);
-  panel(0,.004,.084,.380,.205,(c,w,h)=>{c.fillStyle='#112725';c.fillRect(0,0,w,h);c.strokeStyle='#629d89';c.lineWidth=3;c.strokeRect(12,12,w-24,h-24);c.fillStyle='#79bda3';c.font='bold 41px monospace';c.fillText('ТЕРМИНАЛ  /  04',46,87);c.fillStyle='#c1edcc';c.font='bold 74px monospace';c.fillText('ВВОД КОДА',44,216);c.font='31px monospace';c.fillStyle='#82b6a1';c.fillText('> АВТОРИЗАЦИЯ',48,313);for(let i=0;i<h;i+=6){c.fillStyle='rgba(4,14,14,.19)';c.fillRect(0,i,w,2);}},head,true);
-  for(let j=0;j<2;j++)for(let i=0;i<8;i++)box(-.180+i*.051,.145,.071+j*.052,.043,.022,.039,i===7?brass:cream,machine);
-  // The terminal phosphor is self-lit. Its diffuse spill is baked onto the bezel by its emissive text.
+  function casting(y,z,w,h,d,r,m,parent=machine){
+    const p=new T.Shape(),a=w/2-r,b=h/2-r;
+    p.moveTo(-a,b+r);p.lineTo(a,b+r);p.quadraticCurveTo(a+r,b+r,a+r,b);
+    p.lineTo(a+r,-b);p.quadraticCurveTo(a+r,-b-r,a,-b-r);p.lineTo(-a,-b-r);
+    p.quadraticCurveTo(-a-r,-b-r,-a-r,-b);p.lineTo(-a-r,b);p.quadraticCurveTo(-a-r,b+r,-a,b+r);
+    const geo=new T.ExtrudeGeometry(p,{depth:d-.006,bevelSegments:1,bevelThickness:.003,bevelSize:.003,curveSegments:3});
+    const part=new T.Mesh(geo,m);part.position.set(0,y,z-(d-.006)/2);
+    part.castShadow=part.receiveShadow=true;parent.add(part);
+  }
+  function badge(parent,art,y,z,w,h,light){
+    const map=new T.CanvasTexture(art);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+    const finish=light?new T.MeshBasicMaterial({map,toneMapped:false}):mat(0xffffff,{map,emissiveMap:map,emissive:0x65655b});
+    const part=new T.Mesh(new T.PlaneGeometry(w,h),finish);part.position.set(0,y,z);parent.add(part);
+  }
+  casting(.057,.014,.493,.091,.368,.014,black);
+  casting(.090,.017,.508,.080,.383,.017,iron);
+  badge(machine,prints.base,.087,.211,.486,.074,false);
+  const head=group(0,.277,-.062,machine);head.rotation.x=-.22;
+  casting(0,-.013,.493,.307,.163,.028,iron,head);
+  casting(0,.070,.469,.290,.044,.023,black,head);
+  badge(head,prints.screen,0,.093,.451,.274,true);
+  for(const side of [-1,1]){
+    for(let j=0;j<6;j++)box(.247*side,.052-j*.019,-.017,.009,.009,.076,black,head);
+    box(side*.23,.017,.095,.006,.195,.006,brass,head);
+    for(const z of [-.119,.165])box(side*.211,.013,z,.047,.024,.044,black,machine);
+    box(side*.248,.132,.093,.009,.009,.18,brass,machine);
+  }
+  box(0,.131,.118,.47,.008,.163,black,machine);
+  for(let j=0;j<3;j++)for(let i=0;i<9;i++){
+    const x=-.201+i*.050,z=.067+j*.052;
+    box(x,.143,z,.044,.021,.044,i===8?brass:cream,machine);
+    box(x,.155,z,.042,.004,.041,i===8?rail:cream,machine);
+    box(x,.1575,z,.010,.001,.005,deep,machine).castShadow=false;
+  }
+  // So the metal storage pedestal reads separately from the wall in low light.
+  for(const x of [tx-.531,tx+.531]){
+    box(x,.54,.321,.018,.754,.015,iron);
+    for(const y of [.22,.83])rivet(x,y,.329);
+  }
+  for(const y of [.28,.53,.78]){
+    box(tx-.373,y,.354,.17,.073,.018,black);
+    box(tx-.373,y,.365,.148,.053,.010,brass);
+    for(let j=0;j<3;j++)box(tx+.388,y+(j-1)*.025,.353,.152,.012,.009,black);
+    for(const side of [-1,1])rivet(tx+side*.11,y+.015,.358);
+  }
   curve([[1.52,1.1,-.056],[1.55,.99,-.18],[1.88,.85,-.19],[1.97,.59,-.20],[2.05,.50,-.24]],.015,black);
   // Preserve the action pivots while combining hundreds of rigid pieces into
   // material-sized batches. The room uses this same idle shadow map for them.

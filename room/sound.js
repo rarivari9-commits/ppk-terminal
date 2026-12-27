@@ -444,6 +444,8 @@
     const at = ctx.currentTime + .009;
     switch (name) {
       case 'paper': foley('paper',at,.49,.26);break;
+      case 'vhs-play': case 'vhs-pause':
+        stroke(name.slice(4),at,.43,-.23,.89);break;
       case 'deck-play': case 'deck-pause': case 'deck-stop': case 'deck-seek':
         stroke(name.slice(5),at,.43);break;
       case 'deck-knob': case 'knob':

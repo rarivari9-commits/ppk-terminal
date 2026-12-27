@@ -200,6 +200,10 @@ function makeEnvironment(T, scene) {
   box(wc,wb+(wt-wb)*.61,wz-.065,wr-wl,.043,.115,charcoal);
   box(wr-.085,wy-.08,wz+.09,.067,.16,.04,steel);
   rod([wr-.082,wy-.065,wz+.105],[wr-.205,wy-.046,wz+.161],.018,trim);
+  // Keep the entire exterior out of the static room batch so it can be
+  // culled together behind the fully closed, opaque wool drapes.
+  const outdoor=new T.Group();
+  outdoor.name='Window exterior';scene.add(outdoor);
   const landscape=canvas(1024,580,(ctx,w,h)=>{
     const sky=ctx.createLinearGradient(0,0,0,h);
     sky.addColorStop(0,'#536d79');sky.addColorStop(.52,'#94a7ae');sky.addColorStop(1,'#d1d4c9');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
@@ -233,11 +237,11 @@ function makeEnvironment(T, scene) {
     const ground=ctx.createLinearGradient(0,h*.76,0,h);ground.addColorStop(0,'#b6c4c7');ground.addColorStop(1,'#d6d9ce');
     ctx.fillStyle=ground;ctx.beginPath();ctx.moveTo(0,h);for(let x=0;x<=w+3;x+=3)ctx.lineTo(x,h*.84+noise(x/170,28)*32);ctx.lineTo(w,h);ctx.fill();
     for(let i=0;i<2600;i++){
-      const x=rnd()*w,y=rnd()*h;ctx.strokeStyle='rgba(226,238,237,'+(.03+rnd()*.17)+')';
-      ctx.lineWidth=.38+rnd()*.8;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+3+rnd()**3*37,y+1+rnd()*3);ctx.stroke();
+      const x=rnd()*w,y=rnd()*h;ctx.strokeStyle='rgba(226,238,237,'+(.014+rnd()*.065)+')';
+      ctx.lineWidth=.38+rnd()*.8;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+1+rnd()**3*11,y+1+rnd()*3);ctx.stroke();
     }
   });
-  face(wc,wy,-2.57,4.12,2.79,flat(0xe4f1ee,{map:landscape,toneMapped:false}));
+  face(wc,wy,-2.57,4.12,2.79,flat(0xe4f1ee,{map:landscape,toneMapped:false}),outdoor);
   // Two sealed glazing beads bracket the pane. All weather is measured from
   // its outside surface, including the entire thickness of the bank below it.
   const outerGlassZ=wz-.105;
@@ -267,7 +271,7 @@ function makeEnvironment(T, scene) {
     ctx.fillStyle=sheen;ctx.fillRect(0,0,w,h);
   });
   const frostMat=flat(0xe6eef0,{map:frost,transparent:true,depthWrite:false});
-  const glazing=face(wc,wy,outerGlassZ,wr-wl-.083,wt-wb-.072,frostMat,scene);
+  const glazing=face(wc,wy,outerGlassZ,wr-wl-.083,wt-wb-.072,frostMat,outdoor);
   glazing.receiveShadow=false;glazing.renderOrder=1;
   const snowMat=material(0xd3e2df,{roughness:.96,emissive:0x809b9d,emissiveIntensity:.65});
   const bankFrontZ=outerGlassZ-.061, bankDepth=.49;
@@ -285,27 +289,12 @@ function makeEnvironment(T, scene) {
     vp.setY(i,depth>.98?-.09:top);
   }
   snowGeo.computeVertexNormals();
-  mesh(snowGeo,snowMat,wc,wb+.026,bankFrontZ-bankDepth*.5);
+  mesh(snowGeo,snowMat,wc,wb+.026,bankFrontZ-bankDepth*.5,outdoor).castShadow=false;
   box(wc,wb-.055,bankFrontZ-bankDepth*.48,wr-wl+.19,.126,bankDepth+.035,painted);
-  const nFlakes=430;
-  const coords=new Float32Array(nFlakes*6);
-  const offsets=Array.from({length:nFlakes},()=>[rnd(),rnd(),rnd(),rnd()]);
-  const flakesG=new T.BufferGeometry();
-  flakesG.setAttribute('position',new T.BufferAttribute(coords,3).setUsage(T.DynamicDrawUsage));
-  const snowLines=new T.LineSegments(flakesG,new T.LineBasicMaterial({color:0xe2efed,transparent:true,opacity:.40,depthWrite:false}));
-  snowLines.name='Outdoor blizzard';snowLines.frustumCulled=false;snowLines.renderOrder=-1;scene.add(snowLines);
-  function snow(time) {
-    for(let i=0;i<nFlakes;i++){
-      const [a,b,c,d]=offsets[i],speed=.25+.54*c, drift=time*speed+.05*Math.sin(time*.68+b*7);
-      const x=wl+.06+((a+drift)%1)*(wr-wl-.12);
-      const y=wt-.06-((b+drift*.55)%1)*(wt-wb-.12);
-      // Every segment lies beyond both the glass and the face of the drift.
-      const k=i*6,z=outerGlassZ-.34-.26*d,len=(.017+c*c*.076)*(.76+.24*Math.cos(time*.48));
-      coords[k]=x;coords[k+1]=y;coords[k+2]=z;
-      coords[k+3]=Math.min(wr-.06,x+len);coords[k+4]=Math.max(wb+.06,y-len*(.17+b*.23));coords[k+5]=z;
-    }
-    flakesG.attributes.position.needsUpdate=true;
-  }
+  const updateStorm=window.PPKSquall?.makeOutdoor(T,outdoor,wc,wy,outerGlassZ,rnd);
+  const windowOpening=new T.Box3(v3(wl,wb,outerGlassZ),v3(wr,wt,wz+.15));
+  // All movement lives in the shaders, including the near snow.
+  outdoor.traverse(o=>{o.updateMatrix();o.matrixAutoUpdate=false;});
   // Rolled utility conduits, brackets and lines run along the wall above the equipment.
   for(let h of [3.68,3.76]){
     rod([leftWall,h,-1.71],[5.60,h,-1.71],.024,rust);
@@ -724,8 +713,7 @@ function makeEnvironment(T, scene) {
   }
   const interior=window.makeRoomInterior(T,scene,{fixed,box,ball,rod,tube,cylinder,mesh,flat,material,canvas,contact});
   batch(fixed);
-  snow(0);
-  let lastSnow=-1, lastTime=null;
+  let lastTime=null;
   function setCurtainShade(closure){ curtainShade=clamp(Number(closure)||0,0,1); }
   // Window-side dust and warmer particles above the work surface. A single
   // additive draw, independent of resolution. Never cast into the shadow map.
@@ -781,13 +769,13 @@ function makeEnvironment(T, scene) {
     const u=lightModel.rise(t/duration,bulb,on);
     unit.level=move.from+(on-move.from)*u;
   }
-  function update(time,effects=true){
+  function update(time,effects=true,camera=null){
     const animate=effects!==false;
     const dt=lastTime===null?0:clamp(time-lastTime,0,.18);
     lastTime=time;
     // Cold light from the window falls with the actual aperture as the panels meet.
     if(drapes)setCurtainShade(drapes.update(time,effects));
-    interior?.update(time,effects);
+    interior?.update(time,effects,camera);
     warmUp(ceiling,dt,animate);
     ceilingLevel=ceiling.level;
     const opening=1-curtainShade, daylight=opening*.79+opening*opening*.21;
@@ -800,7 +788,11 @@ function makeEnvironment(T, scene) {
     flecks.material.uniforms.age.value=time;
     flecks.material.uniforms.cold.value=daylight;
     flecks.material.uniforms.warm.value=ceilingLevel;
-    if(animate&&daylight>.025&&time-lastSnow>.045 || lastSnow<0){snow(time);lastSnow=time;}
+    // The hem travels slightly longer than the leading rings. Preserve the
+    // backdrop until the last gap closes, but stop the storm at full travel.
+    outdoor.visible=opening>0||!!drapes?.moving;
+    if(outdoor.visible&&camera&&interior?.view)outdoor.visible=interior.view.intersectsBox(windowOpening);
+    if(outdoor.visible)updateStorm?.(time,animate&&opening>.002);
     update.shelfPower.value=ceiling.control*.3+ceilingLevel*.7;
     toggle.rotation.x=(ceiling.control-.5)*1.34;
     const filament=Math.sqrt(ceilingLevel);
@@ -847,6 +839,7 @@ function makeEnvironment(T, scene) {
   update.moving=()=>!!ceiling.motion||!!drapes?.moving||lamps.some(lamp=>!!lamp.motion);
   update.batchStatic=group=>batch(group,group,true);
   update.curtains=drapes;
+  update.windowOpening=windowOpening;
   update.setLighting=setLighting;
   update.setCurtainShade=setCurtainShade;
   update.setCurtains=(closed,instant=false)=>{
@@ -1002,20 +995,43 @@ function makeProps(T, scene) {
   };
   const screen=mesh(tv,screenGeometry(1.31,.76,.041,.10),idleMaterial,-.179,.646,.541);
   screen.castShadow=false; screen.receiveShadow=false; screen.userData.idleMaterial=idleMaterial;
-  // Deep trim, speaker perforations and actual raised channel selectors.
-  const radioPanel=image(180,680,(c,w,h)=>{
-    c.fillStyle='#36382e';c.fillRect(0,0,w,h);
-    c.fillStyle='#252821';c.fillRect(7,357,166,295);
-    for(let y=361;y<648;y+=7){c.fillStyle='#111a18';c.fillRect(10,y,160,3);c.fillStyle='#535244';c.fillRect(11,y+3,160,1.3);}
-    text(c,'КАНАЛ',90,31,13,'#d6cfb1','center');
-    for(let i=0;i<13;i++){const a=(-220+i*21)*Math.PI/180;
-      c.fillStyle='#afa98c'; c.beginPath();c.arc(90+54*Math.cos(a),112+54*Math.sin(a),1.8,0,7);c.fill();
-    }
-    text(c,'ГРОМКОСТЬ',90,206,12,'#d6cfb1','center');
-    text(c,'ЭЛЕКТРОНИКА',90,317,13,'#dfcf9b','center','sans-serif');
-    c.strokeStyle='#726f56';c.strokeRect(3,3,w-6,h-6);
-  });
-  front(tv,.692,.65,.473,.335,1.101,enamel(radioPanel));
+  // The wooden cabinet wraps around a recessed CRT. The nickel rails
+  // and woven speaker stay separate from the curved glass and controls.
+  const vhs=window.PPKVHS;
+  const stock=canvas=>{
+    const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+    const finish=enamel(tex);
+    finish.emissiveMap=tex;finish.emissive.set(0xffffff);finish.emissiveIntensity=.19;
+    return finish;
+  };
+  const lip=m(0xba9d68,.48,.42);
+  const trimWood=m(0x653924,.66);
+  body(tv,.696,.641,.468,.378,1.173,.026,.025,ink);
+  front(tv,.696,.641,.483,.363,1.146,stock(vhs.tuner));
+  body(tv,-.18,.134,.477,1.336,.106,.022,.012,ink);
+  front(tv,-.18,.134,.49,1.322,.094,stock(vhs.badge));
+  for(const x of [-.897,.493,.888])body(tv,x,.637,.468,.012,1.118,.017,.004,lip);
+  for(const y of [.04,1.219]){
+    body(tv,-.009,y,.469,1.774,.011,.014,.003,lip);
+    body(tv,0,y,.19,1.909,.05,.535,.013,trimWood);
+  }
+  for(const y of [.225,1.071]){
+    body(tv,-.18,y,.514,1.207,.009,.012,.002,brass);
+  }
+  for(let n=0;n<12;n++){
+    const y=.141+n*.041;
+    body(tv,.696,y,.489,.29,.012,.014,.002,graphite);
+    body(tv,.696,y+.005,.497,.287,.002,.003,0,brass);
+  }
+  for(const side of [-1,1]){
+    for(const z of [-.059,.345]) body(tv,side*.944,.63,z,.023,1.163,.041,.008,trimWood);
+    for(const y of [.151,1.1])for(const x of [-.863,.863])
+      wheel(tv,x,y,.482,.009,.008,metal);
+  }
+  // Heat slots and case bolts are batched with the shell.
+  for(let i=0;i<34;i++)body(tv,(i-16.5)*.043,1.258,.11,.016,.005,.192,0,rubber);
+  const powerJewel=wheel(tv,.819,.589,.494,.014,.011,glow(0xff9a47));
+  body(tv,.692,.638,.485,.26,.004,.004,0,brass);
   const volume=register("volume",0,0,0);
   tv.add(volume);volume.position.set(.691,.797,.514);
   for(const [y,r] of [[1.019,.078],[.797,.056]]){
@@ -1027,6 +1043,13 @@ function makeProps(T, scene) {
     wheel(tv,.691,y,.483,r*1.22,.023,brass);wheel(tv,.691,y,.514,r,.066,ink);
     wheel(tv,.691,y,.552,r*.75,.012,graphite);
     const mark=body(tv,.691+r*.27,y+r*.39,.563,.008,r*.52,.005,.001,light);mark.rotation.z=-.42;
+  }
+  for(const [dial,x,y,z,r] of [[tv,.691,1.019,.518,.078],[volume,0,0,.004,.056]]){
+    for(let i=0;i<26;i++){
+      const a=i/26*2*Math.PI;
+      const rib=body(dial,x+Math.cos(a)*r,y+Math.sin(a)*r,z,.005,.006,.051,0,bezel);
+      rib.rotation.z=a;
+    }
   }
   for(const x of [-.77,.76]) body(tv,x,.011,.14,.16,.035,.46,.012,rubber);
   for(const side of [-1,1]) for(let j=0;j<10;j++)
@@ -1055,12 +1078,21 @@ function makeProps(T, scene) {
   body(vcr,(shellRight+inletRight)/2,.15,0,shellRight-inletRight,.15,1.026,.01,dark);
   body(vcr,inletX,.15,-.388,inletWidth,.14,.19,.004,rubber);
   for(const x of [-.81,.81]) body(vcr,x,.023,.28,.14,.044,.27,.01,rubber);
-  const vcrFace=image(1024,128,(c,w,h)=>{
-    c.fillStyle='#373c37';c.fillRect(0,0,w,h); c.fillStyle='#60665b';c.fillRect(0,2,w,2);
-    text(c,'ВМ',34,20,17,'#d2ceb7','left','sans-serif','bold');text(c,'ВИДЕОМАГНИТОФОН',79,21,12,'#a3a798');
-    text(c,'VHS',991,25,16,'#d6d7bd','right','sans-serif','bold italic');
-    text(c,'ПИТАНИЕ',62,112,9,'#cbccba');text(c,'ИЗВЛЕЧЬ',469,111,9,'#cbccba');
-  });
+  for(const side of [-1,1]){
+    body(vcr,side*.946,.149,-.005,.035,.23,1.04,.009,ink);
+    for(let k=0;k<16;k++)body(vcr,side*.966,.17,-.37+k*.037,.008,.102,.017,0,rubber);
+    body(vcr,side*.913,.021,-.305,.084,.042,.151,.008,rubber);
+  }
+  for(const y of [.027,.262])body(vcr,0,y,.517,1.895,.009,.013,.002,brass);
+  // Two recessed guide tracks and a pair of flanged feed rollers.
+  for(const side of [-1,1]){
+    const x=inletX+side*.331;
+    body(vcr,x,.099,.311,.049,.015,.405,.003,metal);
+    body(vcr,x,.105,.311,.022,.005,.405,0,ink);
+    wheel(vcr,x,.159,.372,.026,.066,rubber).rotation.x=Math.PI/2;
+    wheel(vcr,x,.192,.372,.024,.006,brass).rotation.x=Math.PI/2;
+    for(const dx of [.009,.025])body(vcr,x+side*dx,.153,.477,.004,.083,.012,0,graphite);
+  }
   const fascia=new T.Shape();
   fascia.moveTo(-.945,.034);fascia.lineTo(.945,.034);fascia.lineTo(.945,.260);fascia.lineTo(-.945,.260);fascia.closePath();
   const cut=new T.Path();
@@ -1069,83 +1101,50 @@ function makeProps(T, scene) {
   const fasciaGeometry=new T.ShapeGeometry(fascia);
   const fasciaPos=fasciaGeometry.attributes.position, fasciaUV=fasciaGeometry.attributes.uv;
   for(let i=0;i<fasciaPos.count;i++)fasciaUV.setXY(i,(fasciaPos.getX(i)+.945)/1.89,(fasciaPos.getY(i)-.034)/.226);
-  mesh(vcr,fasciaGeometry,enamel(vcrFace),0,0,inletZ);
+  mesh(vcr,fasciaGeometry,stock(vhs.trim),0,0,inletZ);
   // The shutter pivots at its upper edge; the cassette travels horizontally under it.
   const door=new T.Group();door.position.set(inletX,inletTop-.004,inletZ-.005);vcr.add(door);
   const doorFace=body(door,0,-.064,0,.704,.127,.007,.004,graphite);
   doorFace.userData.articulated=true;
-  const shutterPrint=image(384,70,(c,w,h)=>{
-    c.fillStyle='#343a34';c.fillRect(0,0,w,h);c.fillStyle='#646b60';c.fillRect(4,3,w-8,2);
-    text(c,'▼',w/2,h*.49,15,'#aeb4a6','center'); c.fillStyle='#202722';c.fillRect(3,h-10,w-6,4);
-  });
-  front(door,0,-.064,.004,.692,.116,enamel(shutterPrint)).userData.articulated=true;
-  for(const x of [inletLeft+.004,inletRight-.004])body(vcr,x,.145,.18,.009,.12,.59,.001,rubber);
-  body(vcr,.37,.152,.527,.422,.101,.018,.005,ink);
-  const counter=image(256,48,()=>{});
-  counter.generateMipmaps=false;counter.minFilter=T.LinearFilter;
-  const timerGlass=front(vcr,.37,.152,.539,.38,.072,lightMat(counter));
-  let shownSecond=-1;
-  function setCounter(seconds){
-    const value=Math.max(0,Math.floor(Number.isFinite(seconds)?seconds:0));
-    if(value===shownSecond)return;
-    shownSecond=value;
-    const h=Math.floor(value/3600), m=Math.floor(value/60)%60, s=value%60;
-    const stamp=h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
-    const c=counter.image.getContext('2d');
-    c.fillStyle='#0c211c';c.fillRect(0,0,256,48);
-    const color='#b2f4cc';
-    text(c,stamp,128,25,39,color,'center','monospace','bold');
-    counter.needsUpdate=true;
+  front(door,0,-.064,.004,.692,.116,stock(vhs.door)).userData.articulated=true;
+  for(const sign of [-1,1]){
+    const pin=wheel(door,sign*.339,-.006,-.001,.008,.023,brass);
+    pin.rotation.y=Math.PI/2;pin.userData.articulated=true;
+    body(vcr,inletX+sign*.362,.15,.519,.01,.151,.01,.002,bezel);
   }
-  setCounter(0);
-  // Two spring-loaded transport keys sit in a common recessed fascia.
-  body(vcr,.763,.148,.522,.338,.109,.015,.008,rubber);
-  const windKeys=[];
-  const restingPrint=new T.Color(0xd4d6b9), engagedPrint=new T.Color(0xffb976);
-  const capZ=.544, stroke=.012;
-  for(const [id,x,direction] of [['rewind',.681,-1],['forward',.845,1]]){
-    const cap=register(id,0,0,0);
-    vcr.add(cap);cap.position.set(x,.148,capZ);
-    const button=body(cap,0,0,0,.147,.083,.027,.008,graphite);
-    button.userData.articulated=true;
-    // Printed geometry stays sharp from oblique angles and at small sizes.
-    const triangles=[];
-    for(const center of [-.0225,.0225]){
-      const left=center-.0175, right=center+.0175, h=.018;
-      if(direction>0)triangles.push(left,-h,0,right,0,0,left,h,0);
-      else triangles.push(right,h,0,left,0,0,right,-h,0);
-    }
-    const geometry=new T.BufferGeometry();
-    geometry.setAttribute('position',new T.Float32BufferAttribute(triangles,3));
-    const print=glow(0xd4d6b9);
-    const glyph=mesh(cap,geometry,print,0,0,.0138);
-    glyph.castShadow=false;glyph.receiveShadow=false;glyph.userData.articulated=true;
-    windKeys.push({cap,print,direction,start:0,target:0,depth:0});
+  const screenLED=vhs.meter(), counter=new T.CanvasTexture(screenLED.canvas);
+  counter.colorSpace=T.SRGBColorSpace;counter.generateMipmaps=false;counter.minFilter=T.LinearFilter;
+  body(vcr,.358,.152,.527,.414,.111,.018,.005,rubber);
+  const timerGlass=front(vcr,.358,.152,.539,.384,.083,lightMat(counter));
+  const switches=vhs.controls(),caps={};
+  for(const id of vhs.faces){
+    const cap=caps[id]=register(id,0,0,0);
+    vcr.add(cap);cap.position.set((vhs.keys[id]-945)*.001,.152,.547);
+    cap.userData.tooltipAnchor=new T.Vector3(0,0,.021);
+    body(cap,0,0,0,.137,.103,.044,.008,id==='vhsEject'?m(0xad4821,.54):graphite).userData.articulated=true;
+    front(cap,0,0,.0225,.131,.094,stock(vhs.caps[id])).userData.articulated=true;
+    body(vcr,cap.position.x,.15,.523,.154,.12,.009,.004,rubber);
   }
-  let windDirection=0, windStarted=0;
-  function updateWindKeys(now){
-    for(const key of windKeys){
-      if(key.depth===key.target)continue;
-      const t=window.PPK_ROOM_MOTION.glide((now-windStarted)/(key.target?90:135),.39);
-      key.depth=key.start+(key.target-key.start)*t;
-      key.cap.position.z=capZ-stroke*key.depth;
-      key.print.color.copy(restingPrint).lerp(engagedPrint,key.depth);
-    }
+  function applyStroke(id,depth){
+    const cap=caps[id];
+    cap.position.z=.547-.022*depth;
+    cap.position.y=.152-.006*depth;
+    cap.rotation.x=(1-depth)*-.091;
   }
+  function setVhsKey(id,down,snap){
+    switches.press(id,down,!snap);
+    if(snap)applyStroke(id,+down);
+  }
+  let windDirection=0;
   function setWindKey(direction,snap=false){
-    const wanted=Math.sign(direction)||0;
-    if(wanted===windDirection&&!snap)return;
-    const now=performance.now();
-    updateWindKeys(now);
-    windDirection=wanted;windStarted=now;
-    for(const key of windKeys){
-      key.start=key.depth;
-      key.target=Number(key.direction===wanted);
-    }
-    if(snap)updateWindKeys(now+135);
+    windDirection=direction;
+    setVhsKey('rewind',direction<0,snap);
+    setVhsKey('forward',direction>0,snap);
   }
-  wheel(vcr,-.872,.078,.532,.009,.009,red);
-  body(vcr,-.028,.063,.531,.055,.017,.015,.003,graphite);
+  function setCounter(media,activity){
+    if(screenLED.update(media,activity,windDirection))counter.needsUpdate=true;
+    powerJewel.material.color.setHex(media&&!media.paused?0x8befb2:0xff9a47);
+  }
   // The runners pass 2 mm above the neighbouring cassette on the bench.
   // Leave 11 mm above the label for the fully raised shutter and its hinge.
   const slot=vcr.localToWorld(new T.Vector3(inletX,.161,inletZ));
@@ -1277,7 +1276,7 @@ function makeProps(T, scene) {
   // Both directions follow the same path. The only motion across the fascia is
   // parallel to the guides, with the tape registered to the deck's rotation.
   const railAxis=new T.Vector3(0,0,1).applyQuaternion(vcr.quaternion);
-  const cradle=slot.clone().addScaledVector(railAxis,.425);
+  const cradle=slot.clone().addScaledVector(railAxis,.377);
   const desks={};
   for(const id of ['tape1','tape2']){
     const tape=objects[id];
@@ -1285,30 +1284,22 @@ function makeProps(T, scene) {
   }
   transport.pickup=id=>{desks[id].hover=objects[id].position.y-desks[id].position.y;};
   transport.poseTape=(id,phase)=>{
-    const tape=objects[id],desk=desks[id],glide=window.PPK_ROOM_MOTION.glide;
+    const tape=objects[id],desk=desks[id];
+    const {reach,lift,gate,offset}=vhs.pose(phase);
     tape.visible=phase<1;
-    // Overlap the lift, turn and approach. The hand levels the leading edge
-    // before contact; the rollers then draw the cassette down the slot axis.
-    if(phase<.59){
-      const t=phase/.59,reach=glide((t-.085)/.83,.41);
-      const lift=glide(t/.48,.42),lower=glide((t-.46)/.54,.4);
+    if(phase<.36){
+      // Stay above the other cassette until both runners align with the mouth.
       tape.position.lerpVectors(desk.position,cradle,reach);
-      tape.position.y=T.MathUtils.lerp(desk.position.y+desk.hover,cradle.y+.151,lift)-.151*lower;
-      tape.position.z+=.048*(lift-lower);
+      tape.position.y=desk.position.y+desk.hover+(cradle.y-desk.position.y-desk.hover)*reach+.188*lift;
+      tape.position.z+=.029*lift;
       tape.quaternion.slerpQuaternions(desk.rotation,vcr.quaternion,reach);
-      tape.rotateX(.088*(lift-lower));
-      tape.rotateZ((id==='tape1'?.055:-.048)*(lift-lower));
-      return 0;
+      tape.rotateX(.13*lift);tape.rotateZ((id==='tape1'?.06:-.055)*lift);
+    }else{
+      desk.hover=0;
+      tape.quaternion.copy(vcr.quaternion);
+      tape.position.copy(slot).addScaledVector(railAxis,offset);
     }
-    desk.hover=0;
-    tape.quaternion.copy(vcr.quaternion);
-    const offset=T.MathUtils.lerp(.425,-.425,glide((phase-.59)/.41,.29));
-    tape.position.copy(slot).addScaledVector(railAxis,offset);
-    // The intake cam starts lifting the shutter just before the leading
-    // edge reaches it. The spring waits for the entire sweep to clear.
-    const opening=1.558*glide((.386-offset)/.291,.335);
-    const trailingClearance=glide((offset+.423)/.120,.30);
-    return opening*trailingClearance;
+    return 1.568*gate;
   };
   // Portable set with a steel liner, separately hinged door, spring keys,
   // knurled dial and vented end caps. Static pieces join the normal batch.
@@ -1624,6 +1615,7 @@ function makeProps(T, scene) {
       const combined=mesh(group,g,list[0].material,0,0,0);combined.castShadow=list[0].castShadow;combined.receiveShadow=list[0].receiveShadow;
     }
   }
+  batch(volume);
   for(const group of Object.values(objects))batch(group);
   fitTransport();
   // Small phosphor spill bridges the self-lit glass and the metal beneath it.
@@ -1632,7 +1624,7 @@ function makeProps(T, scene) {
   const phosphorSample=[.49,.90,.84,2.35,0,0];
   const termSpill=new T.PointLight(0x8eb389,0,1.3,2);scene.add(termSpill);termSpill.position.set(1.16,1.57,.28);
   function update(time,effects=true,video=null){
-    updateWindKeys(performance.now()+(effects?0:135));
+    switches.update(applyStroke);
     audioTransport();
     if(radioFace.update())deckMap.needsUpdate=true;
     idlePhase.value=effects?time:0;idlePower.value=effects?1:0;
@@ -1651,9 +1643,9 @@ function makeProps(T, scene) {
     spill.intensity=phosphorSample[3];
   }
   function moving(){
-    return windKeys.some(key=>key.depth!==key.target)||buttons.some(part=>part.depth!==Number(part.pressed));
+    return switches.moving();
   }
-  return {objects,screen,setBoot,terminalScreen,slot,transport,setWindKey,screenLight:spill,update,moving};
+  return {objects,screen,setBoot,terminalScreen,slot,transport,setWindKey,setVhsKey,screenLight:spill,update,moving};
 }
 
 function startInteractiveRoom() {
@@ -1837,7 +1829,7 @@ function startInteractiveRoom() {
   function nearbyWindKey(x,y,pointerType){
     const padding=pointerType==='touch'?12:3;
     let nearest=null, distance=Infinity;
-    for(const id of ['rewind','forward']){
+    for(const id of window.PPKVHS.faces){
       const [l,t,r,b]=bounds(id);
       if(x<l-padding || x>r+padding || y<t-padding || y>b+padding)continue;
       const d=Math.hypot(x-(l+r)/2,y-(t+b)/2);
@@ -1865,7 +1857,7 @@ function startInteractiveRoom() {
       while(node){
         if(node===objects.evo)return null;
         if(node.userData.action){
-          if(!game.canInteract(node.userData.action))return null;
+          if(travel[node.userData.action]>0||!game.canInteract(node.userData.action))return null;
           if(node===objects.radio){
             // Extend the small key faces a little onto the surrounding
             // blank fascia. Never steal the handle, speaker or end panels.
@@ -1883,7 +1875,7 @@ function startInteractiveRoom() {
             objects.vcr.worldToLocal(deckPoint.copy(hit.point));
             // Extend the small keys over adjacent blank fascia, keeping the
             // display, cassette flap and side panels independently accessible.
-            if(deckPoint.x>.584 && deckPoint.z>.51){
+            if(deckPoint.z>.51){
               return nearbyWindKey(x,y,pointerType)||'vcr';
             }
           }
@@ -1892,6 +1884,9 @@ function startInteractiveRoom() {
         node=node.parent;
       }
     }
+    // The projected network can cover the cord. Keep the exposed part
+    // of the window usable too, after testing objects in front of it.
+    if(!cabinetOpen&&!bayOpen&&objects.curtains&&ray.ray.intersectsBox(updateRoom.windowOpening))return 'curtains';
     return null;
   }
   // Multiple mouse samples may arrive before the next paint. Keep picking
@@ -1975,7 +1970,7 @@ function startInteractiveRoom() {
     const moved=touch && Math.hypot(e.clientX-released.x,e.clientY-released.y)>released.slop;
     // A key sinks into its socket while held. Keep the original pick on
     // a stationary click even if its own mesh has moved out of the ray.
-    const latched=released.id?.startsWith('deck-')&&Math.hypot(e.clientX-released.x,e.clientY-released.y)<5;
+    const latched=(released.id?.startsWith('deck-')||window.PPKVHS.faces.includes(released.id))&&Math.hypot(e.clientX-released.x,e.clientY-released.y)<5;
     if(!released.drag&&!moved&&released.id&&!game.blocked()&&!bayMove&&!cabinetMove&&
        (touch||latched||isEvoKey(released.id)||getHit(e.clientX,e.clientY,e.pointerType)===released.id))game.release(released.id);
     else game.cancel();
@@ -2029,6 +2024,7 @@ function startInteractiveRoom() {
     const glass=id==='tv'?screen:id==='terminal'?props.terminalScreen:null;
     if(glass) glass.getWorldPosition(anchorPoint);
     else if(id==='vcr')anchorPoint.copy(slot);
+    else if(id==='curtains'&&evoAccepted)anchorPoint.set(-.82,3.18,-1.37);
     else if(object.userData.tooltipAnchor)anchorPoint.copy(object.userData.tooltipAnchor).applyMatrix4(object.matrixWorld);
     else object.getWorldPosition(anchorPoint);
     anchorPoint.project(camera);
@@ -2174,7 +2170,7 @@ function startInteractiveRoom() {
   const travel={tape1:0,tape2:0};
   let motorRunning=false,lastMotorTime=0;
   function insert(id,animate=true) {
-    if(id===inserted&&(animate||!motorRunning))return;
+    if(id===inserted&&(animate||!motorRunning))return 0;
     inserted=id;changed=true;
     if(!animate||!effects){
       for(const key of Object.keys(travel)){
@@ -2188,16 +2184,18 @@ function startInteractiveRoom() {
     }
     if(id&&!travel[id])props.transport.pickup(id);
     lastMotorTime=performance.now();motorRunning=true;
+    const outgoing=Object.keys(travel).find(key=>key!==id&&travel[key]>0);
+    return (outgoing?travel[outgoing]*timing.vhsOutMs:0)+(id?(1-travel[id])*timing.vhsInMs:0);
   }
+  const returningTape=()=>inserted!=='tape1'&&travel.tape1>0?'tape1':inserted!=='tape2'&&travel.tape2>0?'tape2':null;
   function updateDeck(now) {
-    props.transport.setTime(video?.currentTime||0);
-    if(!motorRunning)return;
+    if(!motorRunning){props.transport.setTime(video,null);return;}
     let remaining=Math.max(0,(now-lastMotorTime)/1000);
     lastMotorTime=Math.max(lastMotorTime,now);
     // Retract the previous tape completely before moving its replacement.
     // A new command reverses the in-flight tape along the same physical path.
     while(remaining>0){
-      const outgoing=Object.keys(travel).find(key=>key!==inserted&&travel[key]>0);
+      const outgoing=returningTape();
       const key=outgoing||inserted;
       if(!key||(!outgoing&&travel[key]>=1)){motorRunning=false;break;}
       const target=outgoing?0:1, duration=(outgoing?timing.vhsOutMs:timing.vhsInMs)*.001;
@@ -2211,6 +2209,7 @@ function startInteractiveRoom() {
       if(travel[key]===target||Math.floor(travel[key]*3)!==Math.floor(previous*3))
         renderer.shadowMap.needsUpdate=true;
     }
+    props.transport.setTime(video,motorRunning?(returningTape()?'▲':'▼'):null);
   }
   // Define a rail from the last rendered pose, not the last input event.
   // Panning and reframing are independent of distance along the rail. Looking
@@ -2285,6 +2284,13 @@ function startInteractiveRoom() {
     return view.fov;
   }
   function viewFor(id) {
+    if(id==='intake'){
+      // Keep both the mouth and the cartridge in frame at narrow aspects.
+      const offset=Math.max(.76,1.355/camera.aspect)/Math.tan(T.MathUtils.degToRad(camera.fov*.5));
+      goalAim.set(-.751,1.46,.318);
+      goalEye.set(-.751+.112*offset,1.46+.263*offset,.535+offset);
+      return;
+    }
     const glass=id==='tv'?screen:id==='evoScreen'?objects.evoScreen:props.terminalScreen;
     if(!id||!glass)return;
     glass.getWorldPosition(goalAim);
@@ -2295,11 +2301,12 @@ function startInteractiveRoom() {
     const distance=halfHeight/Math.tan(T.MathUtils.degToRad(camera.fov/2));
     goalEye.copy(goalAim).addScaledVector(facing,distance*1.13);
   }
+  let intakeAngle=0;
   function setShot(id,duration=0) {
     if(shot?.finish)shot.finish();
     return new Promise(finish=>{
-      shot={...rail(Math.max(0,duration)),id,finish};
-      if(id){
+      shot={...rail(Math.max(0,duration)),id,finish,fromIntake:intakeAngle};
+      if(id&&id!=='intake'){
         const glass=id==='tv'?screen:id==='evoScreen'?objects.evoScreen:props.terminalScreen;
         shot.bearing=id==='evoScreen'?
           camera.position.clone().sub(glass.getWorldPosition(axis)).normalize():
@@ -2377,6 +2384,7 @@ function startInteractiveRoom() {
     if(shot){
       viewFor(shot.id);
       const u=effects&&shot.duration?timing.track((now-shot.start)/shot.duration):1;
+      intakeAngle=T.MathUtils.lerp(shot.fromIntake,Number(shot.id==='intake'),u);
       if(u<1)follow(shot,u,true);
       else{
         camera.position.copy(goalEye);target.copy(goalAim);
@@ -2532,12 +2540,13 @@ function startInteractiveRoom() {
     advanceEvo(now);
     if(video){updateTitle();updateCaptions();}
     station.setScreenHover(levels.evoLCD);
-    window.PPKEvoProjection?.setCabinet(cabinetProgress);
+    // As with the shelf, let the projection follow its lens out of frame.
+    window.PPKEvoProjection?.setCabinet(Math.max(cabinetProgress,.29*intakeAngle));
     station.update(time,effects,camera,cabinetProgress<.8,bayProgress);
     // The full station is still searchable from the desk. Cull it as a
     // group when the camera is reading the cabinet on the opposite wall.
     objects.evo.visible=objects.dataCup.visible=cabinetProgress<.8;
-    updateRoom(time,effects); props.update?.(time,effects,video);
+    updateRoom(time,effects,camera); props.update?.(time,effects,video);
     renderer.toneMappingExposure=updateRoom.exposure;
     try {renderer.render(scene,camera);} catch {useBakedRoom();return;}
     if(!started)sampleAfter=performance.now()+2000;
@@ -2579,7 +2588,8 @@ function startInteractiveRoom() {
       if(!started||!effects)objects.volume.rotation.z=dialAngle;
       changed=true;
     },
-    setWindKey:direction=>{props.setWindKey(direction,!effects);changed=true;},
+    setWindKey:direction=>{props.setWindKey(direction,!effects);changed=true;schedule();},
+    setVhsKey(id,down){props.setVhsKey(id,down,!effects);changed=true;schedule();},
     setEffects:value=>{
       effects=!!value;
       if(!effects){

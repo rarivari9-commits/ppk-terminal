@@ -123,7 +123,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   // The photographed pick map contains detached fragments on the TV base.
   // Expanding that entire box for touch made most of the screen a dial.
   const objects={...layout.objects,volume:[801,405,28,25],radio:[157,509,178,106],
-    audio1:[687,648,89,26],audio2:[280,635,97,26],audio3:[176,630,94,24]};
+    audio1:[687,648,89,26],audio2:[280,635,97,26],audio3:[176,630,94,24],
+    vhsEject:[499,588,30,24],vhsPlay:[680,596,30,23],rewind:[802,601,31,24],forward:[835,602,31,24]};
+  const vhs=window.PPKVHS,transportKeys=vhs.controls(),tapeMeter=vhs.meter();
+  let dialLevel=.5;
   const radio=window.PPKRadio.face();
   const layer = document.createElement('canvas');
   layer.setAttribute('aria-hidden', 'true');
@@ -151,6 +154,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   const pickMap=new Uint8Array(pickWidth*pickHeight);
   const silhouettes={};
   const makePath=()=>typeof Path2D==='function'?new Path2D():null;
+  const paintSquall=window.PPKSquall?.makePlate(ctx);
   const windowMask=makePath();
   if(windowMask)for(const rect of layout.windowPanes)windowMask.rect(...rect);
   const acceptedPickMap=new Uint8Array(pickMap.length),acceptedShapes={};
@@ -194,7 +198,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   ] : null;
   const tapeNames = ['tape1', 'tape2'];
   let currentBounds, vw, vh, dpr, view, overview;
-  let shot=null, shotMove=null, boot=false, bootStart=0, raf=0;
+  let intakeAngle=0,shot=null, shotMove=null, boot=false, bootStart=0, raf=0;
   const travel=[];
   const bootCanvas=document.createElement('canvas');
   bootCanvas.width=384;bootCanvas.height=256;
@@ -276,6 +280,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       return {scale,x:vw*.5-lens[0]*scale,y:y-lens[1]*scale};
     }
     if(inBay && bayFraming)return {...bayFraming};
+    if(id==='intake'){
+      const scale=Math.min(vw/548,vh/308,overview.scale*3.1);
+      return {x:vw/2-627*scale,y:vh/2-540*scale,scale};
+    }
     const r=id==='tv'?layout.screen:id==='terminal'?layout.terminalScreen:null;
     if(!r)return {...overview};
     const scale=Math.max(overview.scale*1.22,Math.min(vw*.91/r[2],vh*.80/r[3],overview.scale*4.2));
@@ -284,6 +292,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function finishShot(){
     if(!shotMove)return;
     const move=shotMove;shotMove=null;clearTimeout(move.timer);
+    intakeAngle=Number(shot==='intake');
     view=targetView(shot);move.resolve();refresh();
   }
   function setShot(id,duration=0){
@@ -291,9 +300,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const from=inBay&&!shot&&!shotMove?bayFraming:view;
     if(shotMove){const old=shotMove;clearTimeout(old.timer);shotMove=null;old.resolve();}
     shot=id;
-    if(!duration||!effects||suspended||document.hidden){view=targetView(id);refresh();return Promise.resolve();}
+    if(!duration||!effects||suspended||document.hidden){intakeAngle=Number(id==='intake');view=targetView(id);refresh();return Promise.resolve();}
     return new Promise(resolve=>{
-      shotMove={from:{...from},to:targetView(id),start:performance.now(),duration,resolve,
+      shotMove={fromIntake:intakeAngle,from:{...from},to:targetView(id),start:performance.now(),duration,resolve,
         timer:setTimeout(finishShot,duration+40)};
       refresh();
     });
@@ -302,6 +311,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(!shotMove)return;
     const p=clamp((t-shotMove.start)/shotMove.duration,0,1);
     const k=timing.track(p),{from,to}=shotMove;
+    intakeAngle=lerp(shotMove.fromIntake,Number(shot==='intake'),k);
     const ratio=to.scale/from.scale,scale=from.scale*Math.pow(ratio,k);
     const a=Math.abs(ratio-1)<.001?k:(scale-from.scale)/(to.scale-from.scale);
     view={x:from.x+(to.x-from.x)*a,y:from.y+(to.y-from.y)*a,scale};
@@ -344,16 +354,34 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.drawImage(bootCanvas,...layout.terminalScreen);
       ctx.restore();
     }
-    const key=layout.windKeys?.[windKey],deckImage=lastState?.sprites;
-    if(key && deckImage && hasImage(deckImage))ctx.drawImage(deckImage,key[0],key[1],key[4],key[5],key[2],key[3],key[4],key[5]);
-    if(video && layout.clockQuad) {
-      const [tl,tr,bl]=layout.clockQuad, sec=Math.floor(video.currentTime||0);
-      const reading=[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map((v,i)=>i?String(v).padStart(2,'0'):v).join(':');
-      ctx.save();ctx.transform((tr[0]-tl[0])/240,(tr[1]-tl[1])/240,(bl[0]-tl[0])/48,(bl[1]-tl[1])/48,...tl);
-      ctx.fillStyle='#0c211c';ctx.fillRect(0,0,240,48);
-      ctx.font='bold 39px monospace';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#b2f4cc';ctx.fillText(reading,120,25);
-      ctx.restore();
+  }
+  // The knobs, channel markings and grille share the CRT's projected face.
+  const dial=document.createElement('canvas');
+  dial.width=dial.height=184;
+  {
+    const g=dial.getContext('2d');g.translate(92,92);
+    for(const [r,tone] of [[91,'#101210'],[85,'#a69b83'],[81,'#363730'],[65,'#131816'],[60,'#4e4f43'],[56,'#2c302b']]){
+      g.beginPath();g.arc(0,0,r,0,Math.PI*2);g.fillStyle=tone;g.fill();
     }
+    for(let i=0;i<42;i++){g.rotate(Math.PI/21);g.fillStyle='#141812';g.fillRect(-2,67,4,14);}
+    g.fillStyle='#ddd0ac';g.fillRect(-5,-81,10,49);
+  }
+  function drawTuner(bits){
+    if(!onDesk(495,311,383,268))return;
+    ctx.save();ctx.transform(.191,.004,.004,.211,780,329);
+    ctx.drawImage(vhs.tuner,0,0);
+    for(const [y,r,a] of [[190,90,.33],[418,66,4.76*(dialLevel-.5)]]){
+      ctx.save();ctx.translate(180,y);ctx.rotate(a);
+      ctx.drawImage(dial,-r,-r,2*r,2*r);ctx.restore();
+    }
+    if(!(bits&5)){ctx.fillStyle='#03080369';ctx.fillRect(0,0,360,1180);}
+    ctx.restore();
+    ctx.save();ctx.transform(.219,.007,.003,.218,514,540);
+    ctx.drawImage(vhs.badge,0,0);ctx.restore();
+    ctx.save();clipOutline(layout.screenOutline);
+    const shine=ctx.createLinearGradient(527,362,611,512);
+    shine.addColorStop(0,'#e1fff712');shine.addColorStop(.48,'#ecfff807');shine.addColorStop(1,'#ffffff00');
+    ctx.fillStyle=shine;ctx.fillRect(492,342,298,213);ctx.restore();
   }
   function frameIndex(id,t) {
     const m=travel.find(move=>move.id===id);
@@ -451,29 +479,48 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     await new Promise(resolve=>requestAnimationFrame(t=>{paint(t);resolve();}));
   }
   function drawTapes(t,state){
-    const sorted=travel.length?tapeNames.slice().sort((a,b)=>Number(travel.some(m=>m.id===a))-Number(travel.some(m=>m.id===b))):tapeNames;
-    for(const id of sorted){
-      const pose=frameIndex(id,t),frames=layout.transport[id];
-      if(pose>=1||!frames)continue;
-      const {glide}=timing;
-      // Re-register the four free-flight poses from the photographed strip.
-      // Only move the shell. Frames that include the deck flap stay on its axis.
-      if(pose<.59&&frames.length===32){
-        const t=pose/.59,reach=glide((t-.085)/.83,.41);
-        const up=glide(t/.48,.42),down=glide((t-.46)/.54,.4);
-        const at=i=>frames[0][i]+(frames[7][i]-frames[0][i])*up+
-          (frames[15][i]-frames[7][i])*reach+(frames[19][i]-frames[15][i])*down;
-        const x=at(2),y=at(3),w=at(4),h=at(5);
-        const f=frames[Math.round(t*19)];
-        if(onDesk(x,y,w,h))ctx.drawImage(state.sprites,f[0],f[1],f[4],f[5],x,y,w,h);
-      }else{
-        const k=frames.length===32?19+12*(pose-.59)/.41:pose*(frames.length-1);
-        const a=Math.floor(k),f=frames[a],next=frames[a+1];
-        if(!f)continue;
-        const u=k-a;
-        const x=f[2]+(next?next[2]-f[2]:0)*u,y=f[3]+(next?next[3]-f[3]:0)*u;
-        if(onDesk(x,y,f[4],f[5]))ctx.drawImage(state.sprites,f[0],f[1],f[4],f[5],x,y,f[4],f[5]);
+    if(!state||!onDesk(370,488,523,190))return;
+    const first=travel[0],phase=first?frameIndex(first.id,t):0;
+    const gate=first?vhs.pose(phase).gate:0;
+    ctx.save();ctx.transform(.199,.0085,.004,.201,495,579);
+    ctx.drawImage(vhs.trim,0,0);
+    if(gate>0){
+      for(const x of [203,860]){
+        ctx.fillStyle='#857d67';ctx.fillRect(x,136,35,10);
+        ctx.fillStyle='#242824';ctx.fillRect(x+4,84,25,48);
       }
+    }
+    ctx.drawImage(vhs.door,196,44,704,Math.max(7,122*Math.cos(1.568*gate)));
+    transportKeys.update(()=>{},t);
+    for(const {id,depth} of transportKeys.strokes){
+      const x=vhs.keys[id];
+      ctx.fillStyle='#1a1914';ctx.fillRect(x-66,65,132,90);
+      ctx.drawImage(vhs.caps[id],x-66+depth*4,48+depth*14,132-depth*8,98-depth*13);
+    }
+    ctx.fillStyle=(state.bits&5)?'#12100930':'#080a0977';ctx.fillRect(0,0,1890,226);
+    tapeMeter.update(video,first?(first.to?'▼':'▲'):null,windKey==='forward'?1:windKey?-1:0);
+    ctx.drawImage(tapeMeter.canvas,1110,49,388,94);
+    ctx.restore();
+    if(!hasImage(state.sprites))return;
+    // Keep the cassette continuous even on a 120 Hz display. Only the free
+    // shell is sampled from the atlas. The fixed slot lip occludes its back.
+    for(const id of tapeNames)if(id!==(first?.id||inserted)){
+      const [u,v,x,y,w,h]=layout.transport[id][0];
+      ctx.drawImage(state.sprites,u,v,w,h,x,y,w,h);
+    }
+    if(first&&phase<1){
+      const id=first.id,p=phase;
+      const [u,v,x,y,w,h]=layout.transport[id][0];
+      const {reach,lift,offset}=vhs.pose(p);
+      const dx=.377-offset;
+      const left=x+(491-x)*reach+dx*95,top=y+(605-y)*reach-lift*56-dx*66;
+      ctx.save();
+      if(p>=.34){
+        ctx.beginPath();ctx.moveTo(359,584);ctx.lineTo(673,598);
+        ctx.lineTo(676,616);ctx.lineTo(700,675);ctx.lineTo(359,675);ctx.closePath();ctx.clip();
+      }
+      ctx.drawImage(state.sprites,u,v,w,h,left,top,w+(156-w)*reach-dx*10,h+(39-h)*reach-dx*6);
+      ctx.restore();
     }
   }
   // The plates include steady illumination. Add only the changing bloom
@@ -513,7 +560,6 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       const [sx,sy,x,y,w,h]=patch;
       if(onDesk(x,y,w,h))ctx.drawImage(bundle.station,sx,sy,w,h,x,y,w,h);
     }
-    drawTapes(t,bundle);
     if(!hasImage(bundle.detail) || !effects)return;
     const phase=Math.floor(t/86)%(2*layout.flutterFrames-2);
     const fi=Math.min(phase,2*layout.flutterFrames-2-phase);
@@ -613,6 +659,40 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     refresh();
   }
+  // The baked fan and cloth already move in the detail atlas. Add the two
+  // rigid, foreshortened enamel trims once, on top of any lighting blend.
+  let heaterTrim;
+  function drawHeaterTrim(){
+    if(!onDesk(1490,542,362,334)||!window.paintHeaterTrim)return;
+    if(!heaterTrim){
+      heaterTrim=document.createElement('canvas');
+      heaterTrim.width=362;heaterTrim.height=334;
+      const c=heaterTrim.getContext('2d');
+      // Fixed jacket vents and incandescent pilot, matched to the same plate.
+      c.save();c.translate(318,116);c.rotate(-.05);
+      for(let j=0;j<6;j++){
+        c.translate(2-j*.19,7.3);
+        c.fillStyle='#080402c9';c.fillRect(0,0,27,2);
+        c.fillStyle='#8a26094d';c.fillRect(-1,-1,26,1);
+        c.fillStyle='#b7411e77';c.fillRect(-1,-1,2,2);
+      }
+      c.restore();
+      const pilot=c.createRadialGradient(233,28,2,233,28,8);
+      pilot.addColorStop(0,'#ffb566');pilot.addColorStop(.38,'#ff6a1a48');pilot.addColorStop(1,'#ff610000');
+      c.fillStyle=pilot;c.fillRect(225,20,16,16);
+      c.setTransform(.465,.107,-.072,.467,166,168);
+      c.translate(-300,-300);window.paintHeaterTrim(c,-25);
+      // The ribbons pass in front of the rim. Feather two notches at their
+      // fixed tie points so their baked animation stays in the foreground.
+      c.resetTransform();c.globalCompositeOperation='destination-out';
+      for(const [x,y] of [[104,54],[255,81]]){
+        const shade=c.createRadialGradient(x,y,7,x,y,18);
+        shade.addColorStop(0,'#000');shade.addColorStop(1,'#0000');
+        c.fillStyle=shade;c.fillRect(x-18,y-18,36,36);
+      }
+    }
+    ctx.drawImage(heaterTrim,1490,542);
+  }
   function advanceEnvironment(t){
     if(curtainMove){
       const m=curtainMove;
@@ -645,7 +725,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function snow(t) {
     const r = layout.window;
-    if (!effects || curtainAmount>=.995 || !r || !layout.windowPanes?.length || !onDesk(...r)) return;
+    if (!r || !layout.windowPanes?.length || !onDesk(...r)) return;
     const [x,y,w,h] = r;
     ctx.save();
     if(windowMask)ctx.clip(windowMask);
@@ -655,19 +735,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       // must stay behind the nearer fabric even as the strip frames dissolve.
       const steps=layout.curtainStrip.steps;
       const covered=Math.min(1,Math.ceil(curtainAmount*steps)/steps+.035);
+      if(covered===1){ctx.restore();return;}
       ctx.beginPath();ctx.rect(x+w*covered*.5,y,w*(1-covered),h);ctx.clip();
     }
-    ctx.strokeStyle = 'rgba(224,241,251,.3)';
-    ctx.lineWidth = .85;
-    ctx.beginPath();
-    for (let i = 0; i < 55; i++) {
-      const p = 0.5+(i%7)/9;
-      const px = x + ((i*41 + t*.19*p) % w);
-      const py = y + ((i*63 + t*.042*p) % h);
-      ctx.moveTo(px,py);
-      ctx.lineTo(px-6*p,py-1.3*p);
-    }
-    ctx.stroke();
+    paintSquall?.(t*.001,x,y,w,h);
     ctx.restore();
   }
   let stationAtlas;
@@ -907,22 +978,19 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     // The old EVO photograph predates the recorder. Its display, transport
     // and tape have to stay live even through the approach to the station.
     drawBayRadio(b.bits);
-    if(backdrop)return;
-    drawStation(ctx,b,t);
-    projectLens(f.x+bayLens[0]*f.scale,f.y+bayLens[1]*f.scale,f.scale/bayFraming.scale,1);
-    if(effects && !(b.bits&8) && bayWindow){
+    if(effects && !curtainClosed && !(b.bits&8) && bayWindow &&
+       f.x+f.scale*bayWindow[0]<vw && f.x+f.scale*bayWindow[2]>0 &&
+       f.y+f.scale*bayWindow[1]<vh && f.y+f.scale*bayWindow[3]>0){
       ctx.save();
       if(bayWindowMask)ctx.clip(bayWindowMask);
       else{ctx.beginPath();for(const pane of bayPanes)ctx.rect(...pane);ctx.clip();}
       const [l,top,r,bottom]=bayWindow,sw=Math.max(1,r-l),sh=Math.max(1,bottom-top);
-      ctx.strokeStyle='rgba(221,240,252,.31)';ctx.lineWidth=.8;ctx.beginPath();
-      for(let i=0;i<18;i++){
-        const speed=.55+i%5*.15;
-        const x=l+(i*47+t*.154*speed)%sw,y=top+(i*63+t*.047*speed)%sh;
-        ctx.moveTo(x,y);ctx.lineTo(x-5.2*speed,y-1.4*speed);
-      }
-      ctx.stroke();ctx.restore();
+      paintSquall?.(t*.001,l,top,sw,sh);
+      ctx.restore();
     }
+    if(backdrop)return;
+    drawStation(ctx,b,t);
+    projectLens(f.x+bayLens[0]*f.scale,f.y+bayLens[1]*f.scale,f.scale/bayFraming.scale,1);
     if(effects && bayLayout.flame && (b.bits&1))wickLight(t,...bayLayout.flame,2);
     const rect=bayBox(selected);
     if(rect && !bayAudio[selected] && !deckAreas[selected] && !stationMotion && !focused && selected!=='evoScreen' && !keys.includes(selected)){
@@ -1040,6 +1108,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function paintRoom(t,cabinetPan=0) {
     if(!ctx)return;
+    if(!cabinetPan)window.PPKEvoProjection.setCabinet(.29*intakeAngle);
     if(stationMotion){
       const m=stationMotion,k=clamp((t-m.start)/m.duration,0,1);
       // The cup cannot leave the desk while the approach view still
@@ -1294,9 +1363,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function drawHome(t,framing) {
     ctx.translate(framing.x, framing.y);
     ctx.scale(framing.scale, framing.scale);
-    advanceEnvironment(t);
+    advanceEnvironment(t);drawHeaterTrim();
     for(let i=travel.length-1;i>=0;i--)if(t>=travel[i].start+travel[i].duration)travel.splice(i,1);
-    snow(t);drawScreen(t);drawRadio();drawAudio();
+    if(effects&&curtainAmount<.995)snow(t);
+    drawScreen(t);drawTuner(displayBits);drawTapes(t,lastState);drawRadio();drawAudio();
     const selectedBox=homeBox(selected);
     if (selectedBox && selected !== inserted && !focused && !keys.includes(selected)) {
       const [x,y,w,h] = selectedBox;
@@ -1320,7 +1390,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function loop(t){
     raf=0;
     if(document.hidden||suspended)return;
-    const motion=window.PPKRadio.operating()||cabinet.busy()||bayMoving||bayLightFade||stationMotion||shotMove||(!inBay&&(travel.length||curtainMove||lightFade));
+    const motion=window.PPKRadio.operating()||cabinet.busy()||bayMoving||bayLightFade||stationMotion||shotMove||(!inBay&&(travel.length||transportKeys.moving()||curtainMove||lightFade));
     const live=motion||(!inBay&&!video?.paused&&video)||effects;
     const step=motion?0:video&&!video.paused?1000/30:1000/20;
     if(dirty || t-lastDraw>=step-.5){
@@ -1395,6 +1465,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       if(stationControls.includes(id))id=null;
       id=ids[acceptedPickMap[index]-1]||id;
     }
+    if(!id){
+      const [left,top,w,h]=layout.window;
+      if(x>=left&&x<left+w&&y>=top&&y<top+h)return 'curtains';
+    }
     if(!id&&closedMask[index]&&curtainAmount>.03){
       const [l,,dw]=layout.window;
       if(x<l+dw*curtainAmount*.52 || x>l+dw*(1-curtainAmount*.52))id='curtains';
@@ -1405,11 +1479,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         if(a && Math.hypot(a[0]-x,a[1]-y) < (e.pointerType==='touch'?13:4)/view.scale) return label;
       }
     }
-    if(id==='rewind'||id==='forward')return id;
-    if(!id||id==='vcr'){
+    if(!id||id==='vcr'||id==='rewind'||id==='forward'){
       const slop=(e.pointerType==='touch'?11:2.5)/view.scale;
       let closest=null,distance=Infinity;
-      for(const key of ['rewind','forward']){
+      for(const key of vhs.faces){
         const [l,t,w,h]=objects[key];
         if(x<l-slop||x>l+w+slop||y<t-slop||y>t+h+slop)continue;
         const d=Math.hypot(x-l-w/2,y-t-h/2);
@@ -1554,7 +1627,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         return [currentBounds.left+x+p[0]*scale,currentBounds.top+y+p[1]*scale];
       }
       const r=homeBox(id);if(!r)return;
-      const p=id==='radio'?[188,552]:id==='dataCup'&&tracked()?[r[0]+r[2]/2,r[1]+r[3]/2]:(accepted&&layout.acceptedPartAnchors?.[id])||layout.anchors?.[id]||[r[0]+r[2]/2,r[1]+r[3]/2];
+      const center=[r[0]+r[2]/2,r[1]+r[3]/2];
+      const p=id==='vcr'?[604,605]:id==='curtains'&&accepted?[719,231]:
+        id==='radio'?[188,552]:id==='dataCup'&&tracked()?center:
+        (accepted&&layout.acceptedPartAnchors?.[id])||layout.anchors?.[id]||center;
       return [currentBounds.left+view.x+p[0]*view.scale,currentBounds.top+view.y+p[1]*view.scale];
     },
     bounds(id){
@@ -1582,7 +1658,13 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       keyDepths[id]=clamp(depth,0,1);refresh();
     },
     setTracking(direction){tracking=Math.sign(direction)||0;refresh();},
-    setWindKey(direction){windKey=direction<0?'rewind':direction>0?'forward':null;refresh();},
+    setWindKey(direction){
+      windKey=direction<0?'rewind':direction>0?'forward':null;
+      transportKeys.press('rewind',direction<0,effects);transportKeys.press('forward',direction>0,effects);
+      refresh();
+    },
+    setVolume(level){dialLevel=level;refresh();},
+    setVhsKey(id,down){transportKeys.press(id,down,effects);refresh();},
     setBoot(on){boot=!!on;bootStart=performance.now();refresh();},
     setSuspended(value){
       suspended=!!value;
@@ -1623,6 +1705,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         if(next && startPositions[next]<1)travel.push({id:next,from:startPositions[next],to:1,start:resume,duration:Math.max(90,(1-startPositions[next])*timing.vhsInMs)});
       }
       inserted=next;refresh();
+      return travel.reduce((end,move)=>Math.max(end,move.start+move.duration),now)-now;
     },
     setEffects(value){effects=!!value;if(!effects){bayMoving=null;stationMotion=null;stationProgress=Number(accepted);travel.length=0;lightFade=null;curtainMove=null;curtainAmount=Number(curtainClosed);finishShot();}refresh();},
     focus(id) {

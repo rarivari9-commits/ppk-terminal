@@ -1,3 +1,51 @@
+// One stamp for the spun guard and its matching photograph in the lighter room.
+// The hub sits closer to the lens than the lip in the baked perspective.
+window.paintHeaterTrim = function paintHeaterTrim(c,hubOffset=0){
+  const tau=Math.PI*2;
+  c.save();c.translate(300,300);
+  function arc(radius,weight,color,start=0,end=tau) {
+    c.beginPath();c.arc(0,0,radius,start,end);c.lineWidth=weight;c.strokeStyle=color;c.stroke();
+  }
+  const steel=c.createLinearGradient(-90,-275,155,255);
+  for(const [at,col] of [[0,'#705341'],[.23,'#432f26'],[.49,'#211b19'],[.8,'#38241d'],[1,'#130f0e']])steel.addColorStop(at,col);
+  arc(268,22,steel);arc(257,2,'#9b5b34');arc(279,2,'#19110c');
+  for(let i=0;i<54;i++){
+    const a=3.18+i*.69;
+    arc(259+(i*7%19),1,i%3?'#ffc98518':'#180e0c49',a,a+.05+i%7*.06);
+  }
+  arc(277,1.7,'#c59b6d84',3.65,4.87);arc(259,1.8,'#54261090',.4,2.4);
+  for(const sign of [-1,1]){
+    c.save();c.scale(sign,1);
+    // Faded chevrons, interrupted at the two riveted bands.
+    for(const angle of [-.54,.56]){
+      c.save();c.rotate(angle);
+      for(let j=0;j<7;j++){
+        c.rotate(.05);c.beginPath();c.moveTo(260,-5);c.lineTo(276,1);
+        c.lineTo(276,9);c.lineTo(260,3);c.closePath();
+        c.fillStyle=j===0||j===6?'#9c4220':'#b9783b';c.fill();
+      }
+      c.restore();
+    }
+    for(const a of [-.73,.14,1.1]){
+      c.save();c.rotate(a);c.translate(268,0);
+      arc(4,7,'#120c09');arc(3,5,'#86644b');arc(5,2,'#ce9963',3,5.4);
+      c.fillStyle='#231811';c.fillRect(-4,-1,8,2);c.restore();
+    }
+    c.restore();
+  }
+  c.translate(hubOffset,0);
+  c.beginPath();c.arc(0,0,45,0,tau);c.fillStyle='#251814';c.fill();
+  arc(44,4,'#0e0907');arc(42,3,'#b16d38');arc(41,2,'#efb77c',3,5.4);
+  arc(35,1.4,'#8e5c37');
+  c.strokeStyle='#ff993c';c.lineWidth=3.4;c.lineCap='round';
+  for(const x of [-10,0,10]){
+    c.beginPath();c.moveTo(x,-9);c.bezierCurveTo(x+7,-15,x-6,-17,x,-24);c.stroke();
+  }
+  c.textAlign='center';c.font='bold 21px monospace';c.fillStyle='#ffcd89';c.fillText('ТП-6',0,13);
+  c.fillStyle='#a25727';c.fillRect(-14,21,28,2);
+  c.restore();
+};
+
 // Reclaimed pine flooring and a salvaged fan heater in the right-hand bay.
 window.makeRoomInterior = function makeRoomInterior(T, scene, h) {
   const {fixed,box,ball,rod,tube,cylinder,mesh,material,flat,canvas,contact} = h;
@@ -114,7 +162,7 @@ window.makeRoomInterior = function makeRoomInterior(T, scene, h) {
       ctx.strokeStyle='rgba(57,34,25,.19)';ctx.lineWidth=.65;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+1+random()*5,y+random()*1.8);ctx.stroke();
     }
   });
-  const enamel=material(0xaf4a35,{map:enamelMap,roughness:.42,metalness:.29});
+  const enamel=material(0xaf4a35,{map:enamelMap,roughness:.42,metalness:.29,emissive:0x9a2c17,emissiveIntensity:.038});
   const lip=material(0x62574b,{map:enamelMap,roughness:.52,metalness:.48});
   const iron=material(0x45413a,{roughness:.6,metalness:.43});
   const black=material(0x322f2b,{roughness:.7,metalness:.24});
@@ -128,7 +176,7 @@ window.makeRoomInterior = function makeRoomInterior(T, scene, h) {
     return m;
   }
   function ring(radius,wire,z,mat){
-    return mesh(new T.TorusGeometry(radius,wire,7,64),mat,0,0,z,drum);
+    return mesh(new T.TorusGeometry(radius,wire,5,48),mat,0,0,z,drum);
   }
   function axial(radius,depth,z,mat){
     const m=cylinder(0,0,z,radius,radius,depth,mat,48,drum);m.rotation.x=Math.PI/2;return m;
@@ -138,6 +186,16 @@ window.makeRoomInterior = function makeRoomInterior(T, scene, h) {
   spun([[.30,-.55],[.50,-.56],[.547,-.53],[.574,-.493]],iron);
   axial(.49,.030,-.55,black);
   ring(.609,.012,-.427,lip);ring(.642,.011,-.30,enamel);
+  // Crimped vertical cooling slots on both flanks of the painted jacket.
+  for(const s of [-1,1]){
+    for(let i=0;i<6;i++){
+      const a=s*(1.02+.052*i);
+      const slot=box(.647*Math.sin(a),.647*Math.cos(a),-.04,.019,.009,.29,black,drum);
+      slot.rotation.z=-a;
+      const edge=box(.652*Math.sin(a),.652*Math.cos(a),-.04,.023,.009,.29,enamel,drum);
+      edge.rotation.z=-a+.46;
+    }
+  }
   spun([[.63,.21],[.664,.244],[.678,.306],[.675,.401],[.657,.448],[.605,.461],[.583,.44]],iron);
   spun([[.583,.44],[.562,.408],[.524,.245],[.477,.113]],lip).material.side=T.DoubleSide;
   ring(.653,.010,.438,nickel);
@@ -162,9 +220,22 @@ window.makeRoomInterior = function makeRoomInterior(T, scene, h) {
   for(const s of [-1,1])ball(s*.16,.679,-.31,.015,.009,.015,nickel,drum);
   tube([[-.154,.675,.042],[-.154,.75,.042],[-.115,.793,.041],[.115,.793,.041],[.154,.75,.042],[.154,.675,.042]],.021,iron,drum);
   rod([-.096,.794,.041],[.096,.794,.041],.029,rubber,drum);
+  // Raised pilot light in its own metal bezel, lit from behind.
+  cylinder(0,.683,-.114,.024,.024,.019,brass,12,drum);
   for(const x of [-.092,.092]){
+    cylinder(x,.678,-.263,.072,.072,.010,lip,24,drum);
+    for(let i=-3;i<=3;i++){
+      const angle=i*.68,len=i===0?.025:.015;
+      const tick=box(x+.079*Math.sin(angle),.677,-.263+.079*Math.cos(angle),.006,.005,len,brass,drum);
+      tick.rotation.y=angle;
+    }
     cylinder(x,.702,-.263,.045,.059,.070,rubber,20,drum);
-    box(x,.739,-.250,.010,.003,.026,nickel,drum);
+    const angle=x<0?-1.35:.65;
+    box(x+.025*Math.sin(angle),.739,-.263+.025*Math.cos(angle),.011,.005,.033,nickel,drum).rotation.y=angle;
+    for(let i=0;i<10;i++){
+      const a=i*tau/10;
+      box(x+.052*Math.sin(a),.701,-.263+.052*Math.cos(a),.009,.063,.008,black,drum).rotation.set(-.19,a,0,'YXZ');
+    }
   }
   // The curved reflector carries a dim image of the hot filaments on its pressed metal.
   const reflectorMap=canvas(384,384,(ctx,w,ht)=>{
@@ -196,7 +267,17 @@ window.makeRoomInterior = function makeRoomInterior(T, scene, h) {
     ctx.fillStyle=g;ctx.fillRect(0,0,w,ht);
   });
   const filament=flat(0xffffff,{map:hotMap,toneMapped:false});
-  const corona=flat(0xff6b25,{toneMapped:false,transparent:true,opacity:.24,depthWrite:false,blending:T.AdditiveBlending});
+  // The pilot glass can share both the warm gradient and the winding draw.
+  ball(0,.694,-.114,.017,.011,.017,filament,drum).castShadow=false;
+  // A soft glow at the winding plane replaces a second set of helical meshes.
+  const glowMap=canvas(192,192,(c,w)=>{
+    const g=c.createRadialGradient(96,96,0,96,96,96);
+    for(const [r,a] of [[0,0],[.30,0],[.46,1],[.6,.15],[.74,1],[.93,0],[1,0]])
+      g.addColorStop(r,'rgba(255,106,38,'+a+')');
+    c.fillStyle=g;c.fillRect(0,0,w,w);
+  });
+  const corona=flat(0xffffff,{map:glowMap,toneMapped:false,transparent:true,opacity:.096,depthWrite:false,blending:T.AdditiveBlending});
+  mesh(new T.CircleGeometry(.55,48),corona,0,0,.298,drum).castShadow=false;
   for(const [radius,turns,phase] of [[.254,28,1.08],[.403,41,1.77]]){
     const points=[];
     for(let i=0;i<=turns*10;i++){
@@ -206,16 +287,24 @@ window.makeRoomInterior = function makeRoomInterior(T, scene, h) {
       points.push(new T.Vector3(r*Math.cos(a),r*Math.sin(a),.254+loop*Math.sin(twist)));
     }
     const curve=new T.CatmullRomCurve3(points);
-    mesh(new T.TubeGeometry(curve,turns*10,.0075,5,false),filament,0,0,0,drum).castShadow=false;
-    mesh(new T.TubeGeometry(curve,turns*8,.014,5,false),corona,0,0,0,drum).castShadow=false;
+    curve.arcLengthDivisions=turns*16;
+    mesh(new T.TubeGeometry(curve,turns*10,.008,4,false),filament,0,0,0,drum).castShadow=false;
   }
   // A slightly domed steel wire guard sits far enough forward to show the depth of the intake.
   for(let j=0;j<23;j++){
     const a=j*tau/23,ca=Math.cos(a),sa=Math.sin(a);
-    tube([[.080*ca,.080*sa,.474],[.245*ca,.245*sa,.474],[.441*ca,.441*sa,.465],[.575*ca,.575*sa,.427]],.0053,iron,drum);
+    const spoke=new T.CatmullRomCurve3([[.08,.474],[.245,.474],[.441,.465],[.575,.427]].map(([r,z])=>new T.Vector3(r*ca,r*sa,z)));
+    mesh(new T.TubeGeometry(spoke,5,.0056,4),iron,0,0,0,drum);
   }
   ring(.565,.009,.433,lip);ring(.445,.0049,.464,iron);ring(.215,.005,.475,iron);ring(.085,.012,.478,lip);
-  axial(.073,.018,.472,iron);axial(.024,.012,.49,brass);
+  axial(.106,.028,.483,iron);
+  const stamp=canvas(600,600,c=>window.paintHeaterTrim(c));
+  const decal=flat(0xffffff,{map:stamp,toneMapped:false,alphaTest:.47});
+  for(const [g,z] of [[new T.CircleGeometry(.111,36),.498],[new T.RingGeometry(.59,.66,64),.463]]){
+    const {position,uv}=g.attributes;
+    for(let i=0;i<position.count;i++)uv.setXY(i,.5+position.getX(i)/1.4,.5+position.getY(i)/1.4);
+    const trim=mesh(g,decal,0,0,z,drum);trim.castShadow=trim.receiveShadow=false;
+  }
   for(const a of [.62,2.56,3.80,5.68]){
     const r=.616;ball(r*Math.cos(a),r*Math.sin(a),.456,.012,.012,.006,nickel,drum);
   }
@@ -235,16 +324,24 @@ window.makeRoomInterior = function makeRoomInterior(T, scene, h) {
   clothGroup.position.copy(heater.position);clothGroup.rotation.copy(heater.rotation);scene.add(clothGroup);
   const movingDrum=new T.Group();
   movingDrum.position.copy(drum.position);movingDrum.rotation.copy(drum.rotation);clothGroup.add(movingDrum);
-  const fan=new T.Group();fan.position.z=.18;movingDrum.add(fan);
-  const bladeShape=new T.Shape();
-  bladeShape.moveTo(.054,-.029);bladeShape.bezierCurveTo(.144,-.095,.251,-.102,.342,-.03);
-  bladeShape.bezierCurveTo(.362,.001,.353,.048,.34,.072);
-  bladeShape.bezierCurveTo(.238,.011,.154,.089,.059,.047);bladeShape.closePath();
-  const blade=new T.ShapeGeometry(bladeShape,7);
-  const fanIron=material(0x523a30,{side:T.DoubleSide,roughness:.65,emissive:0x502514,emissiveIntensity:.40});
+  // Five curved, pitched vanes share a single indexed rotor. Leave clearance
+  // between the reflector and the ceramic bars even at the tips.
+  const profile=[[.052,-.30,.72],[.145,-.31,.72],[.305,-.18,.75],[.43,.04,.62],[.46,.13,.43]];
+  const blade=new T.BufferGeometry(),vertices=[],triangles=[];
   for(let i=0;i<5;i++){
-    const m=mesh(blade,fanIron,0,0,0,fan);m.rotation.z=tau*i/5;m.castShadow=false;m.receiveShadow=false;
+    for(let j=0;j<profile.length;j++){
+      const [radius,start,span]=profile[j];
+      for(let k=0;k<=4;k++){
+        const s=k/4,a=tau*i/5+start+span*s,n=vertices.length/3;
+        vertices.push(radius*Math.cos(a),radius*Math.sin(a),.16+.027*s+.008*s*(1-s));
+        if(j&&k)triangles.push(n-6,n-1,n,n-6,n,n-5);
+      }
+    }
   }
+  blade.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  blade.setIndex(triangles);blade.computeVertexNormals();
+  const fan=mesh(blade,material(0x57392c,{side:T.DoubleSide,roughness:.6,emissive:0x843d18,emissiveIntensity:.49}),0,0,0,movingDrum);
+  fan.castShadow=fan.receiveShadow=false;
   const weave=canvas(48,128,(ctx,w,ht)=>{
     ctx.fillStyle='#ddd6c9';ctx.fillRect(0,0,w,ht);
     ctx.fillStyle='#bfb8a7';for(let x=0;x<w;x+=5)ctx.fillRect(x,0,1,ht);
@@ -287,9 +384,21 @@ window.makeRoomInterior = function makeRoomInterior(T, scene, h) {
   }
   flutter(.55);
   let last=-100;
-  return {update(time,effects=true){
+  const activeArea=new T.Sphere(drum.localToWorld(new T.Vector3(0,.22,.46)),.98);
+  const view=new T.Frustum(),projection=new T.Matrix4();
+  // The storm uses the same frustum, after this update, to skip its own draw.
+  return {view,update(time,effects=true,camera=null){
+    if(camera){
+      camera.updateMatrixWorld();
+      projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      clothGroup.visible=view.setFromProjectionMatrix(projection).intersectsSphere(activeArea);
+      if(!clothGroup.visible)return;
+    }
     const v=effects===false?.55:time;
-    if(Math.abs(v-last)<.035)return;
-    last=v;fan.rotation.z=v*13;flutter(v);
+    if(v===last||(effects!==false&&Math.abs(v-last)<.032))return;
+    last=v;
+    fan.rotation.z=v*10.4+.12*Math.sin(v*.9);
+    corona.opacity=.096+.012*Math.sin(v*1.8)+.006*Math.sin(v*3.4);
+    flutter(v);
   }};
 };

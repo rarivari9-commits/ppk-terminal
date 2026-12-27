@@ -1,7 +1,8 @@
 // Shared by the real-time camera and the compositor that photographs the room.
 window.PPK_ROOM_VIEW = function roomView(aspect) {
   const portrait = aspect < .92;
-  const x = portrait ? -.22 : .72;
+  // Centre the deck on narrow displays so the left cassette remains tappable.
+  const x = portrait ? -.56 : .72;
   const y = 1.49;
   const baseAngle = 20 * Math.PI / 180;
   const fov = portrait ? 48 : Math.atan(Math.tan(baseAngle) * Math.max(1, (16 / 9) / aspect)) * 360 / Math.PI;
@@ -40,7 +41,7 @@ window.PPK_ROOM_MOTION = (() => {
   return {
     glide,cabinet,track,
     cabinetMs:2010,bayMs:1940,
-    vhsInMs:1160,vhsOutMs:890,
+    vhsInMs:2370,vhsOutMs:1730,
     curtainMs:distance=>270+810*distance
   };
 })();
