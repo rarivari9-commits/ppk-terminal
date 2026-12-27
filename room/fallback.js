@@ -801,7 +801,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       // The old blue body must never show through as the new rig turns.
       // Keep the window and work light from the live lighting variant.
       c.save();
-      c.beginPath();c.rect(397,180,544,256);c.rect(315,453,626,183);
+      // The clean plate was taken with the curtains partway open. Stop
+      // before the fabric and only extend under the hem, in every light.
+      c.beginPath();c.rect(397,180,454,256);c.rect(851,327,90,109);
+      c.rect(315,453,626,183);
       c.rect(367,413,574,63);c.clip();
       const column=bits&1,row=(bits&4)?1:0;
       c.drawImage(deskEdge,column*800,720+row*540,800,540,160,120,800,540);
