@@ -27,12 +27,15 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   const graphite=coat(0x353c43,.34),rubber=coat(0x22292d,.05,.89),silver=coat(0xb7b6a7,.63,.45);
   const nickel=coat(0x707b7a,.68,.42),keyIvory=coat(0xc7c7b9,.18),gold=coat(0xdcb65c,.52);
   const orange=coat(0xde6742),stripeGreen=coat(0x56eac5),lime=coat(0xb3c968);
-  keyIvory.emissive.setHex(0x3c3931);graphite.emissive.setHex(0x101419);
-  silver.emissive.setHex(0x222729);orange.emissive.setHex(0x481605);
-  blue.roughness=.38;blue.emissive.setHex(0x062237);
-  paleBlue.roughness=.42;paleBlue.emissive.setHex(0x072437);
-  deepBlue.emissive.setHex(0x031527);
-  const ruby=new T.MeshBasicMaterial({color:0xf65936,toneMapped:false});
+  blue.roughness=.38;paleBlue.roughness=.42;
+  const ruby=coat(0xf65936);
+  function indicator(color){
+    const material=coat(0x701f10,.14,.32);
+    material.userData.roomIndicator=true;
+    material.emissive.setHex(color);
+    material.emissiveIntensity=0;
+    return material;
+  }
   function mesh(parent,geometry,material,x=0,y=0,z=0){
     const m=new T.Mesh(geometry,material);m.position.set(x,y,z);
     m.castShadow=!material.isMeshBasicMaterial && !material.transparent;m.receiveShadow=!material.isMeshBasicMaterial;
@@ -80,7 +83,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     c.fillStyle=a;c.fillRect(0,0,w,h);
   });
   const contact=decal(evo,0,.002,0,2.15,1.59,shade,true,true);
-  contact.material.depthWrite=false;contact.userData.passthrough=true;
+  contact.material.color.setScalar(0);contact.userData.passthrough=true;
   evo.name='EVO-5';evo.userData.pickBounds={min:[-.815,0,-.51],max:[.815,.68,.51]};
   evo.userData.tooltipAnchor=vec(-.51,.28,.48);
   // The barrel goes down into a bored housing. Deck, plinth and trim all
@@ -88,32 +91,65 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   const cx=.342,cz=-.078;
   // The three enamel tracks are printed into the casing UVs. One surface
   // carries both the colour and its markings, including the front bevel.
+  const route=new T.CatmullRomCurve3([
+    [-742,-427],[-330,-427],[-96,-427],[14,-450],[568,-450],
+    [685,-422],[728,-325],[728,58],[697,140],[605,201],
+    [538,251],[536,316],[602,372],[693,415],[723,471],[723,710]
+  ].map(([x,y])=>vec(x,y,0)));
+  const steps=220;
+  const tracks=['#4de9b2','#fc6346','#ffc14a'].map((tint,i)=>({
+    tint,points:Array.from({length:steps+1},(_,j)=>{
+      const p=route.getPointAt(j/steps),t=route.getTangentAt(j/steps),d=33*(i-1);
+      return [p.x-d*t.y,p.y+d*t.x];
+    })
+  }));
   const livery=texture(1024,768,(c,w,h)=>{
     c.scale(w/1640,h/1230);c.translate(820,520);
     c.fillStyle='#32a8dc';c.fillRect(-820,-520,1640,1230);
     c.fillStyle='#1698d6';c.fillRect(-820,499,1640,211);
     c.beginPath();c.roundRect(-617,-409,1382,818,76);
     c.fillStyle='#316a98';c.fill();c.strokeStyle='#224d6f';c.lineWidth=4;c.stroke();
-    // Sample one route at a constant offset along its normal. The lanes
-    // stay parallel through the reverse bends under the rocker switches.
-    const route=new T.CatmullRomCurve3([
-      [-742,-427],[-330,-427],[-96,-427],[14,-450],[568,-450],
-      [685,-422],[728,-325],[728,58],[697,140],[605,201],
-      [538,251],[536,316],[602,372],[693,415],[723,471],[723,710]
-    ].map(([x,y])=>vec(x,y,0)));
-    for(const [i,tint] of ['#4de9b2','#fc6346','#ffc14a'].entries()){
+    for(const {points,tint} of tracks){
       c.beginPath();
-      for(let j=0;j<=180;j++){
-        const p=route.getPoint(j/180),t=route.getTangent(j/180),d=33*(i-1);
-        c.lineTo(p.x-d*t.y,p.y+d*t.x);
-      }
+      for(const [x,y] of points)c.lineTo(x,y);
       c.lineWidth=32;c.strokeStyle=tint;c.stroke();
     }
     c.globalCompositeOperation='multiply';
     c.fillStyle=c.createPattern(paint.image,'repeat');c.fillRect(-820,-520,1640,1230);
   });
-  const casing=new T.MeshStandardMaterial({map:livery,metalness:.18,roughness:.43,
-    emissiveMap:livery,emissive:0xffffff,emissiveIntensity:.16});
+  // Bake arc length, lane and coverage once. Dividing by coverage in the
+  // shader preserves phase through the antialiased edges and lower mip levels.
+  const guide=texture(512,384,(c,w,h)=>{
+    c.fillStyle='#000';c.fillRect(0,0,w,h);
+    c.scale(w/1640,h/1230);c.translate(820,520);
+    c.lineWidth=28;c.lineCap='round';
+    tracks.forEach(({points},i)=>{
+      for(let j=1;j<=steps;j++){
+        c.strokeStyle=`rgb(${Math.round(255*j/steps)},${127*i},255)`;
+        c.beginPath();c.moveTo(...points[j-1]);c.lineTo(...points[j]);c.stroke();
+      }
+    });
+  });
+  guide.colorSpace=T.NoColorSpace;
+  const casing=new T.MeshStandardMaterial({map:livery,metalness:.18,roughness:.43});
+  const signal={value:0},phase={value:0};
+  casing.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{trackGuide:{value:guide},trackPower:signal,trackPhase:phase});
+    shader.fragmentShader=`uniform sampler2D trackGuide;
+      uniform float trackPower, trackPhase;
+    `+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+      if(trackPower>0.0){
+        vec3 pathData=texture2D(trackGuide,vMapUv).rgb;
+        float u=dot(pathData.rg,vec2(1.0,0.048))/max(pathData.b,0.001);
+        float d=fract(u-trackPhase+0.5)-0.5;
+        float wake=1.0-smoothstep(0.0,d<0.0?0.235:0.087,abs(d));
+        float crest=1.0-smoothstep(0.0,0.047,abs(d));
+        float power=trackPower<0.5?0.14:0.045+0.45*wake+0.74*crest;
+        totalEmissiveRadiance+=diffuseColor.rgb*pathData.b*power;
+      }
+    `);
+  };
+  casing.customProgramCacheKey=()=> 'evo-light-guides';
   function casting(y,height,w,d,r,mat,hole=.321,offset=0){
     const l=offset-w/2,b=-d/2,t=d/2,u=l+w,s=new T.Shape();
     s.moveTo(l+r,b);s.lineTo(u-r,b);s.quadraticCurveTo(u,b,u,b+r);
@@ -194,13 +230,13 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
       c.fillStyle=i===6?'#ff7850':'#fff8df';c.fillText(a,(i+.5)*w/7,49);
     });
   });
-  decal(face,.097,.045,-.068,pitch*7,.037,legends,true,true);
+  decal(face,.097,.045,-.068,pitch*7,.037,legends,true);
   for(const x of [-.627,.621])screw(face,x,.028,-.033);
   const scale=texture(256,256,c=>{
     c.translate(128,128);c.fillStyle='#efeede';
     for(let j=-12;j<=12;j++){c.save();c.rotate(j*.19);c.fillRect(-2,-124,4,j%3===0?16:9);c.restore();}
   });
-  decal(face,-.534,.029,.008,.179,.179,scale,true,true);
+  decal(face,-.534,.029,.008,.179,.179,scale,true);
   const knob=controls.evoVolume=group(fascia,-.534,-.008,.061);knob.rotation.x=Math.PI/2;
   knob.userData.tooltipAnchor=vec(0,.08,0);
   cyl(knob,0,.009,0,.066,.070,.019,nickel,40);
@@ -211,7 +247,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   ring(knob,0,.087,0,.032,.001,graphite);
   box(knob,0,.088,-.03,.008,.004,.041,graphite);
   box(knob,0,.091,-.042,.004,.003,.014,ruby);
-  const led=new T.MeshBasicMaterial({color:0xff4320,toneMapped:false});
+  const led=indicator(0xff3512);
   for(let i=0;i<2;i++){
     const control=button(i?'evoAuto':'evoPower',fascia,-.406,.039-.076*i,.059,'z');control.rotation.x=Math.PI/2;
     cyl(control,0,.004,0,.032,.035,.017,rubber,28);
@@ -219,7 +255,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     if(!i){ring(control,0,.02,0,.015,.002,led,2.07,tau-1);box(control,0,.02,-.013,.004,.003,.018,led);}
     else decal(control,0,.02,0,.046,.017,texture(176,64,c=>{
       c.fillStyle='#dedbd4';c.font='bold 59px monospace';c.textAlign='center';c.fillText('AUTO',88,53);
-    }),true,true);
+    }),true);
   }
   panel(chassis,.095,.33,.396,.439,.009,.042,.012,silver);
   decal(chassis,.095,.336,.396,.42,.035,ink('EVO-5    //    SCAN    EW 5000   ▏▊▏▍▎',55,'#132932'),true);
@@ -277,7 +313,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   cyl(head,0,.033,0,.043,.045,.009,rubber);
   ring(head,0,.038,0,.039,.003,nickel);
   cyl(head,0,.037,0,.033,.033,.004,coat(0x56180f,.32,.13));
-  const ir=new T.MeshBasicMaterial({color:0xe54012,toneMapped:false});
+  const ir=indicator(0xe54012);
   ring(head,0,.04,0,.018,.002,ir);
   const pupil=mesh(head,new T.SphereGeometry(.014,16,8),ir,0,.04,0);pupil.scale.y=.35;
   for(const s of [-1,1])screw(scanner,s*.064,.01,.036);
@@ -324,6 +360,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     panel(item,0,.007,0,.064,.012,.02,.009,silver);
   }
   const coldGlass=coat(0x1d3039,.36,.19),brightGlass=glass.material;
+  glass.material=coldGlass;
   let lcdOn=false;
   function setScreenPower(on){lcdOn=!!on;}
   function setScreenHover(level){brightGlass.color.setScalar(.91+.32*(level||0));}
@@ -377,7 +414,6 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   });
   const cupFace=new T.MeshStandardMaterial({map:faceArt,roughness:.52,metalness:.13});
   const cupEdge=coat(0x68c8ef),cupSide=coat(0x366fb5),cupBack=coat(0x405c96);
-  cupEdge.emissive.setHex(0x0d293c);cupFace.emissive.setHex(0x0a1234);
   const marker=new T.MeshBasicMaterial({color:0xc2fa76,toneMapped:false});
   // Each section is [axial position, half-width, half-thickness]. Sloping
   // shoulders and narrowed ends are facets of the same watertight shell.
@@ -512,8 +548,10 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     for(const {id,obj,axis,rest} of strokeParts)obj.position[axis]=rest-(effects&&state.touch===id?.008*down:0);
     knob.rotation.y+=((.5-state.volume)*4.56-knob.rotation.y)*blend;
     slider.position.x+=((state.hinge?.023:-.023)-slider.position.x)*blend;
-    led.color.setHex(state.power?0xff4920:0x5b170d);
-    ir.color.setHex(state.power?state.touch==='evoScanner'&&now<state.until?0xffad6e:0xe34725:0x441e15);
+    signal.value=state.power?(effects?1:.25):0;
+    phase.value=(time/6.4)%1;
+    led.emissiveIntensity=state.power?.45:0;
+    ir.emissiveIntensity=state.power?(state.touch==='evoScanner'&&now<state.until?1:.14):0;
     const lit=state.power&&(lcdOn||last>.57||now<state.until);
     if(lit!==wasLit){glass.material=lit?brightGlass:coldGlass;wasLit=lit;}
     if(inView&&lit)PPKEvoDisplay.paint(last,effects);
@@ -522,7 +560,7 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
     if(last>0&&last<1||!effects)hingeLevel=desired;
     else hingeLevel+=Math.sign(desired-hingeLevel)*Math.min(Math.abs(desired-hingeLevel),dt*.89);
     if(previousHinge!==hingeLevel){mechanism.setProgress(hingeLevel);previousHinge=hingeLevel;}
-    mechanism.update(time,effects,window.PPKEvoProjection?.towardShelf?null:camera);
+    mechanism.update(time,effects,window.PPKEvoProjection?.towardShelf?null:camera,state.power);
     if(camera&&inView&&hingeLevel>.87&&lit&&last>.9){
       camera.updateMatrixWorld();
       mechanism.lens.getWorldPosition(lensPoint).project(camera);

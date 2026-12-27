@@ -177,7 +177,14 @@ window.PPK_CABINET_PRINTS=function cabinetPrints(){
     for(const x of [482,538]){f(x,38,34,19,'#101717');f(x+2,41,30,12,x===482?'#df8a3c':'#70dbac');}
     stud(13,93,5);stud(587,93,5);
   });
-  return {fittings,screen,base};
+  // The glass and three pilot lights have their own supply. Everything
+  // else printed on the same sheets is ordinary paint, including the trim.
+  const lit=(art,windows)=>print(art.width,art.height,c=>{
+    for(const rect of windows)c.drawImage(art,...rect,...rect);
+  });
+  const screenGlow=lit(screen,[[42,43,437,268],[519,287,34,11]]);
+  const baseGlow=lit(base,[[484,41,30,12],[540,41,30,12]]);
+  return {fittings,screen,base,screenGlow,baseGlow};
 };
 
 window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
@@ -377,18 +384,20 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
     const part=new T.Mesh(geo,m);part.position.set(0,y,z-(d-.006)/2);
     part.castShadow=part.receiveShadow=true;parent.add(part);
   }
-  function badge(parent,art,y,z,w,h,light){
-    const map=new T.CanvasTexture(art);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
-    const finish=light?new T.MeshBasicMaterial({map,toneMapped:false}):mat(0xffffff,{map,emissiveMap:map,emissive:0x65655b});
-    const part=new T.Mesh(new T.PlaneGeometry(w,h),finish);part.position.set(0,y,z);parent.add(part);
+  function badge(parent,art,glow,y,z,w,h,intensity){
+    const map=new T.CanvasTexture(art),emissiveMap=new T.CanvasTexture(glow);
+    for(const tex of [map,emissiveMap]){tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;}
+    const finish=mat(0xffffff,{map,emissiveMap,emissive:0xffffff,emissiveIntensity:intensity});
+    const part=new T.Mesh(new T.PlaneGeometry(w,h),finish);
+    part.position.set(0,y,z);part.receiveShadow=true;parent.add(part);
   }
   casting(.057,.014,.493,.091,.368,.014,black);
   casting(.090,.017,.508,.080,.383,.017,iron);
-  badge(machine,prints.base,.087,.211,.486,.074,false);
+  badge(machine,prints.base,prints.baseGlow,.087,.211,.486,.074,.06);
   const head=group(0,.277,-.062,machine);head.rotation.x=-.22;
   casting(0,-.013,.493,.307,.163,.028,iron,head);
   casting(0,.070,.469,.290,.044,.023,black,head);
-  badge(head,prints.screen,0,.093,.451,.274,true);
+  badge(head,prints.screen,prints.screenGlow,0,.093,.451,.274,.125);
   for(const side of [-1,1]){
     for(let j=0;j<6;j++)box(.247*side,.052-j*.019,-.017,.009,.009,.076,black,head);
     box(side*.23,.017,.095,.006,.195,.006,brass,head);
@@ -420,6 +429,9 @@ window.makeCabinetModel = function makeCabinetModel(T,scene,env) {
   env.batchStatic(g);
   g.add(memo,machine);
   env.batchStatic(memo);env.batchStatic(machine);
+  // Hover brightens the display instead of lighting up the metal housing.
+  machine.userData.highlightMeshes=[];
+  machine.traverse(o=>{if(o.material?.emissiveMap)machine.userData.highlightMeshes.push(o);});
   const objects={cabinetLamp:env.objects.cabinetLamp,cabinetTerminal:machine,cabinetNote:memo};
   memo.userData.tooltipAnchor=new T.Vector3(0,.14,.012);
   machine.userData.tooltipAnchor=new T.Vector3(0,.244,.036);

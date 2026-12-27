@@ -13,8 +13,8 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
   const parkedYaw=-.24;
   root.rotation.y=parkedYaw;
   const finish=new T.MeshStandardMaterial({vertexColors:true,metalness:.22,roughness:.43});
-  const lacquer=finish.clone();lacquer.emissive.setHex(0x052133);lacquer.roughness=.40;
-  const ceramic=finish.clone();ceramic.emissive.setHex(0x101a21);ceramic.roughness=.48;
+  const lacquer=finish.clone();lacquer.roughness=.40;
+  const ceramic=finish.clone();ceramic.roughness=.48;
   const phosphor=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false});
   // Combine indexed and unindexed primitives without a separate material per colour.
   function body(parent,name,material=finish){
@@ -301,10 +301,12 @@ window.makeEvoGimbal = function makeEvoGimbal(T,{evo,cx=.342,cz=-.078}) {
     tilt=phase(p,.65,1);
     head.rotation.x=pitch*tilt;
     deployed=phase(p,.45,.95);
-    phosphor.color.setScalar(.32+.68*deployed);
-    scatter.opacity=.28+.38*deployed;
   }
-  function update(time,effects=true,camera){
+  function update(time,effects=true,camera,powered){
+    // The lens goes dark on the power cut, before the carriage retracts.
+    phosphor.color.setScalar(powered?deployed:0);
+    glow.visible=powered&&deployed>0;
+    scatter.opacity=.66*deployed;
     const delta=lastTime===null?0:Math.min(.1,Math.max(0,time-lastTime));
     if(camera&&deployed>0){
       // Express the eye relative to the spindle, independent of the current

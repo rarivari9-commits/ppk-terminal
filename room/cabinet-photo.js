@@ -22,7 +22,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     // small still is enough, with no second camera track to decode.
     const bay=(n&2)?2:(n&~1);
     const shelf=n===bay?still:bundles.get(name+bay)?.still||load(prefix+bay+'.webp');
-    const b={name,key,still,shelf,power:!!(n&2),track:null};
+    const b={name,key,still,shelf,power:!!(n&2),lamp:!!(n&1),track:null};
     bundles.set(key,b);
     // A track decodes to several megapixels. Keep only the current pair of light
     // states so switching the lamp repeatedly doesn't accumulate GPU surfaces.
@@ -181,8 +181,8 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
         edge.addColorStop(.84,'#120d0b00');edge.addColorStop(1,'#120d0b77');
         c.globalCompositeOperation='source-over';c.fillStyle=edge;c.fill();c.restore();
       }
-      c.fillStyle=b.power?'#586161':'#242927';quad(x0+.058,top,x1-.058,top-.027,.233);c.fill();
-      c.fillStyle='#14191b';quad(x0+.065,top-.005,x1-.065,top-.027,.245);c.fill();
+      c.fillStyle=b.power?'#586161':'#0e100e';quad(x0+.058,top,x1-.058,top-.027,.233);c.fill();
+      c.fillStyle=b.power?'#14191b':'#060707';quad(x0+.065,top-.005,x1-.065,top-.027,.245);c.fill();
       c.save();c.beginPath();
       // Build a single path so the travelling view needs just one soft shadow per rail.
       for(const cx of cells[index]){
@@ -192,7 +192,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
       if(b.power){
         c.shadowBlur=Math.min(9,fr.w*.0035);c.shadowColor='#ffd49c';
       }
-      c.fillStyle=b.power?'#fff1d2':'#75694f';c.fill();
+      c.fillStyle=b.power?'#fff1d2':'#201c16';c.fill();
       c.restore();
     }
     c.restore();
@@ -203,19 +203,29 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
   function fitHardware(c,l,fr,b,step=1){
     prints??=window.PPK_CABINET_PRINTS();
     const xy=project(l,fr,step);
-    function surface(map,a,r,d,shadow){
+    function surface(map,a,r,d,shadow,glow){
       c.save();
       c.transform(r[0]-a[0],r[1]-a[1],d[0]-a[0],d[1]-a[1],a[0],a[1]);
       c.drawImage(map,0,0,1,1);
       if(shadow){
-        c.fillStyle='rgba(11,8,6,'+shadow+')';c.fillRect(0,0,1,1);
+        c.fillStyle='rgba(2,3,3,'+shadow+')';c.fillRect(0,0,1,1);
+      }
+      if(glow){
+        c.globalAlpha*=shadow*(glow===prints.screenGlow ? .34 : .19);
+        c.drawImage(glow,0,0,1,1);
       }
       c.restore();
     }
-    function plane(corners,colour){
+    // Match the photographic plate. The lantern beside the keyboard is
+    // independent of the strips in the wooden bays.
+    const housingShadow=(b.power ? .80 : .94)-(b.lamp ? .04 : 0);
+    let shade=b.power ? .26 : .80;
+    function plane(corners,colour,shadow=shade){
       c.beginPath();c.moveTo(...corners[0]);
       for(let j=1;j<corners.length;j++)c.lineTo(...corners[j]);
-      c.closePath();c.fillStyle=colour;c.fill();
+      // Tint before rasterising so antialiased key edges don't shine in the dark.
+      const rgb=parseInt(colour.slice(1),16),k=1-shadow;
+      c.closePath();c.fillStyle='rgb('+(2+k*(rgb>>16))+','+(3+k*((rgb>>8)&255))+','+(3+k*(rgb&255))+')';c.fill();
     }
     function plate(x,y,z,w,h,colour){
       plane([xy(x-w/2,y+h/2,z),xy(x+w/2,y+h/2,z),xy(x+w/2,y-h/2,z),xy(x-w/2,y-h/2,z)],colour);
@@ -229,7 +239,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     }
     for(const {x,y,z,w,h,art} of prints.fittings){
       surface(art,xy(x-w/2,y+h/2,z),xy(x+w/2,y+h/2,z),xy(x-w/2,y-h/2,z),
-        b.power?(y<.60?.53:.13):.62);
+        b.power?(y<.60?.53:.13):.84);
     }
     for(const x of [-1.52,.58])for(const y of [.093,.63,2.359]){
       const d=x<0?1:-1;
@@ -238,6 +248,7 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
       for(const k of [-.045,.045])plate(x,y+k,.28,.013,.013,'#ae8249');
       plate(x+d*.138,y,.28,.013,.013,'#ae8249');
     }
+    shade=housingShadow;
     for(const y of [.28,.53,.78]){
       plate(.947,y,.354,.17,.073,'#100e0a');
       plate(.947,y,.365,.148,.053,'#765736');
@@ -249,18 +260,19 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     const face=(x,y,z=.093)=>reg(x,.277+ct*y+st*z,-.062-st*y+ct*z);
     const housing=(w,h,z)=>[face(-w,h,z),face(w,h,z),face(w,-h,z),face(-w,-h,z)];
     const rim=housing(.25,.155,.077),caseBack=housing(.25,.155,-.090);
-    plane([rim[0],caseBack[0],caseBack[1],rim[1]],'#605e47');
-    plane([rim[0],caseBack[0],caseBack[3],rim[3]],'#424239');
+    plane([rim[0],caseBack[0],caseBack[1],rim[1]],'#605e47',b.power ? .43 : .92);
+    plane([rim[0],caseBack[0],caseBack[3],rim[3]],b.lamp?'#f2bd78':'#424239',b.lamp ? .22 : shade);
     plane(rim,'#1c211e');
-    surface(prints.screen,face(-.232,.140),face(.232,.140),face(-.232,-.14),0);
+    surface(prints.screen,face(-.232,.140),face(.232,.140),face(-.232,-.14),housingShadow,prints.screenGlow);
     plane([reg(-.255,.14,.037),reg(.255,.14,.037),reg(.255,.14,.21),reg(-.255,.14,.21)],'#17201e');
     for(let i=0;i<9;i++)for(let j=0;j<3;j++){
       const x=-.201+i*.050,z=.067+j*.052;
       const cap=(u,v)=>reg(x+u*.021,.153,z+v*.021);
-      plane([cap(-1,-1),cap(1,-1),cap(1,1),cap(-1,1)],i===8?'#d5884c':'#cfbd94');
-      plane([cap(-1,1),cap(1,1),reg(x+.021,.137,z+.021),reg(x-.021,.137,z+.021)],'#736549');
+      const keyShade=(b.power ? .68 : .93)-(b.lamp ? .58/(1+.38*i) : 0);
+      plane([cap(-1,-1),cap(1,-1),cap(1,1),cap(-1,1)],i===8?'#d5884c':'#cfbd94',keyShade);
+      plane([cap(-1,1),cap(1,1),reg(x+.021,.137,z+.021),reg(x-.021,.137,z+.021)],'#736549',keyShade);
     }
-    surface(prints.base,reg(-.25,.126,.211),reg(.25,.126,.211),reg(-.25,.03,.211),.18);
+    surface(prints.base,reg(-.25,.126,.211),reg(.25,.126,.211),reg(-.25,.03,.211),housingShadow,prints.baseGlow);
   }
 
   let shelfPlate=null,shelfSource=null;
@@ -270,8 +282,8 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
       fitHardware(ctx,l,fr,b);
       return;
     }
-    if(shelfSource!==b.shelf){
-      shelfSource=b.shelf;
+    if(shelfSource!==b.still){
+      shelfSource=b.still;
       shelfPlate??=document.createElement('canvas');
       const w=shelfPlate.width=b.shelf.naturalWidth,h=shelfPlate.height=b.shelf.naturalHeight;
       const print=shelfPlate.getContext('2d'),area={x:0,y:0,w,h};

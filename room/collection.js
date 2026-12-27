@@ -168,8 +168,8 @@
         <label>Пароль<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
         <button class="collection-action" type="submit">Войти <svg aria-hidden="true"><use href="#ico-right"/></svg></button></form>` + status);
     } else {
-      show('terminal','Терминал стенда',`<div class="collection-account"><div><span class="collection-user"></span><small>Находок на стенде · ${items.length}</small></div><button type="button" data-logout>Выйти</button></div>
-        <form data-redeem><label>Код находки<span class="collection-prompt"><span aria-hidden="true">&gt;</span><input type="text" name="code" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" maxlength="128" required></span></label>
+      show('terminal','Терминал стенда',`<div class="collection-account"><span class="collection-user"></span><button type="button" data-logout>Выйти</button></div>
+        <form data-redeem><label>Код находки<input type="text" name="code" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="128" required></label>
         <button class="collection-action" type="submit">Добавить на полку</button></form>` + status +
         '<button class="collection-return" type="button" data-shelf>Вернуться к стенду →</button>');
       body.querySelector('.collection-user').textContent = user.login;

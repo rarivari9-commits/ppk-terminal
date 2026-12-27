@@ -15,9 +15,7 @@ function makeBakedTube(layout, refresh) {
   const edge=g.createRadialGradient(.47,.45,.28,.5,.5,.70);
   edge.addColorStop(0,'rgba(7,19,18,.02)');edge.addColorStop(.72,'rgba(6,16,17,.09)');edge.addColorStop(1,'rgba(4,13,14,.47)');
   g.fillStyle=edge;g.fillRect(0,0,1,1);
-  const glint=g.createLinearGradient(0,0,.45,.83);
-  glint.addColorStop(0,'rgba(198,229,225,.15)');glint.addColorStop(.27,'rgba(158,197,191,.037)');glint.addColorStop(.62,'rgba(127,163,158,0)');
-  g.fillStyle=glint;g.fillRect(0,0,1,1);
+  // Reflections are drawn over the tube by drawTuner using live room light.
 
   const tileW=textureWidth/columns,tileH=textureHeight/rows,triangles=[];
   const points=vertices.map(([x,y])=>[x-left,y-top]);
@@ -366,21 +364,40 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     for(let i=0;i<42;i++){g.rotate(Math.PI/21);g.fillStyle='#141812';g.fillRect(-2,67,4,14);}
     g.fillStyle='#ddd0ac';g.fillRect(-5,-81,10,49);
   }
-  function drawTuner(bits){
+  // The desk photographs already include spill from the tube. Match the
+  // live decals to it and interpolate them with the same lamp transition.
+  // In the left-hand view bit 1 is the EVO lamp and bit 2 the desk lamp.
+  function mediaLight(tv,bits=displayBits,bay=false){
+    const level=mask=>!bay&&lightFade
+      ?lerp(Number(!!(lightFade.from&mask)),Number(!!(lightBits&mask)),lightFade.mix)
+      :Number(!!(bits&mask));
+    const opening=bay?Number(!(bits&8)):1-curtainAmount;
+    const tube=video&&(effects||video.paused)?rgb[3]:2.35;
+    const lamp=level(bay?2:1),far=level(bay?1:2);
+    return Math.min(1,.065+.24*opening+.58*level(4)+
+      (tv?.36:.74)*lamp+(tv?.09:.035)*far+(tv?.108:.013)*tube);
+  }
+  function shadePrint(g,w,h,light){
+    g.save();g.globalAlpha*=1-light;g.fillStyle='#020404';g.fillRect(0,0,w,h);g.restore();
+  }
+  function drawTuner(){
     if(!onDesk(495,311,383,268))return;
+    const light=mediaLight(true);
     ctx.save();ctx.transform(.191,.004,.004,.211,780,329);
     ctx.drawImage(vhs.tuner,0,0);
     for(const [y,r,a] of [[190,90,.33],[418,66,4.76*(dialLevel-.5)]]){
       ctx.save();ctx.translate(180,y);ctx.rotate(a);
       ctx.drawImage(dial,-r,-r,2*r,2*r);ctx.restore();
     }
-    if(!(bits&5)){ctx.fillStyle='#03080369';ctx.fillRect(0,0,360,1180);}
+    shadePrint(ctx,360,1180,light);
+    ctx.fillStyle=video&&!video.paused?'#8befb2':'#ff9a47';
+    ctx.beginPath();ctx.arc(302,565,10,0,Math.PI*2);ctx.fill();
     ctx.restore();
     ctx.save();ctx.transform(.219,.007,.003,.218,514,540);
-    ctx.drawImage(vhs.badge,0,0);ctx.restore();
-    ctx.save();clipOutline(layout.screenOutline);
+    ctx.drawImage(vhs.badge,0,0);shadePrint(ctx,1180,84,light);ctx.restore();
+    ctx.save();clipOutline(layout.screenOutline);ctx.globalAlpha*=light;
     const shine=ctx.createLinearGradient(527,362,611,512);
-    shine.addColorStop(0,'#e1fff712');shine.addColorStop(.48,'#ecfff807');shine.addColorStop(1,'#ffffff00');
+    shine.addColorStop(0,'#e1fff725');shine.addColorStop(.48,'#ecfff80b');shine.addColorStop(1,'#ffffff00');
     ctx.fillStyle=shine;ctx.fillRect(492,342,298,213);ctx.restore();
   }
   function frameIndex(id,t) {
@@ -449,6 +466,42 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   // left crop with the station removed. Four lamp/ceiling combinations.
   const deskEdge=loadAsset('evo-desk-37.webp'),turn=loadAsset('evo-turn-37.webp');
   const tracked=()=>hasImage(turn)&&hasImage(deskEdge);
+  const evoLayer=(width,height)=>Object.assign(document.createElement('canvas'),{width,height}).getContext('2d');
+  // The clean bench was photographed with daylight through the curtains.
+  // Keep the lamp's pool, remove that daylight at night and feather the
+  // seams into the live wall and floor. Only run when changing exposure.
+  const benchMasks=[];
+  function benchMask(close,w,h){
+    const mask=evoLayer(w,h);
+    const rects=close?[[237,60,454,256,42],[691,207,90,109,18],[155,333,626,183,28],[207,293,574,63,18]]:
+      [[0,0,152,h,108],[120,311,245,117,35],[361,407,31,13,9]];
+    mask.globalCompositeOperation='lighter';mask.globalAlpha=1/32;
+    for(let i=0;i<32;i++){
+      mask.beginPath();
+      for(const [x,y,w,h,reach] of rects){
+        const pad=reach*(.5-.5*Math.cos(Math.PI*i/32));
+        mask.rect(x-pad,y-pad,w+2*pad,h+2*pad);
+      }
+      mask.fill();
+    }
+    return mask.canvas;
+  }
+  function cleanBench(close,lamp,ceiling,closed){
+    const w=close?800:400,h=close?540:720;
+    const g=evoLayer(w,h);
+    g.drawImage(deskEdge,(Number(lamp)+(close?0:2*ceiling))*w,close?720+ceiling*h:0,w,h,0,0,w,h);
+    if(closed){
+      const x=close?167:132,y=close?272:364;
+      const dark=g.createRadialGradient(x,y,36,x,y,close?330:190);
+      const tint=ceiling?'#bfaaa0':close?'#44291f':'#311916';
+      dark.addColorStop(0,lamp?'#fff':tint);dark.addColorStop(1,tint);
+      g.globalCompositeOperation='multiply';g.fillStyle=dark;g.fillRect(0,0,w,h);
+    }
+    g.globalCompositeOperation='destination-in';
+    g.drawImage(benchMasks[+close]??=benchMask(close,w,h),0,0);
+    return g.canvas;
+  }
+  const benchEnds=[];
   function homeStationPatch(bundle){
     if(tracked())return null;
     const variant=Number(stationLamp)+2*Number(accepted);
@@ -478,6 +531,20 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     })));
     await new Promise(resolve=>requestAnimationFrame(t=>{paint(t);resolve();}));
   }
+  // The atlas includes reflection from the standby card. On a dark video
+  // attenuate the tape labels without painting over their transparent edges.
+  const shell=document.createElement('canvas');
+  shell.width=Math.max(...tapeNames.map(id=>layout.transport[id][0][4]));
+  shell.height=Math.max(...tapeNames.map(id=>layout.transport[id][0][5]));
+  const shellInk=shell.getContext('2d');
+  function drawShell(sheet,light,u,v,w,h,x,y,dw=w,dh=h){
+    if(light>=1){ctx.drawImage(sheet,u,v,w,h,x,y,dw,dh);return;}
+    shellInk.globalCompositeOperation='copy';
+    shellInk.drawImage(sheet,u,v,w,h,0,0,w,h);
+    shellInk.globalCompositeOperation='source-atop';
+    shadePrint(shellInk,w,h,light);
+    ctx.drawImage(shell,0,0,w,h,x,y,dw,dh);
+  }
   function drawTapes(t,state){
     if(!state||!onDesk(370,488,523,190))return;
     const first=travel[0],phase=first?frameIndex(first.id,t):0;
@@ -497,16 +564,18 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.fillStyle='#1a1914';ctx.fillRect(x-66,65,132,90);
       ctx.drawImage(vhs.caps[id],x-66+depth*4,48+depth*14,132-depth*8,98-depth*13);
     }
-    ctx.fillStyle=(state.bits&5)?'#12100930':'#080a0977';ctx.fillRect(0,0,1890,226);
+    const light=mediaLight(true);
+    shadePrint(ctx,1890,226,.84*light);
     tapeMeter.update(video,first?(first.to?'▼':'▲'):null,windKey==='forward'?1:windKey?-1:0);
-    ctx.drawImage(tapeMeter.canvas,1110,49,388,94);
+    ctx.globalAlpha*=.75;ctx.drawImage(tapeMeter.canvas,1110,49,388,94);
     ctx.restore();
     if(!hasImage(state.sprites))return;
+    const reflected=video&&(effects||video.paused)?Math.min(1,light*2.5+.04):1;
     // Keep the cassette continuous even on a 120 Hz display. Only the free
     // shell is sampled from the atlas. The fixed slot lip occludes its back.
     for(const id of tapeNames)if(id!==(first?.id||inserted)){
       const [u,v,x,y,w,h]=layout.transport[id][0];
-      ctx.drawImage(state.sprites,u,v,w,h,x,y,w,h);
+      drawShell(state.sprites,reflected,u,v,w,h,x,y);
     }
     if(first&&phase<1){
       const id=first.id,p=phase;
@@ -519,7 +588,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         ctx.beginPath();ctx.moveTo(359,584);ctx.lineTo(673,598);
         ctx.lineTo(676,616);ctx.lineTo(700,675);ctx.lineTo(359,675);ctx.closePath();ctx.clip();
       }
-      ctx.drawImage(state.sprites,u,v,w,h,left,top,w+(156-w)*reach-dx*10,h+(39-h)*reach-dx*6);
+      drawShell(state.sprites,reflected,u,v,w,h,left,top,w+(156-w)*reach-dx*10,h+(39-h)*reach-dx*6);
       ctx.restore();
     }
   }
@@ -545,15 +614,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function drawState(t,bundle){
     ctx.drawImage(bundle.photo,0,0,width,height);
     if(tracked() && onDesk(-392,0,600,height)){
-      const variant=Number(stationLamp)+2*Number(!!(bundle.bits&4));
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(-392,0,392,height);
-      ctx.rect(0,467,155,174);
-      ctx.rect(155,610,47,19);
-      ctx.clip();
-      ctx.drawImage(deskEdge,variant*400,0,400,720,-392,0,600,height);
-      ctx.restore();
+      const variant=Number(stationLamp)+(bundle.bits&12);
+      const edge=benchEnds[variant]??=cleanBench(false,stationLamp,!!(bundle.bits&4),bundle.bits&8);
+      ctx.save();ctx.scale(-1,1);
+      ctx.drawImage(bundle.photo,0,0,96,height,0,0,168,height);ctx.restore();
+      ctx.drawImage(edge,-392,0,600,height);
     }
     const patch=homeStationPatch(bundle);
     if(patch && hasImage(bundle.station)){
@@ -601,7 +666,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.globalAlpha=baseAlpha;lastState=state;return true;
   }
   function drawBounce(t,bundle){
-    if(!video||!effects||!bundle||!hasImage(bundle.detail)||!window.PPK_PHOSPHOR||!lightLayouts)return;
+    if(!video||(!effects&&!video.paused)||!bundle||!window.PPK_PHOSPHOR||!lightLayouts)return;
+    // Still mode needs the mask only on pause. A static frame costs no
+    // continuous video readback and erases the light baked into the photo.
+    bundle.detail??=loadAsset('env-detail-'+bundle.bits+'.webp');
+    if(!hasImage(bundle.detail))return;
     const ready=video.readyState>=2&&!video.seeking;
     const due=video.paused?bounceTime!==video.currentTime:t-bounceAt>=115;
     if(due||ready!==bounceReady||bounceMask!==bundle.bits||bounceVideo!==video||bounceAt<0){
@@ -872,15 +941,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(hasImage(deskEdge)){
       // The old blue body must never show through as the new rig turns.
       // Keep the window and work light from the live lighting variant.
-      c.save();
-      // The clean plate was taken with the curtains partway open. Stop
-      // before the fabric and only extend under the hem, in every light.
-      c.beginPath();c.rect(397,180,454,256);c.rect(851,327,90,109);
-      c.rect(315,453,626,183);
-      c.rect(367,413,574,63);c.clip();
-      const column=bits&1,row=(bits&4)?1:0;
-      c.drawImage(deskEdge,column*800,720+row*540,800,540,160,120,800,540);
-      c.restore();
+      c.drawImage(cleanBench(true,bits&1,!!(bits&4),bits&8),160,120);
     }else{
       c.drawImage(photo,437,198,33,164,470,198,33,164);
       c.drawImage(photo,550,197,27,178,580,198,27,178);
@@ -913,6 +974,78 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     hingeTick=t;
     if(effects&&hingeLevel>.98)orbit=(orbit+dt*.42/(Math.PI*2))%1;
   }
+  // The cut-outs are studio photographs. Light only the cut-out, leaving
+  // the bench, screen and phosphor in their own lighting passes.
+  const evoClose=evoLayer(600,524),evoWide=evoLayer(416,320);
+  function shadeEvo(g,x,y,w,h,left,right,ceiling,sky){
+    const shadow=g.createLinearGradient(x,y,x+w,y);
+    for(const f of [0,.5,1]){
+      const fill=.049+.033*f+.42*ceiling+(.046+.075*f)*sky;
+      const level=fill+left*(.57-.47*f)+right*(.042+.27*f*f);
+      shadow.addColorStop(f,'rgba(0,0,0,'+clamp(1-level,0,1)+')');
+    }
+    g.save();g.globalCompositeOperation='source-atop';
+    g.fillStyle=shadow;g.fillRect(x,y,w,h);g.restore();
+  }
+  // Recover the three painted traces and the cup's lime inlay once per
+  // pose. Slots follow distance along the back, round the bend and down
+  // the front. Reuse the mask on every frame, including a camera blend.
+  const evoMasks=new Map(),evoGlow=evoLayer(580,285);
+  function evoInlay(g,img,tile,t,{bearing=-1,mode=0,cover}={}){
+    const [sx,sy,x,y,w,h]=tile,wide=bearing>=0,body=tile===bayLayout.base;
+    const key=wide?bearing*3+mode:tile;
+    const ox=wide?100:0,oy=wide?64:0,mw=wide?252:w,mh=wide?234:h;
+    let mask=evoMasks.get(key);
+    if(mask===null)return;
+    if(!mask){
+      const source=Object.assign(document.createElement('canvas'),{width:mw,height:mh}).getContext('2d',{willReadFrequently:true});
+      source.drawImage(img,sx+ox,sy+oy,mw,mh,0,0,mw,mh);
+      // Some local file viewers allow drawing the atlas but deny readback.
+      // Keep the room interactive and skip just the inlay for that pose.
+      let image;
+      try{image=source.getImageData(0,0,mw,mh);}
+      catch(error){
+        if(error.name!=='SecurityError')throw error;
+        evoMasks.set(key,null);return;
+      }
+      const d=image.data;
+      const bins=Array.from({length:wide||body?96:0},()=>[]),u=bearing/15;
+      const rear=wide?159-17*u:34,bend=wide?163-6*u:65,end=wide?215+42*u:260;
+      for(let j=0;j<mh;j++)for(let i=0;i<mw;i++){
+        const n=(j*mw+i)*4,X=i+ox,Y=j+oy,r=d[n],v=d[n+1],b=d[n+2],a=d[n+3];
+        d[n+3]=0;
+        if(a<96)continue;
+        const cup=wide?(Y>end+5||mode&&X>141&&X<193&&Y<rear):!body;
+        if(cup){
+          if(r>63&&v>76&&v>r*.97&&((r>b*.92&&v>b*1.12)||(wide&&v>185&&r>b*.82))){
+            d[n]=188;d[n+1]=246;d[n+2]=92;
+            d[n+3]=Math.min(190,v*.76);
+          }
+          continue;
+        }
+        if(Y<rear-2||Y>end||X<(wide?(Y<bend?160:229+50*u):(Y<bend?184:Y<124?505:460)))continue;
+        const green=v>r*1.22&&v>b*1.035&&v>77,red=r>v*1.35&&r>b*1.4&&r>108;
+        if(!green&&!red&&!(r>104&&v>84&&r>b*1.31&&v>b*1.28))continue;
+        const phase=Y<bend?.54*(X-160)/(wide?176:388):.54+.46*(Y-bend)/(end-bend);
+        bins[clamp(Math.round(phase*95),0,95)].push(n+3);
+      }
+      mask={image,bins};evoMasks.set(key,mask);
+    }
+    const {image,bins}=mask;
+    for(let i=0;i<bins.length;i++){
+      const d=Math.abs(i/bins.length-(t%6400)/6400);
+      const glow=effects?Math.max(0,1-5*Math.min(d,1-d)):.33;
+      const a=monitor.power?12+184*glow*glow*(3-2*glow):0;
+      for(const index of bins[i])image.data[index]=a;
+    }
+    evoGlow.putImageData(image,0,0);
+    if(cover){
+      evoGlow.save();evoGlow.translate(-x,-y);
+      evoGlow.globalCompositeOperation='destination-out';cover(evoGlow);evoGlow.restore();
+    }
+    g.save();g.globalCompositeOperation='screen';
+    g.drawImage(evoGlow.canvas,0,0,mw,mh,x+ox,y+oy,mw,mh);g.restore();
+  }
   function drawStation(g,b,t){
     const L=bayLayout,atlas=b.sprites,p=stationProgress;
     // The background is composed separately during the camera move.
@@ -921,38 +1054,57 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const shade=g.createRadialGradient(0,0,50,0,0,344);
     shade.addColorStop(0,'#000d');shade.addColorStop(.71,'#0009');shade.addColorStop(1,'#0000');
     g.fillStyle=shade;g.fillRect(-350,-350,700,700);g.restore();
+    const dest=g;
+    g=evoClose;
+    g.clearRect(0,0,600,524);g.save();g.translate(-310,-170);
     const rotor=Math.round(hingeLevel*(L.rotor.length-1));
     const drive=clamp(p/.626,0,1)*(L.drive.length-1);
     // Interpolate projected positions between baked poses. The cap comes
     // to rest before the plug reaches its socket, in both directions.
-    function move(tiles,n){
+    function move(tiles,n,inlay=false,target=g){
       const lo=Math.floor(n),hi=Math.ceil(n),i=Math.round(n);
       const a=tiles[lo],b=tiles[hi],[sx,sy,x,y,w,h]=tiles[i];
       const d=n-i,dx=d*(b[2]-a[2]+(b[4]-a[4])*.5),dy=d*(b[3]-a[3]+(b[5]-a[5])*.5);
-      if(y+h>620){
+      if(inlay){
+        g.save();g.translate(dx,dy);evoInlay(g,atlas,tiles[i],t);g.restore();
+        return;
+      }
+      if(y+h>620&&target===g){
         g.save();g.globalAlpha=clamp((y+h-620)/42,0,1);
         g.fillStyle='#070808b0';g.beginPath();
         g.ellipse(x+dx+w*.48,y+dy+h*.69,w*.48,h*.22,0,0,2*Math.PI);g.fill();g.restore();
       }
-      g.drawImage(atlas,sx,sy,w,h,x+dx,y+dy,w,h);
+      target.drawImage(atlas,sx,sy,w,h,x+dx,y+dy,w,h);
     }
-    g.save();
-    const light=.27+Number(!!(b.bits&1))*.27+Number(!!(b.bits&2))*.07+Number(!!(b.bits&4))*.24+Number(!(b.bits&8))*.09;
-    if(light<.92)g.filter='brightness('+light+')';
     for(const id of antennas)drawTile(g,atlas,antennaPose(id).tile);
     drawTile(g,atlas,L.base);
     drawTile(g,atlas,L.volume[Math.round(monitor.volume*(L.volume.length-1))]);
     if(!monitor.hinge)drawTile(g,atlas,L.folded);
     if(!monitor.power){drawTile(g,atlas,L.off);drawTile(g,atlas,L.dark);}
     for(const id of keys)if(keyDepths[id]>.35)drawTile(g,atlas,L.keys[id]);
-    drawTile(g,atlas,L.rotor[rotor]);
-    if(rotor===L.rotor.length-1){
-      drawTile(g,atlas,L.orbit[Math.floor(orbit*L.orbit.length)]);
+    const cap=Math.min(drive,L.cap.length-1);
+    // The deployed strut, shells and moving cup also occlude the light
+    // travelling around the far side of the chassis.
+    function hardware(target){
+      drawTile(target,atlas,L.rotor[rotor]);
+      if(rotor===L.rotor.length-1)drawTile(target,atlas,L.orbit[Math.floor(orbit*L.orbit.length)]);
+      move(L.drive,drive,false,target);move(L.cap,cap,false,target);
     }
-    move(L.drive,drive);
-    move(L.cap,Math.min(drive,L.cap.length-1));
+    hardware(g);
+    shadeEvo(g,310,170,600,524,b.bits&1,!!(b.bits&2),!!(b.bits&4),!(b.bits&8));
+    if(monitor.power){
+      evoInlay(g,atlas,L.base,t,{cover:hardware});
+      g.save();g.globalAlpha=.46;g.beginPath();g.arc(491,440,8,0,2*Math.PI);g.clip();drawTile(g,atlas,L.base);g.restore();
+      if(hingeLevel>.87){
+        const [lx,ly]=L.lens[rotor];
+        g.save();g.beginPath();g.ellipse(lx,ly,13,9,0,0,2*Math.PI);g.clip();
+        drawTile(g,atlas,L.rotor[rotor]);g.restore();
+      }
+    }
+    move(L.drive,drive,true);move(L.cap,cap,true);
     g.restore();
-    drawEvoScreen(g,t);
+    dest.drawImage(g.canvas,310,170);
+    drawEvoScreen(dest,t);
   }
   function projectLens(x,y,zoom,k){
     if(stationProgress>.882 && hingeLevel>.87 && monitor.power && monitor.hinge){
@@ -977,7 +1129,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.drawImage(bayPlate(b.photo,b.bits),0,0);
     // The old EVO photograph predates the recorder. Its display, transport
     // and tape have to stay live even through the approach to the station.
-    drawBayRadio(b.bits);
+    drawRadio(true,b.bits);drawAudio(true,b.bits);
     if(effects && !curtainClosed && !(b.bits&8) && bayWindow &&
        f.x+f.scale*bayWindow[0]<vw && f.x+f.scale*bayWindow[2]>0 &&
        f.y+f.scale*bayWindow[1]<vh && f.y+f.scale*bayWindow[3]>0){
@@ -995,6 +1147,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const rect=bayBox(selected);
     if(rect && !bayAudio[selected] && !deckAreas[selected] && !stationMotion && !focused && selected!=='evoScreen' && !keys.includes(selected)){
       ctx.save();
+      if(!(b.bits&7))ctx.globalAlpha*=.18;
       const hull=bayHull(selected);
       if(hull?.length)clipOutline(hull);
       else{rounded(rect,Math.min(rect[2],rect[3])*.23);ctx.clip();}
@@ -1054,18 +1207,34 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const scale=w/tileW;
     if(tracked() && x+w/2>0 && x-w/2<vw){
       const mode=hingeLevel>.5?2:stationProgress>.41?1:0;
-      const light=.27+Number(stationLamp)*.27+Number(!!(lightBits&1))*.07+Number(!!(lightBits&4))*.24+Number(!curtainClosed)*.09;
       ctx.save();
       ctx.translate(x,y);ctx.scale(scale,scale);
       ctx.save();ctx.translate(-2,52+40*k);ctx.scale(1,.17+.095*k);
       const shade=ctx.createRadialGradient(0,0,45,0,0,202);
       shade.addColorStop(0,'#000d');shade.addColorStop(.71,'#0009');shade.addColorStop(1,'#0000');
       ctx.fillStyle=shade;ctx.fillRect(-205,-205,410,410);ctx.restore();
-      const sample=(g,i,dx,dy)=>g.drawImage(turn,(i%4)*tileW,(Math.floor(i/4)*3+mode)*tileH,
-        tileW,tileH,dx,dy,tileW,tileH);
-      const filter=light<.92?'brightness('+light+')':'none';
+      const sample=(g,i,dx,dy)=>{
+        const tile=[(i%4)*tileW,(Math.floor(i/4)*3+mode)*tileH,0,0,tileW,tileH],h=evoWide;
+        h.clearRect(0,0,tileW,tileH);drawTile(h,turn,tile);
+        // A lit readout was baked even into the first undocked pose.
+        if(!monitor.power||(!mode&&t>=monitor.until)){
+          const u=i/15;
+          h.fillStyle='#101413';h.beginPath();h.moveTo(124-33*u,135-12*u);
+          h.lineTo(163-19*u,136-9*u);h.lineTo(135-9*u,162+3*u);
+          h.lineTo(99-21*u,161);h.closePath();h.fill();
+        }
+        if(!monitor.power){
+          const u=i/15;
+          h.fillStyle='#241815';h.beginPath();h.arc(125-21*u+33*u*u,167+12*u,4+u,0,2*Math.PI);h.fill();
+        }
+        shadeEvo(h,0,0,tileW,tileH,stationLamp,!!(lightBits&1),!!(lightBits&4),1-curtainAmount);
+        evoInlay(h,turn,tile,t,{bearing:i,mode});
+        if(monitor.power&&mode===2){
+          h.save();h.beginPath();h.ellipse(...lenses[i],6,4,0,0,2*Math.PI);h.clip();drawTile(h,turn,tile);h.restore();
+        }
+        g.drawImage(h.canvas,dx,dy);
+      };
       if(!f&&!dissolve){
-        ctx.filter=filter;
         sample(ctx,lo,-tileW/2,-tileH/2);
       }
       else {
@@ -1086,11 +1255,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
           drawStation(h,lastBay,t);h.restore();
           h.save();h.globalCompositeOperation='destination-in';h.globalAlpha=dissolve;
           h.fillRect(0,0,811,624);
-          h.globalCompositeOperation='lighter';h.globalAlpha=1-dissolve;h.filter=filter;
+          h.globalCompositeOperation='lighter';h.globalAlpha=1-dissolve;
           h.drawImage(blendSurface,0,0,811,624);h.restore();
           ctx.drawImage(h.canvas,-tileW/2,-tileH/2,tileW,tileH);
         }else{
-          ctx.filter=filter;
           ctx.drawImage(blendSurface,-tileW/2,-tileH/2);
         }
       }
@@ -1174,10 +1342,35 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       if(u>=-8&&u<=130&&v>=-58&&v<=-29)return 'radio';
     }else if(u>=0&&u<=181&&v>=-12&&v<=88 || u>=22&&u<=162&&v>=-24&&v<=-12)return 'radio';
   }
-  function drawBayRadio(bits){
-    const lit=!!(bits&4),lamp=!!(bits&2);
+  // Shade the moving recorder as one cut-out. This also covers the handle,
+  // label, open door and cassette without darkening the wall behind them.
+  const recorder=document.createElement('canvas');
+  recorder.width=576;recorder.height=336;
+  const ink=recorder.getContext('2d');
+  function drawRadio(bay=false,bits=displayBits){
+    if(!bay&&!onDesk(...objects.radio))return;
+    const lit=!!(bits&4),lamp=!!(bits&(bay?2:1));
     radio.update();
-    ctx.save();ctx.transform(...bayFace);
+    ink.clearRect(0,0,recorder.width,recorder.height);
+    ink.save();ink.setTransform(2,0,0,2,160,128);
+    if(bay)drawBayBody(ink,lit,lamp);
+    else drawDeskBody(ink,lit,lamp);
+    drawDeckFace(ink,lit,lamp,bay);
+    ink.restore();
+    ink.globalCompositeOperation='source-atop';
+    shadePrint(ink,recorder.width,recorder.height,mediaLight(false,bits,bay));
+    ink.globalCompositeOperation='source-over';
+    ctx.save();ctx.transform(...(bay?bayFace:deskFace));
+    ctx.drawImage(recorder,-80,-64,288,168);
+    if(window.PPKRadio.playing()){
+      const glass=radio.canvas;
+      ctx.globalAlpha*=.5;
+      ctx.drawImage(glass,glass.width*.751,glass.height*214/560,glass.width*.206,glass.height*66/560,
+        751*.165,214*.15,206*.165,66*.15);
+    }
+    ctx.restore();
+  }
+  function drawBayBody(ctx,lit,lamp){
     ctx.save();ctx.translate(49,70);ctx.transform(1,.056,0,.26,0,0);
     const shadow=ctx.createRadialGradient(0,0,28,0,0,150);
     shadow.addColorStop(0,'#000e');shadow.addColorStop(.68,'#040404b3');shadow.addColorStop(1,'#0000');
@@ -1231,16 +1424,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.fillStyle='#c8ad81';ctx.fillRect(x-5,-23,10,1);
       ctx.fillStyle='#191c19';ctx.fillRect(x-3,-25,6,6);
     }
-    handle(55,-53,lit);
-    drawDeckFace(lit,lamp,true);
-    ctx.restore();
-    drawAudio(true,bits);
+    handle(ctx,55,-53,lit);
   }
-  function drawRadio(){
-    if(!onDesk(...objects.radio))return;
-    radio.update();
-    ctx.save();ctx.transform(...deskFace);
-    const lit=!!(displayBits&4),lamp=!!(displayBits&1);
+  function drawDeskBody(ctx,lit,lamp){
     const side=ctx.createLinearGradient(0,0,180,0);
     side.addColorStop(0,lit?'#3c534e':'#101918');
     side.addColorStop(.8,lit?'#515a50':'#272722');
@@ -1262,11 +1448,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.beginPath();ctx.moveTo(26,-2);ctx.lineTo(26,-19);ctx.lineTo(153,-19);ctx.lineTo(153,-2);ctx.stroke();
     ctx.strokeStyle=lit?'#938662':'#535346';ctx.lineWidth=1;
     ctx.beginPath();ctx.moveTo(23,-22);ctx.lineTo(156,-22);ctx.stroke();
-    handle(90,-19,lit);
-    drawDeckFace(lit,lamp,false);
-    ctx.restore();
+    handle(ctx,90,-19,lit);
   }
-  function handle(x,y,lit){
+  function handle(ctx,x,y,lit){
     const grip=ctx.createLinearGradient(0,y-5,0,y+4);
     grip.addColorStop(0,lit?'#939078':'#524737');
     grip.addColorStop(.21,'#2d342f');grip.addColorStop(1,'#080908');
@@ -1274,7 +1458,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.fillStyle='#080a09';for(let i=-38;i<=38;i+=3)ctx.fillRect(x+i,y-4,1,8);
     ctx.fillStyle=lit?'#857356':'#322f27';for(const d of [-43,41])ctx.fillRect(x+d,y-5,2,10);
   }
-  function drawDeckFace(lit,lamp,bay){
+  function drawDeckFace(ctx,lit,lamp,bay){
     const glass=radio.canvas;
     ctx.drawImage(glass,0,0,165,84);
     ctx.save();ctx.scale(165/1000,84/560);
@@ -1323,6 +1507,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.drawImage(deskGaps[id].patch,l,t);
   }
   function drawAudio(bay=false,bits=displayBits){
+    const light=mediaLight(false,bits,bay);
     for(const id of tableAudio){
       if(bay&&!bayAudio[id])continue;
       const [x,y,w,h]=bay?bayAudio[id]:objects[id],p=window.PPKRadio.travel(id),recorded=id==='audio3';
@@ -1352,11 +1537,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.transform(lerp(w*.72*co/342,a*A,turn),lerp(w*.72*si/342,b*A,turn),
         lerp(tilt*co-h*.72*si/196,a*B+c*C,turn),lerp(tilt*si+h*.72*co/196,b*B+d*C,turn),0,0);
       ctx.translate(-171,-98);
-      const lit=!!(bits&(bay?6:5));
       ctx.fillStyle='#101311';ctx.fillRect(0,0,342,196+(1-turn)*42);
       window.PPKRadio.drawTape(ctx,id,p?window.PPKRadio.mechanics().pack:null);
-      ctx.fillStyle=lit?'#2a11022b':'#06070988';ctx.fillRect(0,0,342,196);
       if(selected===id){ctx.fillStyle='#9dfbea25';ctx.fillRect(0,0,342,196);}
+      shadePrint(ctx,342,196+(1-turn)*42,.84*light);
       ctx.restore();
     }
   }
@@ -1366,11 +1550,14 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     advanceEnvironment(t);drawHeaterTrim();
     for(let i=travel.length-1;i>=0;i--)if(t>=travel[i].start+travel[i].duration)travel.splice(i,1);
     if(effects&&curtainAmount<.995)snow(t);
-    drawScreen(t);drawTuner(displayBits);drawTapes(t,lastState);drawRadio();drawAudio();
+    drawScreen(t);drawTuner();drawTapes(t,lastState);drawRadio();drawAudio();
     const selectedBox=homeBox(selected);
-    if (selectedBox && selected !== inserted && !focused && !keys.includes(selected)) {
+    if (selectedBox && selected !== inserted && !focused && !keys.includes(selected) &&
+        selected!=='radio'&&!deckAreas[selected]&&selected!=='audio3') {
       const [x,y,w,h] = selectedBox;
       ctx.save();
+      if(selected==='tv'||selected==='volume'||selected==='vcr'||vhs.faces.includes(selected)||
+          tapeNames.includes(selected)||tableAudio.includes(selected))ctx.globalAlpha*=mediaLight(true);
       if(selected==='curtains' && curtainAmount>.02){
         const a=layout.anchors.curtains;rounded([a[0]-7,a[1]-21,14,42],6);ctx.clip();
       }else if(selected==='dataCup' && tracked()){rounded(selectedBox,6);ctx.clip();}

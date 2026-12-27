@@ -1000,9 +1000,8 @@ function makeProps(T, scene) {
   const vhs=window.PPKVHS;
   const stock=canvas=>{
     const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
-    const finish=enamel(tex);
-    finish.emissiveMap=tex;finish.emissive.set(0xffffff);finish.emissiveIntensity=.19;
-    return finish;
+    // Printed legends, badges and keys only reflect incident light.
+    return enamel(tex);
   };
   const lip=m(0xba9d68,.48,.42);
   const trimWood=m(0x653924,.66);
@@ -1116,6 +1115,7 @@ function makeProps(T, scene) {
   counter.colorSpace=T.SRGBColorSpace;counter.generateMipmaps=false;counter.minFilter=T.LinearFilter;
   body(vcr,.358,.152,.527,.414,.111,.018,.005,rubber);
   const timerGlass=front(vcr,.358,.152,.539,.384,.083,lightMat(counter));
+  timerGlass.material.color.setScalar(.52);
   const switches=vhs.controls(),caps={};
   for(const id of vhs.faces){
     const cap=caps[id]=register(id,0,0,0);
@@ -1312,12 +1312,9 @@ function makeProps(T, scene) {
   deckMap.colorSpace=T.SRGBColorSpace;
   deckMap.anisotropy=4;
   const enamelCase=m(0x3e544b,.61,.16),caseTrim=m(0xad9b77,.48,.35);
-  enamelCase.emissive.setHex(0x0c1817);
-  caseTrim.emissive.setHex(0x131614);
   // Limit direct illumination of the ink. The oil lamp sits very close
   // to the right of the machine, outside the lamp's TV shadow frustum.
-  const panel=new T.MeshStandardMaterial({map:deckMap,roughness:.96,emissiveMap:deckMap,
-    emissive:0x696b66,color:0x787777,metalness:0});
+  const panel=new T.MeshStandardMaterial({map:deckMap,roughness:.96,color:0xc2bdb5});
   panel.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
       'outgoingLight = min(outgoingLight, diffuseColor.rgb * 5.2 + vec3(.009));\n#include <opaque_fragment>');
@@ -1418,7 +1415,13 @@ function makeProps(T, scene) {
   body(radio,deckX(854),deckY(116),.193,.172,.138,.024,.009,graphite);
   lettering(751,35,206,163,.206);
   body(radio,deckX(854),deckY(247),.188,.167,.058,.018,.006,ink);
-  lettering(751,214,206,66,.198);
+  // Only the small running counter has a backlight. Keep the analogue
+  // meter, speaker and keys on the passive material even during playback.
+  const radioCounter=lettering(751,214,206,66,.198);
+  radioCounter.material=panel.clone();
+  radioCounter.material.emissiveMap=deckMap;
+  radioCounter.material.emissive.set(0xffffff);
+  radioCounter.material.emissiveIntensity=0;
   // Empty bay, axles and reading head are fixed. The moving cassette
   // is carried in the front pocket independently of the smoked glass.
   lettering(344,78,388,248,.184);
@@ -1439,7 +1442,7 @@ function makeProps(T, scene) {
   function plate(texture){
     texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
     const finish=panel.clone();
-    finish.map=finish.emissiveMap=texture;
+    finish.map=texture;
     finish.onBeforeCompile=panel.onBeforeCompile;
     return finish;
   }
@@ -1627,6 +1630,7 @@ function makeProps(T, scene) {
     switches.update(applyStroke);
     audioTransport();
     if(radioFace.update())deckMap.needsUpdate=true;
+    radioCounter.material.emissiveIntensity=deck.playing()?.24:0;
     idlePhase.value=effects?time:0;idlePower.value=effects?1:0;
     if(booting){
       const elapsed=effects?Math.max(0,performance.now()/1000-bootStarted):0;
@@ -1637,7 +1641,9 @@ function makeProps(T, scene) {
         bootTex.needsUpdate=true;lastBootFrame=step;
       }
     }
-    window.PPK_PHOSPHOR?.sample(video,phosphorSample,effects);
+    // A paused image is sampled only on seek. Even in still mode a black
+    // frame must not cast the standby test card's light onto the bench.
+    window.PPK_PHOSPHOR?.sample(video,phosphorSample,effects||!!video?.paused);
     spill.color.setRGB(phosphorSample[0],phosphorSample[1],phosphorSample[2]);
     spill.position.set(-.77+phosphorSample[4],1.91+phosphorSample[5],.63);
     spill.intensity=phosphorSample[3];
@@ -1734,13 +1740,13 @@ function startInteractiveRoom() {
     highlight[id]=[];
     const materials = new Map();
     function independent(mat) {
-      if(!mat.emissive) return mat;
+      if(!mat.emissive||mat.userData.roomIndicator) return mat;
       if(materials.has(mat)) return materials.get(mat);
       const copy=mat.clone();
       // Three's Material.clone() omits the ink shader on the face and key tops.
       if(id==='radio'||id.startsWith('deck-'))copy.onBeforeCompile=mat.onBeforeCompile;
       materials.set(mat,copy);
-      highlight[id].push([copy,mat.emissive.clone(),mat.emissiveIntensity]);
+      highlight[id].push([copy,mat.color.clone()]);
       return copy;
     }
     group.userData.action=id;
@@ -2104,6 +2110,10 @@ function startInteractiveRoom() {
     videoMat=new T.MeshBasicMaterial({map:videoMap,toneMapped:false});
     videoMat.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{
+        crtGlassLight:{get value(){
+          const opening=1-(updateRoom.curtains?.progress??0);
+          return .06+.94*Math.max(opening,.62*updateRoom.shelfPower.value);
+        }},
         crtTime:clock, crtEffects, tubeCrop, titleMap, titleOpacity, tracking, captionMap, captionVisible, captionDst
       });
       const tubeVaryings='varying vec2 tubeUV; varying float glassAngle;\n';
@@ -2113,7 +2123,7 @@ function startInteractiveRoom() {
         glassAngle = 1. - max(dot(normalize(normalMatrix * normal), normalize(-mvPosition.xyz)), 0.);
       `);
       shader.fragmentShader=tubeVaryings+`
-        uniform float crtTime, crtEffects, tracking;
+        uniform float crtTime, crtEffects, tracking, crtGlassLight;
         uniform vec4 tubeCrop;
         uniform sampler2D titleMap;
         uniform float titleOpacity, captionVisible;
@@ -2157,8 +2167,8 @@ function startInteractiveRoom() {
         // when the camera moves. Small black values preserve the CRT's contrast.
         float glint = 1.-smoothstep(.0,.23,abs(tubeUV.x-.13-tubeUV.y*.21));
         float reflection = glint*glint*(.17+.83*tubeUV.y*tubeUV.y);
-        diffuseColor.rgb = diffuseColor.rgb*vec3(.99,1.,.982) +
-          vec3(.0018,.003,.0031) + vec3(.006,.010,.012)*reflection*(.55+glassAngle*2.);
+        diffuseColor.rgb = diffuseColor.rgb*vec3(.99,1.,.982) + crtGlassLight*(
+          vec3(.0018,.003,.0031) + vec3(.006,.010,.012)*reflection*(.55+glassAngle*2.));
       `);
     };
     screen.material=videoMat;
@@ -2529,9 +2539,10 @@ function startInteractiveRoom() {
       if(Math.abs(goal-levels[id])>.01)settling=true;
       
       const a=levels[id]*(effects?.87+.13*Math.sin(time*4):1);
-      highlight[id].forEach(([mat,base,strength])=>{
-        mat.emissive.copy(base).multiplyScalar(strength).addScalar(.052*a);
-        mat.emissiveIntensity=1;
+      // Hover lifts reflected light only. It must not light a dark machine
+      // or overwrite the state of a running counter, display or pilot lamp.
+      highlight[id].forEach(([mat,base])=>{
+        mat.color.copy(base).multiplyScalar(1+.36*a).addScalar(.058*a);
       });
       if(portable.includes(id)&&!travel[id]&&id!==inserted)
         o.position.y=homes[id].y+(effects?levels[id]*.032:0);
