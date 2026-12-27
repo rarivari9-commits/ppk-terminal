@@ -13,10 +13,23 @@
   background:#272926;
   box-shadow:inset 0 -3px 4px #0e0e0c,0 1px #605c4b,0 4px #1e211e,0 7px #141612,0 10px #0a0b0a,0 33px 52px #000b;
   border-radius:3% / 5%;
+  isolation:isolate;
+}
+.radio-machine::before {
+  content:"";position:absolute;inset:-1.6% -1.1% -2.8%;z-index:-1;
+  background:linear-gradient(108deg,#736c55,#222e2b 4%,#354540 6%,#171d1d 52%,#282e2a 90%,#715638 98%,#241d15);
+  box-shadow:inset 0 2px 1px #efdbad66,inset 0 -7px 4px #0e110fc9,0 10px 24px #000b;border-radius:4% / 7%;
+}
+.radio-handle::after {
+  content:"";position:absolute;bottom:100%;left:13%;width:74%;height:clamp(11px,3vmin,26px);
+  border-radius:4px;
+  background:linear-gradient(#bea77766,transparent 11%,#1117 65%,#080b09 97%),
+    repeating-linear-gradient(90deg,#3b4239 0 1.5%,#151b18 1.6% 2%,#262e28 2.2% 2.6%);
+  box-shadow:0 -1px 0 #120f0a,0 3px 4px #0006;
 }
 .radio-machine canvas {display:block;width:100%;height:100%;position:relative;pointer-events:none}
 .radio-handle {
-  position:absolute;bottom:94%;left:13%;width:74%;height:18%;border-radius:5% 5% 0 0 / 27% 27% 0 0;
+  z-index:-2;position:absolute;bottom:94%;left:13%;width:74%;height:18%;border-radius:5% 5% 0 0 / 27% 27% 0 0;
   border:clamp(8px,2.1vmin,19px) solid #242925;border-bottom:0;
   box-shadow:0 -1px 2px #b0ab93,0 -3px 0 #262720,inset 0 2px 0 #131511,inset 0 15px 20px -10px #000c;
 }
@@ -35,7 +48,10 @@
 .radio-keys button:focus-visible {outline:none}
 .radio-keyboard .radio-keys button:focus-visible {outline:2px solid #ffd58a;outline-offset:-1px}
 @media (hover:hover) {
-  .radio-keys button:hover {box-shadow:inset 0 0 18px 5px #ffe4a339;background:#ffe4a318;border-radius:4px}
+  .radio-keys button:enabled:hover::after {
+    content:"";position:absolute;inset:2% 25% auto;height:2px;pointer-events:none;
+    background:linear-gradient(90deg,transparent,#ffe8a6,transparent);filter:drop-shadow(0 1px 3px #f3983a)
+  }
 }
 #radio-captions {
   display:grid;position:fixed;z-index:12;left:3%;right:3%;pointer-events:none;
@@ -69,25 +85,14 @@ body.reduced-effects #radio-captions span.outgoing {opacity:0}
 #radio-panel .radio-machine{grid-area:2/1;width:min(850px,91vw,calc((100dvh - 315px) * 1.65));min-width:min(390px,85vw);margin-top:4.7dvh}
 #radio-panel .radio-how{
   grid-area:1/1;position:relative;inset:auto;display:grid;min-width:0;
-  width:max-content;max-width:min(91vw,545px);padding:11px 18px;gap:4px;
+  width:min(91vw,545px);max-width:91vw;padding:11px 18px;gap:4px;
   pointer-events:none;font:14px/1.35 var(--mono);text-shadow:none;text-align:left;color:#cce2db
 }
 #radio-panel .radio-how:before{content:none}
 .radio-how strong{color:#e5fff8;font-size:15px}
 .deck-action{font-size:13px;font-weight:600;color:#a5f4df}
-.radio-door{position:absolute;inset:14% 26.8% 42% 34.4%;background:transparent;border:0;border-radius:4%;cursor:pointer}
-.radio-door:is(:focus-visible,:hover){box-shadow:inset 0 0 0 1px #e9c8889c,inset 0 0 18px #ffcc6636}
-.radio-caddy{
-  position:absolute;z-index:3;inset:18% 29% 46% 36.5%;pointer-events:none;
-  background:linear-gradient(145deg,#665d48,#151818);border-radius:5%;border:2px solid #131410;
-  box-shadow:0 12px 26px #000b,inset 0 0 6px #fff3
-}
-.radio-caddy span{
-  position:absolute;inset:6% 6% 53%;font:italic 600 clamp(10px,2.1vw,22px) Georgia,serif;
-  background:#d4cbad;color:#2d3435;display:grid;place-items:center;
-  border-bottom:clamp(4px,1vw,12px) solid var(--label);text-align:center;overflow:hidden
-}
-.radio-caddy:after{content:'';position:absolute;inset:49% 13% 17%;border-radius:50px;background:radial-gradient(circle at 17% 50%,#131716 7%,#cac5ab 8% 12%,transparent 13%),radial-gradient(circle at 83% 50%,#131716 7%,#cac5ab 8% 12%,transparent 13%),#111719}
+.radio-door{position:absolute;inset:13.9% 26.8% 41.7% 34.4%;background:transparent;border:0;border-radius:4%;cursor:pointer}
+.radio-door:is(:focus-visible,:hover){box-shadow:inset 0 0 18px #ffcc6629}
 /* The magazine belongs to the tutorial's glass layer. Keep it visible
    and operable with guidance turned off and on narrow touch displays. */
 #radio-panel .tape-picker {
@@ -148,7 +153,8 @@ body.reduced-effects #radio-captions span.outgoing {opacity:0}
 #radio-panel .radio-fault{text-align:center;color:#d8dac1;font-size:13px;min-height:1.35em;padding-top:4px}
 body.radio-open #radio-captions{bottom:max(2vh,env(safe-area-inset-bottom));font-size:clamp(13px,2.1vh,19px)}
 @media(max-width:650px){
- .radio-stock button{font-size:12px;flex:1 0 29%;min-width:78px;flex-direction:column;gap:7px;padding:8px 6px;max-width:40vw}
+ .deck-help{min-height:2.7em}
+ .radio-stock button{font-size:12px;flex:1 0 29%;min-width:78px;flex-direction:column;gap:7px;padding:8px 6px;max-width:40vw;text-align:center}
  .radio-stock{gap:4px;scroll-snap-type:x proximity}
  #radio-panel .radio-how{font-size:13px}
  #radio-panel{gap:24px}

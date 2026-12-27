@@ -1316,10 +1316,11 @@ function makeProps(T, scene) {
   // obscure the stop key and the row of buttons was almost edge-on.
   const radio=register('radio',-3.1,benchSurface,-.21,.16);
   radio.userData.tooltipAnchor=new T.Vector3(-.26,.31,.211);
-  const radioFace=window.PPKRadio.face(),deckMap=new T.CanvasTexture(radioFace.canvas);
+  const deck=window.PPKRadio;
+  const radioFace=deck.face('3d'),deckMap=new T.CanvasTexture(radioFace.canvas);
   deckMap.colorSpace=T.SRGBColorSpace;
   deckMap.anisotropy=4;
-  const enamelCase=m(0x41554d,.7,.13),caseTrim=m(0x827f6b,.51,.34);
+  const enamelCase=m(0x3e544b,.61,.16),caseTrim=m(0xad9b77,.48,.35);
   enamelCase.emissive.setHex(0x0c1817);
   caseTrim.emissive.setHex(0x131614);
   // Limit direct illumination of the ink. The oil lamp sits very close
@@ -1372,24 +1373,85 @@ function makeProps(T, scene) {
   body(radio,0,.56,-.027,.657,.029,.052,.008,caseTrim);
   body(radio,0,.56,-.027,.466,.044,.069,.012,rubber);
   for(let i=-10;i<=10;i++)body(radio,i*.02,.553,.007,.006,.024,.005,0,graphite);
+  // The removable rear shell has its own gasket and a folded metal lip.
+  body(radio,0,.25,-.139,.814,.454,.006,.029,rubber);
+  body(radio,0,.25,-.134,.814,.453,.004,.029,caseTrim);
+  body(radio,0,.25,.123,.811,.451,.007,.024,rubber);
+  body(radio,0,.479,.070,.774,.003,.004,0,graphite);
+  for(const sign of [-1,1]){
+    const x=sign*.316;
+    body(radio,x,.477,-.027,.074,.013,.087,.007,caseTrim);
+    body(radio,x,.518,-.052,.030,.091,.007,.004,brass);
+    body(radio,x,.546,.001,.025,.048,.009,.005,graphite);
+    wheel(radio,x,.548,.008,.009,.006,caseTrim);
+    for(const z of [-.059,.006]){
+      const cap=wheel(radio,x+sign*.026,.484,z,.006,.004,metal);
+      cap.rotation.x=-Math.PI*.5;
+    }
+    body(radio,.241*sign,.56,-.027,.012,.046,.070,.006,brass);
+    body(radio,.315*sign,.021,.111,.094,.018,.036,.004,graphite);
+    body(radio,sign*.413,.083,-.022,.009,.062,.214,.005,rubber);
+    for(const z of [-.083,-.019]){
+      const g=wheel(radio,sign*.420,.082,z,.022,.010,caseTrim);
+      const h=wheel(radio,sign*.425,.082,z,.015,.006,ink);
+      const hole=wheel(radio,sign*.429,.082,z,.009,.005,rubber);
+      for(const q of [g,h,hole])q.rotation.y=Math.PI/2;
+    }
+    for(let i=0;i<5;i++)body(radio,sign*.419,.082,.021+i*.011,.004,.034,.004,0,graphite);
+  }
+  // Engraving on the top deck is legible from the high, left-hand seat.
+  const maker=image(480,136,(c,w,h)=>{
+    c.fillStyle='#bba87f';c.fillRect(0,0,w,h);
+    c.fillStyle='#302f27';c.fillRect(7,7,w-14,h-14);
+    c.fillStyle='#a95432';c.fillRect(19,18,16,101);
+    text(c,'ВОЛНА  /  МК–01',57,50,43,'#e1d7b6','left','monospace','bold');
+    text(c,'6 В    •    №  076–413',57,96,26,'#d7c391');
+    grain(c,w,h,520);
+  });
+  body(radio,.024,.476,.017,.19,.004,.061,.0015,graphite);
+  top(radio,.024,.479,.017,.184,.054,enamel(maker));
+  for(let i=0;i<14;i++){
+    body(radio,-.124+i*.019,.475,-.096,.009,.004,.049,0,rubber);
+    body(radio,-.124+i*.019,.477,-.071,.009,.002,.003,0,metal);
+  }
   // A real recess in the fascia beneath the cassette window.
   lettering(0,0,1000,78,.183);lettering(0,78,344,248,.183);
   lettering(732,78,268,248,.183);lettering(0,326,1000,234,.183);
   body(radio,deckX(174),deckY(201),.192,.221,.204,.023,.009,ink);
   lettering(40,78,269,246,.204);
-  for(let j=0;j<6;j++)body(radio,deckX(174),deckY(107+j*37),.205,.204,.0018,.003,0,graphite);
+  for(let j=0;j<5;j++){
+    const y=deckY(114+j*43);
+    body(radio,deckX(174),y,.206,.204,.004,.005,0,graphite);
+    body(radio,deckX(174),y+.002,.208,.204,.001,.002,0,caseTrim);
+  }
   body(radio,deckX(854),deckY(116),.193,.172,.138,.024,.009,graphite);
   lettering(751,35,206,163,.206);
   body(radio,deckX(854),deckY(247),.188,.167,.058,.018,.006,ink);
   lettering(751,214,206,66,.198);
-  body(radio,deckX(538),deckY(202),.185,.31,.196,.006,.01,rubber);
+  // Empty bay, axles and reading head are fixed. The moving cassette
+  // is carried in the front pocket independently of the smoked glass.
+  lettering(344,78,388,248,.184);
   for(const x of [453,623]){
-    wheel(radio,deckX(x),deckY(211),.193,.015,.013,graphite);
-    wheel(radio,deckX(x),deckY(211),.202,.006,.009,metal);
+    wheel(radio,deckX(x),deckY(205),.187,.019,.005,graphite);
+    wheel(radio,deckX(x),deckY(205),.191,.010,.004,caseTrim);
+    wheel(radio,deckX(x),deckY(205),.194,.005,.004,ink);
   }
+  body(radio,deckX(538),deckY(281),.189,.048,.027,.009,.003,metal);
+  body(radio,deckX(538),deckY(279),.195,.017,.019,.005,.002,ink);
   const piano=['back','play','forward','pause','stop'],buttons=[];
   body(radio,deckX(386),deckY(470),.184,.553,.081,.002,0,rubber);
-  let doorHinge;
+  let doorHinge,carrier,printMap,lastPrint=null,printStep=-1;
+  const drums=[];
+  const pitch=.000798;
+  // Keep the label out of the expensive face texture. Only the winding
+  // radii change it, at most once per visible half-pixel of tape.
+  function plate(texture){
+    texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+    const finish=panel.clone();
+    finish.map=finish.emissiveMap=texture;
+    finish.onBeforeCompile=panel.onBeforeCompile;
+    return finish;
+  }
   function fitTransport(){
     radio.userData.highlightMeshes=[];
     radio.traverse(o=>{if(o.isMesh)radio.userData.highlightMeshes.push(o);});
@@ -1399,12 +1461,13 @@ function makeProps(T, scene) {
     }
     for(const [i,name] of piano.entries()){
       const u=44+i*137;
-      const key=mount(name,deckX(u+67),deckY(470),.201);
-      const shell=name==='play'?m(0xb7562a,.61):aged;
-      body(key,0,0,0,.105,.069,.041,.007,shell);
-      const top=facePatch(key,0,0,.021,u,425,134,86);
+      const key=mount(name,deckX(u+67),deckY(470),.202);
+      const shell=name==='play'?m(0xcd5d27,.62):aged;
+      body(key,0,0,0,.104,.067,.041,.005,shell);
+      body(key,0,-.027,.017,.093,.003,.005,0,graphite);
+      facePatch(key,0,.001,.021,u+2,424,130,80);
       key.userData.tooltipAnchor=new T.Vector3(0,0,.021);
-      buttons.push({key,uv:top.geometry.attributes.uv,pressed:false,depth:0});
+      buttons.push({key,name});
     }
     const knob=mount('volume',deckX(855),deckY(402),.184);
     wheel(knob,0,0,.011,.068,.018,caseTrim);
@@ -1413,17 +1476,47 @@ function makeProps(T, scene) {
       const a=j*Math.PI/16;
       body(knob,.06*Math.sin(a),.06*Math.cos(a),.039,.006,.006,.046,0,graphite);
     }
-    facePatch(knob,0,0,.066,779,326,152,152,true);
+    wheel(knob,0,0,.064,.061,.005,caseTrim);
+    facePatch(knob,0,0,.067,779,326,152,152,true);
     knob.userData.tooltipAnchor=new T.Vector3(0,0,.066);
-    doorHinge=mount('door',deckX(538),deckY(326),.205);
-    body(doorHinge,0,.099,.009,.312,.199,.018,.009,caseTrim);
-    facePatch(doorHinge,0,.099,.019,344,78,388,248);
-    for(const i of [-1,1]){
-      const hinge=wheel(doorHinge,i*.115,0,.01,.009,.047,ink);hinge.rotation.y=Math.PI/2;
-      body(doorHinge,i*.154,.05,-.015,.007,.098,.039,0,graphite);
+    doorHinge=mount('door',deckX(538),deckY(326),.197);
+    // Construct the movable bezel from four rails, leaving the view into
+    // the cassette open. The clear face neither writes depth nor casts a
+    // rectangular shadow across the interior.
+    body(doorHinge,0,.189,.041,.308,.018,.017,.004,caseTrim);
+    body(doorHinge,0,.011,.041,.308,.022,.017,.004,graphite);
+    body(doorHinge,0,.189,.052,.082,.009,.006,.003,ink);
+    for(let i=-5;i<=5;i++)body(doorHinge,i*.006,.199,.043,.003,.002,.009,0,graphite);
+    for(const side of [-1,1]){
+      body(doorHinge,side*.146,.100,.042,.016,.17,.016,.003,caseTrim);
+      body(doorHinge,side*.143,.092,.019,.009,.169,.041,.002,graphite);
+      body(doorHinge,side*.148,.092,.004,.006,.168,.006,0,metal);
+      body(doorHinge,side*.142,.089,.009,.006,.106,.009,0,rubber);
+      for(const x of [.083,.125]){
+        wheel(doorHinge,side*x,.006,.041,.009,.045,ink).rotation.y=Math.PI/2;
+      }
+      wheel(doorHinge,side*.105,.006,.041,.010,.030,brass).rotation.y=Math.PI/2;
+      wheel(doorHinge,side*.149,.063,.017,.007,.007,brass).rotation.y=Math.PI/2;
     }
-    doorHinge.userData.tooltipAnchor=new T.Vector3(0,.099,.02);
-    for(const group of [doorHinge,knob])batch(group);
+    const pane=plate(new T.CanvasTexture(deck.facets.door));
+    pane.transparent=true;pane.depthWrite=false;pane.side=T.DoubleSide;
+    const lens=front(doorHinge,0,.099,.051,388*pitch,248*pitch,pane);
+    lens.receiveShadow=false;
+    doorHinge.userData.tooltipAnchor=new T.Vector3(0,.098,.052);
+    batch(doorHinge);batch(knob);
+    carrier=new T.Group();carrier.name='Volna • carrier';
+    doorHinge.add(carrier);carrier.visible=false;
+    body(carrier,0,0,0,.277,.160,.034,.007,graphite);
+    printMap=image(513,294,()=>{});
+    front(carrier,0,0,.0175,342*pitch,196*pitch,plate(printMap));
+    const spindle=plate(new T.CanvasTexture(deck.facets.spool));
+    for(let i=0;i<2;i++){
+      const x=(i?85:-85)*pitch;
+      wheel(carrier,x,-5*pitch,.0186,39*pitch,.002,rubber);
+      const disc=mesh(carrier,new T.CircleGeometry(39*pitch,32),spindle,x,-5*pitch,.020);
+      disc.castShadow=false;drums.push(disc);
+      wheel(carrier,x,-5*pitch,.021,.0045,.002,caseTrim);
+    }
   }
   const tablet=register('tablet',2.36,1.074,.78,-.12);
   body(tablet,0,0,0,.64,.078,.396,.04,ink);body(tablet,0,.015,-.01,.617,.065,.362,.027,graphite);
@@ -1439,20 +1532,12 @@ function makeProps(T, scene) {
   const tapeAudio=(i,x,z,angle)=>{
     const o=register('audio'+i,x,benchSurface,z,angle);
     body(o,0,0,0,.34,audioThickness,.212,.012,i===1?bezel:graphite);
-    const tex=image(380,228,(c,w,h)=>{
-      c.fillStyle=i===1?'#766954':'#333a35'; c.fillRect(0,0,w,h);
-      c.fillStyle=i===1?'#bfb398':'#babba5';c.fillRect(21,20,338,109);
-      c.fillStyle=i===3?'#ae4327':i===1?'#997738':'#3d7069';c.fillRect(21,51,338,14);
-      text(c,'A',31,36,17,'#353e34');text(c,i===3?'C60':'C90',344,36,16,'#515646','right');
-      text(c,i===3?'Радиозапись 01':'Чистая 0'+i,183,37,19,'#262724','center','serif');
-      c.fillStyle='#252d28';c.fillRect(65,77,250,58);reel(c,92,105,28,'#c7c8ad',5);reel(c,287,105,28,'#c7c8ad',5);
-      c.fillStyle='#696c5d';c.fillRect(153,95,72,19);c.fillStyle='#3b3327';c.fillRect(157,99,63,11);
-      c.strokeStyle='#a89e88';c.beginPath();c.moveTo(57,216);c.lineTo(73,157);c.lineTo(306,157);c.lineTo(324,216);c.stroke();
-      for(const [x,y,r] of [[50,197,8],[138,191,7],[243,191,7],[330,197,8]]){c.fillStyle='#212722';c.beginPath();c.arc(x,y,r,0,7);c.fill();}
-      for(const x of [11,368])for(const y of [11,216]){c.fillStyle='#abab93';c.beginPath();c.arc(x,y,4,0,7);c.fill();c.fillStyle='#3c443a';c.fillRect(x-2.5,y-1,5,2);}
+    const tex=image(513,294,c=>{
+      c.scale(1.5,1.5);deck.drawTape(c,'audio'+i);
     });
-    top(o,0,.025,0,.328,.204,enamel(tex));
+    top(o,0,.025,0,.334,.199,enamel(tex));
     seatCassette(o,.34,audioThickness,.212,.008);
+    o.userData.labelMap=tex;
     return o;
   };
   tapeAudio(1,-.21,.792,.021);tapeAudio(2,-2.12,.782,-.026);
@@ -1465,48 +1550,60 @@ function makeProps(T, scene) {
   });
   // The door rotates about its lower edge. At full tilt, bring the
   // cassette over the opening before lowering it into the guides.
-  const openAngle=.75;
+  // Keep the label facing the elevated bench camera as the runners open.
+  const openAngle=37*Math.PI/180;
   const railPoint=new T.Vector3(),axisX=new T.Vector3(1,0,0),railRotation=new T.Quaternion();
-  let lastAudioUpdate=null;
-  function audioTransport(time,effects){
-    const dt=lastAudioUpdate===null?0:Math.max(0,time-lastAudioUpdate);
-    lastAudioUpdate=time;
-    for(const [i,part] of buttons.entries()){
-      const {key,uv}=part;
-      const pressed=!!window.PPKRadio.pressedKey?.(piano[i]);
-      if(pressed!==part.pressed){
-        // The illustration moves its own legends 13 px as each key latches.
-        const dv=(pressed?-13:13)/560;
-        for(let j=0;j<uv.count;j++)uv.setY(j,uv.getY(j)+dv);
-        uv.needsUpdate=true;
-        part.pressed=pressed;
-      }
-      const end=Number(pressed),rate=pressed?37:25;
-      part.depth=effects?end+(part.depth-end)*Math.exp(-dt*rate):end;
-      if(Math.abs(part.depth-end)<.004)part.depth=end;
-      key.position.z=.201-.015*part.depth;
-      key.rotation.x=-.1+.19*part.depth;
+  function audioTransport(){
+    for(const {key,name} of buttons){
+      const f=deck.keyDepth(name);
+      key.position.z=.203-.016*f;
+      key.position.y=deckY(470)-.006*f;
+      key.rotation.x=-.19+.23*f;
     }
-    const angle=openAngle*(window.PPKRadio.lid?.()||0);
+    const {open,f,tape,pack}=deck.mechanics(),angle=openAngle*open;
     doorHinge.rotation.x=angle;
+    const {glide}=window.PPK_ROOM_MOTION;
+    carrier.visible=!!tape&&f>=.59;
+    if(carrier.visible){
+      const slide=glide((f-.59)/.217,.39);
+      carrier.position.set(0,.099+.176*(1-slide),.019);
+      const step=Math.round(pack.left*2);
+      if(lastPrint!==tape||printStep!==step){
+        const c=printMap.image.getContext('2d');
+        c.setTransform(1.5,0,0,1.5,0,0);
+        deck.facets.cassette(c,tape,pack,false);
+        printMap.needsUpdate=true;
+        lastPrint=tape;printStep=step;
+      }
+      for(let i=0;i<2;i++)drums[i].rotation.z=-pack.angles[i];
+    }
     for(const c of cassettes){
-      const f=window.PPKRadio.travel(c.id);if(f===c.last)continue;
-      c.last=f;c.mesh.visible=f<.96;
-      const {glide}=window.PPK_ROOM_MOTION;
-      const approach=glide(f/.586,.38),turn=glide((f-.062)/.519,.42);
-      const slide=glide((f-.586)/.21,.36);
-      // The guide belongs to the hinge. Once seated, shell and cassette
-      // follow the same pivot until the edge disappears behind the cover.
-      railPoint.set(0,.307-.205*slide,-.024).applyAxisAngle(axisX,angle).add(doorHinge.position);
+      const p=deck.travel(c.id);if(p===c.last)continue;
+      // Refresh the cached shadow at lift-off and at the carrier, without
+      // redrawing every room light for every frame of the animation.
+      if((p<.12)!==(c.last<.12)||(p<.59)!==(c.last<.59))window.roomScene?.refreshRadio(true);
+      // When the cassette leaves its guides it keeps its wound position.
+      if(c.id==='audio3'&&p<.59&&c.last>=.59){
+        const label=c.mesh.userData.labelMap;
+        const ctx=label.image.getContext('2d');
+        ctx.clearRect(0,0,342,196);
+        deck.drawTape(ctx,c.id);
+        label.needsUpdate=true;
+      }
+      c.last=p;c.mesh.visible=p<.59;
+      if(!c.mesh.visible)continue;
+      const approach=glide(p/.59,.38),turn=glide((p-.062)/.519,.42);
+      // The shell meets the top of the rails before changing parent.
+      railPoint.set(0,.275,.019).applyAxisAngle(axisX,angle).add(doorHinge.position);
       radio.localToWorld(railPoint);
       c.mesh.position.lerpVectors(c.pos,railPoint,approach);
-      const lift=glide(f/.288)-glide((f-.246)/.34);
-      c.mesh.position.y+=.231*lift;
-      c.mesh.position.z+=.071*lift;
+      const lift=glide(p/.288)-glide((p-.246)/.344);
+      c.mesh.position.y+=.32*lift;
+      c.mesh.position.z+=.118*lift;
       railRotation.setFromAxisAngle(axisX,Math.PI/2+angle).premultiply(radio.quaternion);
       c.mesh.quaternion.slerpQuaternions(c.q,railRotation,turn);
       c.mesh.rotateZ(-.072*lift);
-      c.mesh.scale.setScalar(1-.17*turn);
+      c.mesh.scale.setScalar(1-.19*turn);
     }
   }
   // Combine rigid parts sharing a finish into a single draw. Keep the video
@@ -1536,7 +1633,7 @@ function makeProps(T, scene) {
   const termSpill=new T.PointLight(0x8eb389,0,1.3,2);scene.add(termSpill);termSpill.position.set(1.16,1.57,.28);
   function update(time,effects=true,video=null){
     updateWindKeys(performance.now()+(effects?0:135));
-    audioTransport(time,effects);
+    audioTransport();
     if(radioFace.update())deckMap.needsUpdate=true;
     idlePhase.value=effects?time:0;idlePower.value=effects?1:0;
     if(booting){
@@ -1773,6 +1870,8 @@ function startInteractiveRoom() {
             // Extend the small key faces a little onto the surrounding
             // blank fascia. Never steal the handle, speaker or end panels.
             objects.radio.worldToLocal(deckPoint.copy(hit.point));
+            if(deckPoint.z>.17 && Math.abs(deckPoint.x-.0303)<.155 && Math.abs(deckPoint.y-.312)<.097)
+              return 'deck-door';
             const pad=pointerType==='touch'?.035:.011;
             if(deckPoint.z>.17 && Math.abs(deckPoint.y-.098)<.035+pad &&
                deckPoint.x>=-.364-pad && deckPoint.x<=.179+pad){
@@ -2394,7 +2493,7 @@ function startInteractiveRoom() {
     if(document.hidden||suspended)return;
     schedule();
     const moving=shot?.finish||bayMove||cabinetMove||evoMove||motorRunning||down||changed||settling||
-      updateRoom.moving()||props.moving()||window.PPKRadio.busy();
+      updateRoom.moving()||props.moving()||window.PPKRadio.operating();
     // Sample every display frame during movement, including the final part
     // of a drag or lamp fade. Only the unattended room has a 30 Hz budget.
     const idleStep=1000/30;

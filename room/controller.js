@@ -251,7 +251,7 @@
     'deck-pause':['«Волна» · Пауза','Нажмите',()=>emptyDeck()||(window.PPKRadio.playing()?'Приостановить запись':'Продолжить воспроизведение')],
     'deck-stop':['«Волна» · Стоп','Нажмите',()=>emptyDeck()||'Остановить и вернуть ленту в начало'],
     'deck-volume':['«Волна» · Громкость','Потяните или прокрутите',()=>window.PPKRadio.volume()+' %'],
-    'deck-door':['Кассетный отсек','Нажмите',()=>window.PPKRadio.current()?'Извлечь «'+window.PPKRadio.title()+'»':'Выбрать кассету'],
+    'deck-door':['Кассетный отсек','Нажмите',()=>window.PPKRadio.current()?'Извлечь «'+window.PPKRadio.title()+'»':(window.PPKRadio.doorOpen()?'Закрыть отсек':'Открыть отсек')],
     audio3:['Радиозапись 01','Нажмите','Вставить кассету в «Волну»'],
     audio1:['Чистая кассета 01','Нажмите','Вставить в «Волну» · без записи'],
     audio2:['Чистая кассета 02','Нажмите','Вставить в «Волну» · без записи'],
@@ -1161,7 +1161,7 @@
         if(done&&!panel&&!journey&&window.PPKRadio.current()===id&&!window.PPKRadio.blank())notice('Лента вставлена. Нажмите ▶ на магнитофоне.');
       });
     }
-    else if (id==='radio'||(id==='deck-door'&&!window.PPKRadio.current())) {showPanel('radio-panel');}
+    else if (id==='radio') {showPanel('radio-panel');}
     else if (deckKey(id)) {
       if(id==='deck-volume')changeDeckVolume(window.PPKRadio.volume()>=100?0:window.PPKRadio.volume()+10,true);
       else if(id!=='deck-door'&&emptyDeck())notice(emptyDeck());

@@ -709,6 +709,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     return antennaPose(id)?.rect || (stationProgress>.61 ? bayLayout?.acceptedObjects?.[id] : null) || bayLayout?.objects?.[id];
   }
   function bayAnchor(id){
+    if(id==='radio')return [1019,441];
     const r=bayBox(id);
     if(!r || !bayLayout)return null;
     const a=antennaPose(id)?.anchor || (stationProgress>.61?bayLayout.acceptedAnchors?.[id]:null)||bayLayout.anchors?.[id];
@@ -1096,6 +1097,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     for(const [id,[l,t,w,h]] of Object.entries(deckAreas)){
       if(u>=l&&u<=l+w&&v>=t-pad&&v<=t+h+pad)return id;
     }
+    if(window.PPKRadio.doorOpen() && v>=27 && v<=51 &&
+        (face===bayFace ? u>69 && u<141 : u>47 && u<118))return 'deck-door';
     if(face===bayFace){
       // The visible side wall and handle are part of the body, not the lid.
       if(u>=-64&&u<=165&&v>=Math.max(-36,(u-165)*36/64)&&v<=84+Math.min(0,u*36/64))return 'radio';
@@ -1118,10 +1121,33 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     cover.addColorStop(.80,lit?'#515a50':'#272722');
     cover.addColorStop(1,lamp?'#976034':'#414038');
     ctx.fillStyle=cover;ctx.fillRect(0,-36,165,37);
-    ctx.fillStyle='#0d1414';for(let i=0;i<9;i++)ctx.fillRect(10+i*3,-30,1,22);
+    ctx.fillStyle='#070e0e';ctx.fillRect(0,-31,165,1.3);
+    ctx.fillStyle='#ede2b465';ctx.fillRect(0,-29.7,165,.65);
+    ctx.fillStyle='#292724';ctx.fillRect(0,-4,165,1.6);
+    ctx.fillStyle='#c9b986';ctx.fillRect(0,-3,165,.62);
+    for(const j of [9,136]){
+      ctx.fillStyle='#1b211d';ctx.fillRect(j,-21,18,8);
+      ctx.fillStyle='#9f8c67';ctx.fillRect(j+1,-20,16,5.75);
+    }
+    ctx.fillStyle='#212625';ctx.fillRect(83,-13,31,9);
+    ctx.fillStyle='#c5aa78';ctx.fillRect(84,-12,29,7);
+    ctx.fillStyle='#292720';ctx.font='bold 4.5px monospace';ctx.fillText('МК–01',87,-7);
+    for(const x of [6,157])for(const y of [-27,-6]){
+      ctx.fillStyle='#9e977f';ctx.fillRect(x,y,2,1.5);
+    }
+    ctx.fillStyle='#0d1414';for(let i=0;i<8;i++)ctx.fillRect(130+i*3,-11,1.5,5);
+    ctx.fillStyle='#0d1414';for(let i=0;i<9;i++)ctx.fillRect(10+i*3,-11,1.5,5);
     ctx.restore();
     ctx.save();ctx.transform(1,36/64,0,1,0,0);
     ctx.fillStyle=lit?'#142521':'#081211';ctx.fillRect(-64,0,65,84);
+    ctx.fillStyle='#080e10';ctx.fillRect(-58,0,2,84);ctx.fillRect(-9,0,2,84);
+    ctx.fillStyle=lit?'#857e69':'#2b302e';ctx.fillRect(-7,0,1.5,84);
+    ctx.fillStyle='#151916';ctx.fillRect(-53,69,41,9);
+    for(const x of [-47,-36]){
+      ctx.fillStyle=lit?'#9b8e79':'#665843';ctx.beginPath();ctx.ellipse(x,73.4,3.8,3,0,0,7);ctx.fill();
+      ctx.fillStyle='#030506';ctx.beginPath();ctx.ellipse(x,73.4,2.4,2,0,0,7);ctx.fill();
+    }
+    for(const x of [-51,-17]){ctx.fillStyle=lit?'#857e69':'#353b38';ctx.fillRect(x,9,3,2);}
     for(let i=0;i<13;i++){
       ctx.fillStyle='#050807';ctx.fillRect(-53,16+i*4,42,3);
       ctx.fillStyle=lit?'#293931':'#13201b';ctx.fillRect(-53,16+i*4,42,1);
@@ -1131,7 +1157,13 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.beginPath();ctx.moveTo(-4,-18);ctx.lineTo(-4,-53);ctx.lineTo(115,-53);ctx.lineTo(115,-18);ctx.stroke();
     ctx.strokeStyle=lamp?'#99744a':'#414438';ctx.lineWidth=1;
     ctx.beginPath();ctx.moveTo(-5,-56);ctx.lineTo(116,-56);ctx.stroke();
-    drawDeckFace(lit,lamp);
+    for(const x of [-4,115]){
+      ctx.fillStyle='#534e41';ctx.fillRect(x-6,-24,13,8);
+      ctx.fillStyle='#c8ad81';ctx.fillRect(x-5,-23,10,1);
+      ctx.fillStyle='#191c19';ctx.fillRect(x-3,-25,6,6);
+    }
+    handle(55,-53,lit);
+    drawDeckFace(lit,lamp,true);
     ctx.restore();
     drawAudio(true,bits);
   }
@@ -1161,28 +1193,34 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     ctx.beginPath();ctx.moveTo(26,-2);ctx.lineTo(26,-19);ctx.lineTo(153,-19);ctx.lineTo(153,-2);ctx.stroke();
     ctx.strokeStyle=lit?'#938662':'#535346';ctx.lineWidth=1;
     ctx.beginPath();ctx.moveTo(23,-22);ctx.lineTo(156,-22);ctx.stroke();
-    drawDeckFace(lit,lamp);
+    handle(90,-19,lit);
+    drawDeckFace(lit,lamp,false);
     ctx.restore();
   }
-  function drawDeckFace(lit,lamp){
+  function handle(x,y,lit){
+    const grip=ctx.createLinearGradient(0,y-5,0,y+4);
+    grip.addColorStop(0,lit?'#939078':'#524737');
+    grip.addColorStop(.21,'#2d342f');grip.addColorStop(1,'#080908');
+    ctx.fillStyle=grip;ctx.fillRect(x-42,y-5,84,10);
+    ctx.fillStyle='#080a09';for(let i=-38;i<=38;i+=3)ctx.fillRect(x+i,y-4,1,8);
+    ctx.fillStyle=lit?'#857356':'#322f27';for(const d of [-43,41])ctx.fillRect(x+d,y-5,2,10);
+  }
+  function drawDeckFace(lit,lamp,bay){
     const glass=radio.canvas;
-    function patch(u,v,w,h,x,y,a,b){
-      ctx.drawImage(glass,u/1000*glass.width,v/560*glass.height,w/1000*glass.width,h/560*glass.height,x,y,a,b);
-    }
     ctx.drawImage(glass,0,0,165,84);
-    const door=window.PPKRadio.lid();
-    ctx.fillStyle='#0c100f';ctx.fillRect(55,11,65,39);
-    ctx.save();ctx.translate(55,49);ctx.transform(1,0,door*.33,1-.54*door,0,0);
-    patch(344,78,388,248,0,-38,65,38);ctx.restore();
-    // Raised keys and the extended shaft of the dial cast their own small shadows.
-    ctx.fillStyle='#080b0b';ctx.fillRect(4,63,117,16);
-    for(const [i,name] of keyNames.entries()){
-      const x=6+i*22.6,pressed=window.PPKRadio.pressedKey(name);
-      patch(44+i*137,pressed?438:425,134,86,x,pressed?65:62,22,13);
-    }
+    ctx.save();ctx.scale(165/1000,84/560);
+    window.PPKRadio.drawWindow(ctx,bay);ctx.restore();
+    // The top artwork already contains the moving keys. Only project
+    // the extended shaft of the dial and its knurled outer sleeve here.
+    const dx=bay?6:-2;
     ctx.fillStyle='#090c0a';ctx.beginPath();ctx.arc(141,61,14,0,Math.PI*2);ctx.fill();
-    ctx.save();ctx.beginPath();ctx.arc(138,60,12,0,Math.PI*2);ctx.clip();
-    patch(779,326,152,152,126,48,24,24);ctx.restore();
+    for(let i=0;i<5;i++){
+      ctx.fillStyle=i%2?'#171a16':'#292e28';ctx.beginPath();
+      ctx.arc(141+dx*i/5,60+.6*i,12.4,0,Math.PI*2);ctx.fill();
+    }
+    ctx.save();ctx.beginPath();ctx.arc(141+dx,63,12,0,Math.PI*2);ctx.clip();
+    ctx.drawImage(glass,779*glass.width/1000,326*glass.height/560,152*glass.width/1000,152*glass.height/560,129+dx,51,24,24);
+    ctx.restore();
     const shade=ctx.createLinearGradient(0,0,165,0);
     shade.addColorStop(0,lit?'#0c16174c':'#0206089e');
     shade.addColorStop(1,lamp?'#2a11021c':'#070a097a');
@@ -1221,13 +1259,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       const [x,y,w,h]=bay?bayAudio[id]:objects[id],p=window.PPKRadio.travel(id),recorded=id==='audio3';
       if(!recorded&&!p)continue;
       if(!recorded&&lastState)showWood(id,x,y,w,h,lastState.photo);
-      if(p>=.801)continue;
+      if(p>=.59)continue;
       ctx.save();
-      const f=timing.glide(p/.586,.38),slide=timing.glide((p-.586)/.21,.36);
-      const lift=timing.glide(p/.288)-timing.glide((p-.246)/.34);
-      const targetX=bay?1080:246,targetY=bay?388:524;
-      // The shell and label share a single sheared face. Only its thickness
-      // is offset in screen space, so the two sides meet on both bearings.
+      const f=timing.glide(p/.59,.38),turn=timing.glide((p-.056)/.51,.38);
+      const lift=timing.glide(p/.288)-timing.glide((p-.246)/.344);
       if(f<1){
         ctx.save();ctx.translate(x+w/2-3,y+h/2+h*.16);
         ctx.rotate(bay?-.21:-.045);ctx.scale(w*.62,h*.57);
@@ -1236,29 +1271,23 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         ctx.globalAlpha*=(1-f)*(1-.72*lift);
         ctx.fillStyle=shadow;ctx.fillRect(-1,-1,2,2);ctx.restore();
       }
-      ctx.translate(lerp(x+w/2,targetX,f),lerp(y+h/2,targetY,f)-40*lift+26*slide);
-      ctx.rotate(bay?-.21:(recorded?-.048:.026)*(1-f));
-      ctx.scale((w/94)*(1-.32*f),bay?2.23:1+f*1.25);
-      ctx.globalAlpha*=1-timing.glide((p-.724)/.077);
-      const skew=(bay?1.43:-1.43)*(1-f),depth=(bay?3:5)*(1-f);
-      ctx.save();ctx.translate(0,-depth/2);
-      ctx.beginPath();ctx.moveTo(-37-7*skew,-7);ctx.lineTo(37-7*skew,-7);
-      ctx.lineTo(37-7*skew,-7+depth);ctx.lineTo(37+7*skew,7+depth);
-      ctx.lineTo(-37+7*skew,7+depth);ctx.lineTo(-37-7*skew,-7+depth);
-      ctx.closePath();ctx.fillStyle='#141613';ctx.fill();
-      ctx.fillStyle='#080b0c';ctx.fillRect(-37+7*skew,7,74,depth);
-      ctx.restore();
-      ctx.transform(1,0,skew,1,0,-depth/2);
-      const top=ctx.createLinearGradient(-37,0,37,0);
+      // Arrive tangent to the open guides. Both transforms refer to
+      // the same carrier on the very frame it changes parent.
+      const [a,b,c,d,tx,ty]=bay?bayFace:deskFace;
+      const pose=window.PPKRadio.facets.entryPose(bay?'bay':'desk');
+      const u=pose.x*.165,v=pose.y*.15;
+      const rot=bay?-.21:recorded?-.048:.026,co=Math.cos(rot),si=Math.sin(rot);
+      const tilt=(bay?1.43:-1.43)*h*.72/196;
+      const A=pose.w*.165,B=pose.shear*.165,C=pose.h*.15;
+      ctx.translate(lerp(x+w/2,tx+a*u+c*v,f),lerp(y+h/2,ty+b*u+d*v,f)-49*lift);
+      ctx.transform(lerp(w*.72*co/342,a*A,turn),lerp(w*.72*si/342,b*A,turn),
+        lerp(tilt*co-h*.72*si/196,a*B+c*C,turn),lerp(tilt*si+h*.72*co/196,b*B+d*C,turn),0,0);
+      ctx.translate(-171,-98);
       const lit=!!(bits&(bay?6:5));
-      top.addColorStop(0,lit?'#23211b':'#151616');top.addColorStop(1,lit?'#665035':'#292925');
-      ctx.fillStyle=top;ctx.fillRect(-37,-6,74,14);
-      ctx.fillStyle=lit?'#c5ad84':'#645c4b';ctx.fillRect(-33,-5,66,10);
-      ctx.fillStyle=recorded?(lit?'#a4361e':'#542317'):'#436658';ctx.fillRect(-33,2,66,3);
-      ctx.fillStyle='#1f1810';ctx.font='bold 5px monospace';ctx.textAlign='center';
-      ctx.fillText(recorded?'РАДИО 01':'ЧИСТАЯ',0,1);
-      for(const reel of [-21,21]){ctx.beginPath();ctx.ellipse(reel,0,4,2,0,0,Math.PI*2);ctx.fill();}
-      if(selected===id){ctx.fillStyle='#9dfbea25';ctx.fillRect(-37,-6,74,14);}
+      ctx.fillStyle='#101311';ctx.fillRect(0,0,342,196+(1-turn)*42);
+      window.PPKRadio.drawTape(ctx,id,p?window.PPKRadio.mechanics().pack:null);
+      ctx.fillStyle=lit?'#2a11022b':'#06070988';ctx.fillRect(0,0,342,196);
+      if(selected===id){ctx.fillStyle='#9dfbea25';ctx.fillRect(0,0,342,196);}
       ctx.restore();
     }
   }
@@ -1291,7 +1320,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function loop(t){
     raf=0;
     if(document.hidden||suspended)return;
-    const motion=window.PPKRadio.busy()||cabinet.busy()||bayMoving||bayLightFade||stationMotion||shotMove||(!inBay&&(travel.length||curtainMove||lightFade));
+    const motion=window.PPKRadio.operating()||cabinet.busy()||bayMoving||bayLightFade||stationMotion||shotMove||(!inBay&&(travel.length||curtainMove||lightFade));
     const live=motion||(!inBay&&!video?.paused&&video)||effects;
     const step=motion?0:video&&!video.paused?1000/30:1000/20;
     if(dirty || t-lastDraw>=step-.5){
@@ -1525,7 +1554,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         return [currentBounds.left+x+p[0]*scale,currentBounds.top+y+p[1]*scale];
       }
       const r=homeBox(id);if(!r)return;
-      const p=id==='dataCup'&&tracked()?[r[0]+r[2]/2,r[1]+r[3]/2]:(accepted&&layout.acceptedPartAnchors?.[id])||layout.anchors?.[id]||[r[0]+r[2]/2,r[1]+r[3]/2];
+      const p=id==='radio'?[188,552]:id==='dataCup'&&tracked()?[r[0]+r[2]/2,r[1]+r[3]/2]:(accepted&&layout.acceptedPartAnchors?.[id])||layout.anchors?.[id]||[r[0]+r[2]/2,r[1]+r[3]/2];
       return [currentBounds.left+view.x+p[0]*view.scale,currentBounds.top+view.y+p[1]*view.scale];
     },
     bounds(id){

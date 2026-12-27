@@ -228,15 +228,20 @@
     v.source.start(at,offset,length);
     return true;
   }
-  function cassette(enter,ms){
+  // Mirror the sequence of the actual latch, spring, guides and shell.
+  function cassette(enter,ms,alreadyOpen=false){
     if(!enabled||!bus||document.hidden||ctx.state!=='running')return;
-    const at=ctx.currentTime+.006,duration=ms/1000;
-    const point=deckPosition();
-    if(duration>.2){
-      foley('tape',at+(enter?.06:.28)*duration,.35,point,enter?1.06:.93);
-      if(enter)stroke('release',at+duration*.62,.18,point,.92);
+    const at=ctx.currentTime+.006,duration=ms/1000,point=deckPosition();
+    if(enter===null){
+      stroke(alreadyOpen?'latch':'release',at+(alreadyOpen?duration*.86:0),.37,point,alreadyOpen?1:.91);
+      return;
     }
-    stroke(enter?'latch':'release',at+duration*(enter?.91:.07),.46,point);
+    if(!alreadyOpen&&duration>.2)stroke('release',at,.37,point,.91);
+    if(duration>.2){
+      foley('tape',at+(enter?.16:.23)*duration,.34,point,enter?1.06:.93);
+      if(enter)stroke('stop',at+duration*.765,.17,point,.84);
+    }
+    stroke(enter?'latch':'release',at+duration*(enter?.94:.28),enter?.44:.21,point);
   }
 
   // The cradle moves at .89 turns of its travel per second. Take a short

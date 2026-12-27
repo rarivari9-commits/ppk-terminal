@@ -21,7 +21,6 @@
       <input id="radio-position" aria-label="Положение ленты" type="range" min="0" max="402.82" step="0.1" value="0">
       <input id="radio-volume" aria-label="Громкость магнитофона" type="range" min="0" max="100" step="1" value="85">
       <button type="button" class="radio-door" aria-label="Выбрать кассету"></button>
-      <div class="radio-caddy" aria-hidden="true" hidden><span></span></div>
     </div>
     <div class="tape-picker" hidden>
       <div class="rack-header">
@@ -53,13 +52,15 @@
   const two=n=>String(Math.floor(n)).padStart(2,'0');
   const clock=t=>two(t/60)+':'+two(t%60);
   const key='ppk.radio.01';
-  const strip=el('.tape-picker'),stock=el('.radio-stock'),door=el('.radio-door'),caddy=el('.radio-caddy');
+  const strip=el('.tape-picker'),stock=el('.radio-stock'),door=el('.radio-door');
   const tapes=[
     {id:'audio3',name:'Радиозапись 01',color:'#a74b30'},
     {id:'audio1',name:'Чистая 01',color:'#aa863d',blank:true},
     {id:'audio2',name:'Чистая 02',color:'#347865',blank:true}
   ];
   let tape=null,transfer=null,library=[],radioTime=0;
+  let lidRaised=false,manualLid=null;
+  const facets=window.makeVolna(paintTools);
   let saved;
   try {saved=JSON.parse(localStorage.getItem(key))||{};}catch{saved={};}
   radioTime=clamp(Number(saved.time)||0,0,402.82);
@@ -144,27 +145,20 @@
       const x=51+i*6.8+(j%2)*3.4,y=87+j*5.87;
       ring(x,y+1,2.4,'#a4a28d55');ring(x,y,2.4,'#040707ed');
     }
-    // Tape sits behind smoked glass and a pressed chrome surround.
-    label('КАССЕТНЫЙ  МАГНИТОФОН',351,48,16,cream,'bold','monospace','left');
-    line(626,48,721,48,'#ccc6a4aa',2);
-    rect(344,78,388,248,black,12,'#858570',2);
-    rect(348,81,380,239,steel(340,82,59,327),9);
-    rect(353,87,370,230,grad(0,87,0,314,'#252b28','#111411','#232621'),5,black,2);
-    rect(365,98,346,206,black,8,'#67685a',1.5);
-    rect(373,106,330,190,grad(0,105,0,300,'#615b49','#373b30','#272922'),8,'#938c70');
-    rect(387,118,302,143,grad(387,118,681,260,'#ddd4b5','#cbc8ae','#aaa585'),5);
-    rect(387,154,302,19,'#9b462e');
-    rect(387,176,302,4,'#9b462e');
-    rect(397,124,27,24,ink,2);label('А',411,137,19,cream);
-    c.save();c.translate(531,137);c.rotate(-.015);
-    label('Радиозапись  01',0,0,23,'#2d3435','italic bold','Georgia,serif');c.restore();
-    label('60',661,138,20,ink,'bold','monospace');
-    for(let i=0;i<14;i++)line(461+i*12,253,461+i*12,i%3?248:244,ink,1.4);
-    rect(399,183,278,57,'#20211a',27,'#f3edc6',2);
-    rect(494,195,88,32,'#7d7a62',3,black,3);
-    for(let i=0;i<=6;i++)line(503+i*11.7,196,503+i*11.7,203+i%2*4,'#201e16',2);
-    for(const x of [381,695])for(const y of [114,285])screw(x,y,3.8);
-    for(const x of [428,492,584,648])ring(x,279,7,'#191a15','#79745f',1.5);
+    // A real cavity, with printing on the fixed chassis, behind the movable door.
+    label('КАССЕТНЫЙ МАГНИТОФОН',351,48,16,cream,'bold','monospace','left');
+    line(585,48,664,48,'#ccc6a4aa',2);
+    c.fillStyle=cream;c.beginPath();c.moveTo(682,50);c.lineTo(691,39);c.lineTo(700,50);c.fill();
+    rect(682,53,18,3,cream);
+    rect(341,75,394,254,'#060808',13,'#979985',1.8);
+    c.drawImage(facets.well,344,78,388,248);
+    // Horizontal protection rails and end caps above the perforated grille.
+    for(let i=0;i<5;i++){
+      const y=114+i*43;
+      rect(49,y-1,251,8,'#020707b5',3);
+      rect(49,y-3,251,5,grad(49,y-3,49,y+2,'#77796c','#38443f','#182522'),3);
+    }
+    for(const x of [49,300])rect(x-2,86,4,223,'#111a18',2);
     // Backlit dB scale.
     rect(751,35,206,163,black,8,'#9b977c',2);
     rect(758,44,192,146,grad(760,43,760,190,'#733912','#f6bb62','#ffdf94','#eeb65b','#b46d28'),4);
@@ -177,7 +171,11 @@
       c.restore();
     }
     c.restore();
-    label('дБ',854,136,18,'#694423','bold');
+    label('дБ',854,135,18,'#694423','bold');
+    label('УРОВЕНЬ',854,153,9,'#744724','bold','monospace');
+    const spill=c.createRadialGradient(852,139,23,852,139,159);
+    spill.addColorStop(0,'#ffb13b30');spill.addColorStop(1,'#ff8b3200');
+    rect(719,12,271,229,spill);
     rect(805,166,98,24,'#1c1b14',5);
     rect(751,214,206,66,black,6,'#919480',1.5);
     rect(756,219,196,53,grad(756,219,756,272,'#182321','#0f1514'),5);
@@ -222,51 +220,70 @@
     }
     return map;
   }
+  // Sample key travel from timestamps. A click shorter than a frame
+  // still completes the downward stroke before the return spring takes over.
+  const keyState=new Map(controls.map(([id])=>[id,{target:0,depth:0,start:-1e4,from:0,until:0}]));
+  const smooth=t=>(t=clamp(t,0,1),t*t*(3-2*t));
+  let keyEnd=0,pausedLatch=false;
+  function actuate(id){
+    const k=keyState.get(id);
+    if(!k)return;
+    const t=performance.now();
+    k.until=effects?t+115:0;
+    sync(true);
+  }
   function pressedKey(id){
-    return held===id||(!held&&(id==='play'&&moving()||id==='pause'&&!moving()&&hub()>0&&!audio.ended));
+    if(held)return id===held;
+    if(wind?.timer||!tape||tape.blank||transfer||audio.ended||audio.error)return false;
+    return id==='play'?moving():id==='pause'&&pausedLatch&&!moving();
   }
-  function behindGlass(){
-    return transfer&&travel(transfer.entry.id)>=.799?transfer.entry:tape;
+  function sampleKeys(now){
+    keyEnd=0;
+    for(const [id,k] of keyState){
+      const latched=pressedKey(id),down=held===id||k.until>now;
+      const goal=down?1:latched?.82:0;
+      if(k.target!==goal){
+        k.start=now;k.target=goal;k.from=k.depth;
+      }
+      const span=goal>k.from?77:144,u=clamp((now-k.start)/span,0,1);
+      const bounce=goal<k.from?.085*Math.sin(2*Math.PI*u)*Math.sin(Math.PI*u):0;
+      k.depth=effects?clamp(k.from+(goal-k.from)*(smooth(u)-bounce),0,1):goal;
+      if(effects)keyEnd=Math.max(keyEnd,k.start+span,k.until);
+    }
   }
-  function makeFace(canvas){
+  const keyDepth=id=>keyState.get(id)?.depth||0;
+  const windingTime=(w,t)=>clamp(w.from+w.dir*(t-w.start)*.016,0,duration());
+  // A short tap seeks the audio once. Show the wheels travelling those
+  // ten seconds, catching up with playback even if it is already running.
+  let jog=null;
+  function playhead(){
+    if(wind?.timer)return windingTime(wind,performance.now());
+    const time=hub();
+    if(!jog)return time;
+    const t=(performance.now()-jog.start)/jog.ms;
+    if(t>=1){jog=null;return time;}
+    return clamp(time-jog.distance*(1-smooth(t)),0,duration());
+  }
+  function mechanics(){
+    const entry=transfer?.entry||tape,f=entry?travel(entry.id):0;
+    const secs=transfer?transfer.seconds:playhead();
+    const length=transfer?transfer.length:duration();
+    return {open:lid(),f,tape:entry,pack:facets.bobbins(secs,length)};
+  }
+  function drawTape(ctx,id,pack=null){
+    const entry=tapes.find(t=>t.id===id);
+    facets.cassette(ctx,entry,pack||facets.bobbins(id==='audio3'?radioTime:0,402.82));
+  }
+  function makeFace(canvas,view){
     const c=canvas.getContext('2d');
     const scale=canvas.width/W,base=etch(scale);
     const {rect,ring,line,label,grad}=paintTools(c);
-    const glass=grad(362,75,726,280,'#eef5d639','#e9fffb07','#e8f4fd22','#e9fbff02','#040e132e');
     return function draw(){
-      const seconds=hub(),fraction=clamp(seconds/duration(),0,1),playing=moving();
+      const seconds=playhead(),fraction=clamp(seconds/duration(),0,1),playing=moving()&&!wind?.timer;
       c.setTransform(scale,0,0,scale,0,0);
       c.clearRect(0,0,W,H);c.drawImage(base,0,0,W,H);
-      const visibleTape=behindGlass();
-      if(!visibleTape){
-        rect(365,98,346,206,grad(365,98,365,304,'#060908','#1e2826','#101111'),8,'#67685a');
-        for(const x of [453,623]){
-          ring(x,211,27,'#0c0f0f','#333e38',3);ring(x,211,15,'#161b18','#8b8b72',2);
-          for(let a=0;a<6;a++)ring(x+Math.cos(a*PI/3)*13,211+Math.sin(a*PI/3)*13,3,'#999783');
-          ring(x,211,6,'#a8a699');
-        }
-        rect(492,268,92,28,'#0a0c0a',6,'#605e53');
-        for(let i=0;i<5;i++)line(504+i*16,271,504+i*16,292,'#4e4b40',5);
-        label('ВСТАВЬТЕ КАССЕТУ',538,144,21,'#c2bb95','bold','monospace');
-      }else{
-        rect(387,118,302,63,'#d7cdb1',4);
-        rect(387,155,302,19,visibleTape.color);rect(387,176,302,4,visibleTape.color);
-        c.save();c.textAlign='center';c.textBaseline='middle';c.font='italic bold 22px Georgia, serif';
-        c.fillStyle='#252823';c.fillText(visibleTape.name,536,137,284);c.restore();
-      // Supply and take-up reels have complementary tape areas. Angular speed
-      // follows the inverse of the winding radius, also when scrubbed manually.
-      for(let i=0;i<2;i++){
-        const f=i?fraction:1-fraction,r=Math.sqrt(1+f*3),x=i?623:453;
-        c.save();c.translate(x,211);c.rotate((i?-1:1)*r*510);
-        ring(0,0,31,'#151817','#615b49',2);
-        ring(0,0,24,'#d7d1b3','#948d74',1.5);
-        for(let j=0;j<6;j++){c.rotate(PI/3);ring(0,-16,5.1,'#282a22');}
-        ring(0,0,8,'#090d0c','#555442',1.5);c.restore();
-        const q=43*(r-1);
-        rect(i?582-q:494,195,q,32,'#312317',1);
-      }
-      }
-      rect(358,90,361,222,glass,8);
+      // The glass is composited last on the close-up so a tape can pass
+      // over the controls before entering the spring-loaded side guides.
       rect(843,170,22,18,'#4e4e41',8);
       if(vu && playing && effects){
         vu.getByteTimeDomainData(samples);
@@ -289,42 +306,30 @@
       c.save();c.translate(855,402);c.rotate(4.5*(volume/100-.5));
       line(0,-65,0,-39,'#221e17',10);line(0,-65,0,-39,'#f4db9d',5.5);c.restore();
       for(const [i,[id,,name]] of controls.entries()){
-        const pressed=pressedKey(id);
-        const x=44+i*137,y=pressed?438:425,o=id==='play';
-        rect(x,y,135,518-y,grad(x,y,x,519,'#736e60','#342e27','#161816'),5);
-        rect(x+1,y+1,132,81,o?grad(x,y,x,507,'#f6b476','#ca683b','#95432b'):grad(x,y,x,510,'#d8d3bc','#adae9c','#7a7c73'),4,'#31372c',1);
-        line(x+6,y+3,x+128,y+3,'#fff1c977',2);
-        const mid=x+66,cy=y+28,ink='#18201e';
-        if(id==='stop')rect(mid-12,cy-12,24,24,ink,2);
-        else if(id==='pause'){rect(mid-13,cy-12,9,24,ink);rect(mid+4,cy-12,9,24,ink);}
-        else{
-          for(const j of o?[0]:[-10,10]){
-            const d=(id==='back'?-1:1)*(o?13:10);
-            c.beginPath();c.moveTo(mid+j-d,cy-13);c.lineTo(mid+j+d,cy);c.lineTo(mid+j-d,cy+13);c.closePath();
-            c.fillStyle=ink;c.fill();
-          }
-        }
-        label(name,mid,y+60,16,ink,'bold','monospace');
+        facets.keycap(c,i,name,view==='3d'?0:keyDepth(id),pressedKey(id));
       }
+      if(view==='panel')facets.windowAt(c,mechanics(),'panel');
     };
   }
-  // The desk needs just one small dynamic texture, and never needs to know
-  // whether the close-up has been rendered. Update it only on a frame change.
+  // The large face is only allocated when opened. In 3D the tape,
+  // glass and piano keys have independent meshes and use separate UVs.
   let desk,detail;
-  function face(){
-    if(!desk){
+  function face(view='flat'){
+    if(!desk||desk.view!==view){
       const canvas=document.createElement('canvas');
       canvas.width=600;canvas.height=336;
-      const draw=makeFace(canvas);
-      let version=-1,visible=null;
-      desk={canvas,update(){
-        const faceTape=behindGlass();
-        if(version===rev&&visible===faceTape)return false;
-        visible=faceTape;version=rev;draw();return true;
+      const draw=makeFace(canvas,view);
+      let version=-1;
+      desk={canvas,view,update(){
+        if(version===rev)return false;
+        version=rev;draw();return true;
       }};
       desk.update();
     }
     return desk;
+  }
+  function drawWindow(c,bay){
+    facets.windowAt(c,mechanics(),bay?'bay':'desk');
   }
   function subtitle(){
     const t=hub();
@@ -344,10 +349,16 @@
       captions.append(phrase);
     }
   }
+  function operating(now=performance.now()){
+    return !!(transfer||manualLid||jog||wind?.timer||keyEnd>now);
+  }
   function sync(force=false){
-    const t=hub();
-    if(force||Math.floor(t)!==stamp||effects&&moving()){
-      rev++;stamp=Math.floor(t);window.roomScene?.refreshRadio?.();
+    const t=playhead(),now=performance.now();
+    const updating=operating(now);
+    sampleKeys(now);
+    if(force||updating||operating(now)||Math.floor(t)!==stamp||effects&&moving()){
+      rev++;stamp=Math.floor(t);
+      if(panel.hidden)window.roomScene?.refreshRadio?.();
     }
     if(!panel.hidden){
       position.disabled=!loaded;
@@ -356,15 +367,15 @@
       detail?.();
     }
     subtitle();
-    if(moving()&&!anim&&!document.hidden)anim=requestAnimationFrame(loop);
+    if((moving()||operating(now))&&!anim&&!document.hidden)anim=requestAnimationFrame(loop);
   }
   function loop(now){
     anim=0;
     if(document.hidden)return;
-    const fps=!effects?10:panel.hidden?12:30;
-    if(now-lastPaint>=1000/fps-1){
+    const busy=operating(now),fps=busy?60:!effects?10:panel.hidden?20:30;
+    if(busy||now-lastPaint>=1000/fps-1||!moving()){
       lastPaint=now;
-      sync();
+      sync(busy||!moving());
     }else if(moving())anim=requestAnimationFrame(loop);
   }
   function mix(){
@@ -414,6 +425,7 @@
   }
   async function play(){
     if(transfer||!tape||tape.blank)return;
+    pausedLatch=false;
     const ticket=++playTicket;
     playFocus?.();connect();fault('');
     if(!audio.hasAttribute('src')||audio.error){
@@ -436,54 +448,62 @@
       if(ticket===playTicket && error.name!=='AbortError')fault(error.name==='NotAllowedError'?'Нажмите «Пуск», чтобы запустить ленту.':'Запись не читается. Нажмите «Пуск», чтобы повторить.');
     }
   }
-  function seek(t){
+  function seek(t,shortTap=false){
     const target=clamp(t,0,duration());
+    const distance=shortTap?target-playhead():0;
+    jog=effects&&Math.abs(distance)>.05?
+      {start:performance.now(),distance,ms:Math.min(700,165+30*Math.abs(distance))}:null;
     if(loaded){desired=null;audio.currentTime=target;}
     else desired=target;
     sync(true);
   }
   function pause(){
     ++playTicket;
+    jog=null;
     if(!audio.error)fault('');
     cancelWind(false);
     audio.pause();checkpoint(true);sync(true);
   }
   function perform(id){
     if(transfer||!tape||tape.blank)return;
+    actuate(id);
     if(id==='play'){noise('play');play();}
-    if(id==='pause'){noise('pause');if(moving())pause();else play();}
-    if(id==='stop'){noise('stop');pause();seek(0);checkpoint(true);}
-    if(id==='back'||id==='forward'){noise('seek');seek(hub()+(id==='back'?-10:10));checkpoint(true);}
+    if(id==='pause'){noise('pause');if(moving()){pausedLatch=true;pause();}else play();}
+    if(id==='stop'){pausedLatch=false;noise('stop');pause();seek(0);checkpoint(true);}
+    if(id==='back'||id==='forward'){noise('seek');seek(hub()+(id==='back'?-10:10),true);checkpoint(true);}
   }
   function cancelWind(resume=true){
     if(!wind)return;
     const w=wind;wind=null;
-    clearTimeout(w.wait);clearInterval(w.timer);
+    clearTimeout(w.wait);clearTimeout(w.timer);
     if(w.timer){
       window.roomSound?.setReel?.(0);
+      seek(windingTime(w,performance.now()));
       checkpoint(true);
       if(resume&&w.playing&&hub()<duration())play();
     }
     held='';sync(true);
   }
   function beginWind(id,pointer){
-    if(transfer||!tape||!loaded||wind)return;
-    held=id;sync(true);
+    if(transfer||!tape||tape.blank||wind)return;
+    held=id;actuate(id);
     const w=wind={pointer};
+    // Collected recordings have no known duration before first playback.
+    // Short taps can still set their starting position.
+    if(!loaded&&tape.item)return;
     w.wait=setTimeout(()=>{
       if(w!==wind)return;
       const dir=id==='back'?-1:1;
-      const start=performance.now(),from=hub();
+      w.start=performance.now();w.from=playhead();w.dir=dir;jog=null;
       w.playing=moving();audio.pause();
       window.roomSound?.setReel?.(dir,true);
-      w.timer=setInterval(()=>{
-        const next=from+dir*(performance.now()-start)*.016;
-        seek(next);
-        if(next<=0||next>=duration()){
-          clearInterval(w.timer);
-          window.roomSound?.setReel?.(0);
-        }
-      },65);
+      // Wind the spools locally. A single media seek on release avoids
+      // dozens of competing network requests for a long cassette.
+      const distance=dir<0?w.from:duration()-w.from;
+      w.timer=setTimeout(()=>{
+        if(wind===w)window.roomSound?.setReel?.(0);
+      },distance/.016);
+      sync(true);
     },350);
   }
   for(const [id] of controls){
@@ -494,7 +514,7 @@
       if(scan){
         button.setPointerCapture(e.pointerId);
         beginWind(id,e.pointerId);
-      }else{held=id;sync(true);}
+      }else{held=id;actuate(id);}
     };
     button.onpointerup=e=>{
       if(!e.isPrimary)return;
@@ -532,13 +552,13 @@
   gain.onwheel=e=>{
     e.preventDefault();turn(volume+(e.deltaY>0?-4:4));
   };
-  // Both the buttons in the photograph and the physical piano keys in
+  // Both the close-up buttons and the physical piano keys in
   // the WebGL room drive this transport. Closing the close-up never
   // transfers playback to another media element.
   function deskPress(id){
     if(transfer||!tape||tape.blank)return;
     if(id==='back'||id==='forward')beginWind(id,'bench');
-    else if(controls.some(([k])=>k===id)){held=id;sync(true);}
+    else if(controls.some(([k])=>k===id)){held=id;actuate(id);}
   }
   function deskRelease(){
     const scanned=wind?.pointer==='bench'&&!!wind.timer;
@@ -548,16 +568,36 @@
   }
   function deskAction(id,focus){
     if(transfer)return;
-    if(id==='door'){if(tape)load(null);return;}
+    if(id==='door'){operateDoor();return;}
     if(!tape||tape.blank)return;
     playFocus=focus;
     perform(id);
   }
   function lid(){
-    if(!transfer)return 0;
+    if(manualLid){
+      const t=clamp((performance.now()-manualLid.start)/manualLid.ms,0,1);
+      return manualLid.open?1-(1-t)**3+.045*Math.sin(t*3*Math.PI)*Math.sin(t*Math.PI):1-smooth(t);
+    }
+    if(!transfer)return Number(lidRaised);
     const f=travel(transfer.entry.id);
-    // Raise the hatch, hold it during the slide, then seat the latch.
-    return window.PPK_ROOM_MOTION.glide(Math.min(f/.266,(1-f)/.196),.42);
+    // The carrier stays at its stop once the tape clears the top lip.
+    // Only an insertion into a closed machine needs an opening stroke.
+    const opening=transfer.enter&&!transfer.open?smooth(f/.292):1;
+    return opening*(1-smooth((f-.814)/.18));
+  }
+  function doorLabel(){
+    return tape?'Извлечь · '+tape.name:lidRaised?'Закрыть отсек':'Открыть отсек';
+  }
+  async function operateDoor(){
+    if(transfer||manualLid)return;
+    if(tape)return load(null);
+    const ms=effects?(lidRaised?318:416):1;
+    manualLid={open:!lidRaised,ms,start:performance.now()};
+    window.roomSound?.cassette(null,ms,lidRaised);
+    rack();sync(true);
+    await new Promise(resolve=>setTimeout(resolve,ms));
+    lidRaised=manualLid.open;manualLid=null;
+    rack();sync(true);window.roomScene?.refreshRadio(true);
   }
   panel.onkeydown=e=>{
     if(e.key==='Tab')panel.classList.add('radio-keyboard');
@@ -566,7 +606,20 @@
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();perform(e.key==='ArrowLeft'?'back':'forward');}
     if(e.code==='Space'&&!e.target.closest('.radio-stock,.radio-door,.radio-retreat')){e.preventDefault();perform('pause');}
   };
-  panel.onpointerdown=()=>panel.classList.remove('radio-keyboard');
+  // Touch-generated clicks can arrive after the canvas pointerup has
+  // opened the panel, precisely where the new cassette door is expanding.
+  let openedFromRoom=false;
+  panel.addEventListener('pointerdown',()=>{
+    openedFromRoom=false;panel.classList.remove('radio-keyboard');
+  },true);
+  panel.addEventListener('mousedown',event=>{
+    // A native range seeks on mousedown, before its click event.
+    if(openedFromRoom)event.preventDefault();
+  },true);
+  panel.addEventListener('click',event=>{
+    if(openedFromRoom&&event.detail){event.preventDefault();event.stopImmediatePropagation();}
+    openedFromRoom=false;
+  },true);
   panel.onclick=e=>{if(e.target===panel)close?.();};
   el('.radio-retreat').onclick=()=>close?.();
   audio.onloadedmetadata=()=>{
@@ -583,7 +636,7 @@
   audio.ontimeupdate=()=>{checkpoint();if(!moving())sync(true);};
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){cancelWind(false);checkpoint(true);}
-    else if(moving()){context?.resume().catch(()=>{});sync(true);}
+    else {if(moving())context?.resume().catch(()=>{});sync(true);}
   });
   window.addEventListener('pagehide',pause);
   window.addEventListener('blur',()=>cancelWind());
@@ -591,8 +644,8 @@
     const visible=training&&!panel.hidden;
     if(!visible){window.roomProjection?.hide(how,true);return;}
     const touch=matchMedia('(pointer:coarse)').matches;
-    el('.deck-help').textContent=!tape?'Выберите кассету под магнитофоном.':tape.blank?'На этой ленте нет записи. Нажмите на отсек, чтобы извлечь её.':
-      'Пуск включает запись. Удерживайте ◀◀ или ▶▶ для перемотки.';
+    el('.deck-help').textContent=!tape?(lidRaised?'Отсек открыт. Выберите кассету.':'Нажмите на крышку или выберите кассету внизу.'):tape.blank?'Лента чистая. Нажмите на крышку для извлечения.':
+      'Нажмите «Пуск». Удерживайте ◀◀ или ▶▶ для перемотки.';
     el('.deck-action').textContent=touch?'Коснитесь фона, чтобы отодвинуться':'↓  Отодвинуться';
     window.roomProjection?.show(how);
   }
@@ -604,15 +657,17 @@
       const button=document.createElement('button');
       button.type='button';button.dataset.cassette=entry.id;
       button.style.setProperty('--label',entry.color);
-      button.textContent=current?'Извлечь · '+entry.name:entry.name;
-      button.title=current?'Вернуть кассету':('Вставить · '+entry.name);
-      button.setAttribute('aria-pressed',String(current));button.disabled=!!transfer;
+      button.textContent=entry.name;
+      button.title=(current?'Извлечь · ':'Вставить · ')+entry.name;
+      button.setAttribute('aria-label',button.title);
+      button.setAttribute('aria-pressed',String(current));button.disabled=!!transfer||!!manualLid;
       button.onclick=()=>load(current?null:entry.id);
       stock.append(button);
       if(active===entry.id&&!button.disabled)button.focus({preventScroll:true});
     }
-    door.disabled=!!transfer;
-    door.setAttribute('aria-label',tape?'Извлечь · '+tape.name:'Выбрать кассету');
+    door.disabled=!!transfer||!!manualLid;
+    door.setAttribute('aria-label',doorLabel());
+    door.setAttribute('aria-expanded',String(lidRaised));
     door.title=door.getAttribute('aria-label');
     for(const button of panel.querySelectorAll('[data-deck]'))button.disabled=!!transfer||!tape||!!tape.blank;
     guide();
@@ -624,51 +679,42 @@
     }
     return Number(tape?.id===id);
   }
-  function move(entry,enter){
-    const ms=effects?(panel.hidden?(enter?1190:1010):690):1;
-    transfer={entry,enter,since:performance.now(),ms};
-    rack();window.roomSound?.cassette(enter,ms);window.roomScene?.refreshRadio(true);
-    if(!panel.hidden&&effects){
-      caddy.hidden=false;caddy.style.setProperty('--label',entry.color);
-      caddy.firstElementChild.textContent=entry.name;
-      const steps=[
-        {transform:'translate(-15%,124%) scale(1.07) rotate(-7deg)',opacity:0},
-        {transform:'translate(-8%,75%) scale(1.16) rotate(-4deg)',opacity:1,offset:.32},
-        {transform:'translate(0,-11%) scale(1.07)',opacity:1,offset:.71,easing:'ease-in-out'},
-        {transform:'none',opacity:1,offset:.93},
-        {transform:'translateY(1.5%) scale(.98)',opacity:.93}
-      ];
-      caddy.animate(steps,{duration:ms,direction:enter?'normal':'reverse',easing:'cubic-bezier(.34,.04,.57,.99)'});
-    }
-    return new Promise(resolve=>setTimeout(resolve,ms));
+  async function move(entry,enter,seconds,length){
+    const open=enter&&lidRaised;
+    const ms=effects?(enter?(open?1100:1380):1200):1;
+    transfer={entry,enter,open,since:performance.now(),ms,seconds,length};
+    rack();window.roomSound?.cassette(enter,ms,open);window.roomScene?.refreshRadio(true);
+    sync(true);
+    await new Promise(resolve=>setTimeout(resolve,ms));
+    lidRaised=!enter;
   }
   function unload(){
-    pause();loaded=false;desired=cursor=0;tape=null;
+    pausedLatch=false;pause();loaded=false;desired=cursor=0;tape=null;
     audio.removeAttribute('src');audio.load();position.max='402.82';sync(true);
   }
   async function load(id){
-    if(transfer)return false;
+    if(transfer||manualLid)return false;
     const entry=[...tapes,...library].find(n=>n.id===id);
     if(id&&!entry)return false;
     if(tape===entry)return true;
     const focusInside=panel.contains(document.activeElement);
     if(tape){
-      const old=tape;unload();await move(old,false);
+      const old=tape,seconds=hub(),length=duration();unload();await move(old,false,seconds,length);
     }
     if(entry){
-      await move(entry,true);
+      await move(entry,true,id==='audio3'?radioTime:0,402.82);
       if(!entry.item||library.some(n=>n.item===entry.item)){
         tape=entry;desired=cursor=id==='audio3'?radioTime:0;
       }
     }
-    transfer=null;caddy.hidden=true;
+    transfer=null;
     fault(tape?.blank?'Чистая лента · запись отсутствует':'');
     sync(true);window.roomScene?.refreshRadio(true);
     rack();
     if(focusInside&&!panel.hidden)(tape&&!tape.blank?el('[data-deck="play"]'):door).focus({preventScroll:true});
     return true;
   }
-  door.onclick=()=>tape?load(null):stock.firstElementChild?.focus();
+  door.onclick=operateDoor;
   window.addEventListener('ppk:collection-changed',event=>{
     library=event.detail.items.filter(i=>(i.kind||'cassette')==='cassette').map(i=>({
       id:'item-'+i.id,item:i.id,name:i.title,color:/^#[0-9a-f]{6}$/i.test(i.color)?i.color:'#72a9a0'
@@ -708,6 +754,7 @@
     },180);
   });
   function open(onClose,focus){
+    openedFromRoom=true;
     playFocus=focus;close=onClose;
     panel.classList.toggle('radio-keyboard',document.activeElement?.matches(':focus-visible'));
     if(!detail) {
@@ -715,7 +762,7 @@
       // desktop art on a small low-DPI phone.
       const k=clamp(Math.ceil(Math.min(850,innerWidth)*(devicePixelRatio||1)/250)/4,.75,1.5);
       closeup.width=W*k;closeup.height=H*k;
-      detail=makeFace(closeup);
+      detail=makeFace(closeup,'panel');
     }
     panel.hidden=false;document.body.classList.add('radio-open');
     window.roomScene?.setSuspended(true);
@@ -730,7 +777,8 @@
     panel.hidden=true;document.body.classList.remove('radio-open');
     clearTimeout(repaint);subtitle();guide();
     window.roomScene?.setSuspended(false);
+    window.roomScene?.refreshRadio(true);
   }
-  window.PPKRadio={face,prefs,open,hide,pause,playing:moving,load,travel,busy:()=>!!transfer,current:()=>tape?.id,
+  window.PPKRadio={face,facets,drawWindow,mechanics,operating,keyDepth,drawTape,doorOpen:()=>lidRaised,prefs,open,hide,pause,playing:moving,load,travel,busy:()=>!!transfer||!!manualLid,current:()=>tape?.id,
     deskPress,deskRelease,deskAction,lid,pressedKey,turn,volume:()=>volume,blank:()=>!!tape?.blank,title:()=>tape?.name};
 })();
