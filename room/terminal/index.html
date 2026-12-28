@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="dark">
   <title>Терминал «Виадеил» · Путь после конца</title>
-  <link rel="stylesheet" href="terminal.css?v=44">
+  <link rel="stylesheet" href="terminal.css?v=45">
   <link rel="stylesheet" href="tones.css?v=44">
   <link rel="stylesheet" href="dossiers.css?v=44">
   <script defer src="../viadeyl-records.js?v=44"></script>
@@ -19,7 +19,7 @@
   <script defer src="../archive-caption.js?v=22"></script>
   <script defer src="archive-feed.js?v=23"></script>
   <script defer src="sound.js?v=21"></script>
-  <script defer src="terminal.js?v=44"></script>
+  <script defer src="terminal.js?v=45"></script>
 </head>
 <body>
   <main class="case">
@@ -33,10 +33,8 @@
         <div class="workspace" id="workspace">
           <section class="welcome" id="welcome" aria-label="Виадеил">
             <div class="phosphor-mark" aria-hidden="true"><canvas id="viadeyl" width="464" height="264"></canvas></div>
-            <h2 id="edition">Виадеил</h2>
+            <h2>Виадеил</h2>
             <p id="salute" role="status">Чтение дискеты…</p>
-            <nav id="starting" aria-label="Быстрые команды"></nav>
-            <small class="mount-hint">Для смены дискеты отодвиньтесь и нажмите на дисковод под экраном.</small>
           </section>
           <div id="output" role="region" aria-label="Вывод терминала" tabindex="0" hidden></div>
         </div>
@@ -62,6 +60,14 @@
     </div>
     <div class="hardware" aria-hidden="true"><i class="vents"></i><i class="power"></i></div>
   </main>
+  <dialog id="reader" aria-labelledby="reader-title">
+    <header>
+      <button type="button" id="reader-back" aria-label="Назад" hidden><span aria-hidden="true">←</span> <span id="reader-parent"></span></button>
+      <span id="reader-source"></span>
+      <button type="button" id="reader-close" aria-label="Закрыть запись" title="Закрыть">×</button>
+    </header>
+    <div id="reader-body" tabindex="0"></div>
+  </dialog>
   <dialog id="map-dialog" aria-labelledby="map-title">
     <header><h2 id="map-title">Маршрутная карта</h2><div><button type="button" id="map-scale">1:1</button><button type="button" id="map-close">Закрыть <span aria-hidden="true">×</span></button></div></header>
     <div class="map-pan" tabindex="0" aria-label="Просмотр карты"><img id="map-image" alt="Дороги и аванпосты Острова Забытой Надежды"></div>

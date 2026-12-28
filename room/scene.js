@@ -625,7 +625,7 @@ function makeEnvironment(T, scene) {
     contact(x,base+.002,z,.41*s,.36*s);
   }
   lamp('lampLeft',-2.39,1.031,-.19,1.12,.13);
-  lamp('lampRight',2.64,1.031,-.41,.95,-.29);
+  lamp('lampRight',2.64,1.266,-.41,.95,-.29);
   lamp('lampEvo',-5.86,1.031,-.34,.98,.27,3);
   if(window.makeCabinetModel)lamp('cabinetLamp',5.184,.747,3.346,.98,-1.18,3);
   // Pendant: rolled dark enamel outside, ivory enamel inside, ceramic socket, warm bulb and cable.
@@ -853,6 +853,7 @@ function makeEnvironment(T, scene) {
 }
 
 // Equipment on the workbench. Front faces point towards +Z.
+const isDrivePart=id=>id==='disks'||id==='floppy'||id.startsWith('disk-');
 function makeProps(T, scene) {
   const objects = {};
   let seed = 279417;
@@ -1184,18 +1185,7 @@ function makeProps(T, scene) {
     bootStarted=performance.now()/1000;lastBootFrame=-1;
   }
   for(let k=0;k<8;k++) body(terminal,.594,.65,-.06+k*.037,.01,.33,.019,.005,bezel);
-  // The slot sits above the tallest row of keys. It has a separate pick
-  // target and a recessed opening with the lip of the loaded disk showing.
-  const floppy=register('floppy',0,0,0,terminal.rotation.y);
-  floppy.position.copy(terminal.localToWorld(new T.Vector3(-.15,.184,.396)));
-  body(floppy,0,0,-.013,.726,.079,.049,.008,graphite);
-  body(floppy,-.032,0,.012,.552,.037,.005,.004,ink);
-  body(floppy,-.032,-.004,.017,.527,.015,.006,.003,dark);
-  const diskLabel=m(0x8dcfba);
-  diskLabel.userData.roomIndicator=true;
-  body(floppy,-.117,-.004,.022,.261,.012,.004,.001,diskLabel);
-  body(floppy,.292,0,.017,.079,.034,.018,.004,light);
-  const driveLight=body(floppy,-.333,.003,.013,.022,.011,.005,.001,glow(0x261b12));
+  const disk=window.PPKDiskModel({T,scene,terminal,register,mesh});
   const keyboard=new T.Group();terminal.add(keyboard);keyboard.position.set(.006,.066,.653);keyboard.rotation.x=.094;
   body(keyboard,0,0,0,1.22,.104,.45,.036,aged);body(keyboard,0,.052,0,1.145,.012,.369,.009,bezel);
   const rows=['1234567890-','ЙЦУКЕНГШЩЗХ','ФЫВАПРОЛДЖ','ЯЧСМИТЬБЮ'];
@@ -1630,25 +1620,19 @@ function makeProps(T, scene) {
     }
   }
   batch(volume);
-  for(const group of Object.values(objects))batch(group);
+  for(const [id,group] of Object.entries(objects))if(!isDrivePart(id))batch(group);
   fitTransport();
   // Small phosphor spill bridges the self-lit glass and the metal beneath it.
   const spill=new T.PointLight(0xffffff,2.35,4.6,2);
   spill.color.setRGB(.49,.90,.84);spill.position.set(-.77,1.91,.63);scene.add(spill);
   const phosphorSample=[.49,.90,.84,2.35,0,0];
   const termSpill=new T.PointLight(0x8eb389,0,1.3,2);scene.add(termSpill);termSpill.position.set(1.16,1.57,.28);
-  let mountedDisk;
   function update(time,effects=true,video=null){
     if(!booting){
       const bridge=window.PPKViadeylBridge;
       const powered=!!bridge?.frame;
-      if(bridge&&mountedDisk!==bridge.disk){
-        diskLabel.color.set(bridge.diskColor);
-        mountedDisk=bridge.disk;
-      }
       termSpill.intensity=powered?.046:0;
       bootLed.material.color.setHex(powered?0x78a590:0x26312a);
-      driveLight.material.color.setHex(bridge?.reading?0xffbe71:powered?0x955734:0x261b12);
     }
     switches.update(applyStroke);
     audioTransport();
@@ -1674,7 +1658,7 @@ function makeProps(T, scene) {
   function moving(){
     return switches.moving();
   }
-  return {objects,screen,setBoot,terminalScreen,slot,transport,setWindKey,setVhsKey,screenLight:spill,update,moving};
+  return {objects,disk,screen,setBoot,terminalScreen,slot,transport,setWindKey,setVhsKey,screenLight:spill,update,moving};
 }
 
 function startInteractiveRoom() {
@@ -1749,7 +1733,7 @@ function startInteractiveRoom() {
   let framing, bayFraming, cabinetFraming;
   let cabinetOpen=false,cabinetProgress=0,cabinetMove=null;
   let bayOpen=false, bayProgress=0, bayMove=null;
-  const timing=window.PPK_ROOM_MOTION;
+  const timing=window.PPK_ROOM_MOTION,drive=window.PPKDiskDrive;
   let settling=false;
   let dialAngle=objects.volume.rotation.z;
   let evoAccepted=false, evoProgress=0, evoMove=null;
@@ -1773,46 +1757,20 @@ function startInteractiveRoom() {
       return copy;
     }
     group.userData.action=id;
-    if(isEvoKey(id))continue;
+    if(isEvoKey(id)||isDrivePart(id))continue;
     const applyHighlight=o=>{
       if(o.isMesh && o!==screen) o.material=Array.isArray(o.material)?o.material.map(independent):independent(o.material);
     };
     if(group.userData.highlightMeshes)group.userData.highlightMeshes.forEach(applyHighlight);
     else group.traverse(applyHighlight);
   }
-  // Preserve the pixel-perfect still view. During travel only, fit a
-  // separate fill-rate budget to the actual presentation intervals. Never
-  // resize the CSS canvas, so the lens, raycaster and HUD stay registered.
-  let onRail=false,railPixels=1250000,windowStart=0,intervals=0;
+  // Keep the same render target across both ends of a camera move. Changing
+  // its size mid-turn forces the driver to rebuild the depth and MSAA buffers.
   function fitSurface(w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight){
-    const native=Math.min(devicePixelRatio||1,1.65,Math.sqrt(2764800/(w*h)));
-    const full=native*quality;
-    const floor=Math.min(full,.54);
-    const pixelRatio=onRail?Math.max(floor,Math.min(full,Math.sqrt(railPixels/(w*h)))):full;
+    const pixelRatio=Math.min(devicePixelRatio||1,1.65,Math.sqrt(2764800/(w*h)))*quality;
     if(renderer.getPixelRatio()!==pixelRatio||canvas.width!==Math.floor(w*pixelRatio)||canvas.height!==Math.floor(h*pixelRatio)){
       renderer.setDrawingBufferSize(w,h,pixelRatio);
     }
-  }
-  function motionBudget(now,active){
-    if(active!==onRail){
-      onRail=active;
-      if(active&&quality<.92)railPixels=Math.min(railPixels,canvas.width*canvas.height*.77);
-      fitSurface();
-      intervals=0;windowStart=now;
-      return;
-    }
-    if(!active)return;
-    const span=now-windowStart;
-    if(++intervals<6||span<265)return;
-    const hz=intervals*1000/span;
-    if(hz<42){
-      railPixels=Math.max(360000,Math.min(railPixels,canvas.width*canvas.height*Math.max(.5,hz/55)));
-      fitSurface();
-    }else if(hz>56&&span>650){
-      // Probe for more headroom on the *next* trip only.
-      railPixels=Math.min(1900000,railPixels*1.12);
-    }
-    if(hz<42||span>650){intervals=0;windowStart=now;}
   }
   // The room has many small, local lights. The stock shader evaluates
   // the full physical BRDF even when attenuation has reached exactly zero.
@@ -1831,7 +1789,9 @@ function startInteractiveRoom() {
     }
   });
   const homeAim = new T.Vector3();
+  let surface;
   function resize() {
+    surface=canvas.getBoundingClientRect();
     const w=canvas.clientWidth||innerWidth, h=canvas.clientHeight||innerHeight;
     const ratio=w/h;
     camera.aspect=ratio;
@@ -1866,8 +1826,44 @@ function startInteractiveRoom() {
     }
     return nearest;
   }
+  // The narrow phase is still the actual surface, including its buttons.
+  // Cache a conservative local envelope, transform only its eight corners
+  // per pointer sample. Articulated parts extend beyond their initial pose.
+  const cells=Object.keys(window.PPKRecords.disks).map(id=>'disk-'+id);
+  const enclosures=new Map(), pickBox=new T.Box3(), candidates=[], hits=[];
+  for(const root of new Set([...pickRoots,...bayPickRoots,...cabinetRoots])){
+
+    root.updateWorldMatrix(true,true);
+    const inverse=root.matrixWorld.clone().invert();
+    const box=new T.Box3(), transform=new T.Matrix4();
+    root.traverse(part=>{
+      if(!part.isMesh)return;
+      if(!part.geometry.boundingBox)part.geometry.computeBoundingBox();
+      transform.multiplyMatrices(inverse,part.matrixWorld);
+      box.union(pickBox.copy(part.geometry.boundingBox).applyMatrix4(transform));
+    });
+    const extra=root===objects.evo?1.1:root===objects.radio?.43:root===objects.vcr?.25:.065;
+    if(root===objects.curtains){
+      // Include the complete throw of the hem, even with both panels drawn back.
+      box.union(pickBox.copy(updateRoom.windowOpening).expandByScalar(.49).applyMatrix4(inverse));
+    }
+    if(!box.isEmpty())enclosures.set(root,{
+      local:box.expandByScalar(extra), matrix:null,world:new T.Box3()
+    });
+  }
   function getHit(x,y,pointerType) {
     if(game.blocked() || bayMove || cabinetMove) return null;
+    if(drive.choosing){
+      let nearest='disk-close',distance=Infinity;
+      const pad=pointerType==='touch'?7:2;
+      for(const id of cells){
+        const [l,t,r,b]=bounds(id);
+        if(x<l-pad||x>r+pad||y<t-pad||y>b+pad)continue;
+        const d=Math.abs(2*x-l-r);
+        if(d<distance){nearest=id;distance=d;}
+      }
+      return nearest;
+    }
     if(!bayOpen&&!cabinetOpen){
       const [left,top,right,bottom]=bounds('floppy');
       const pad=pointerType==='touch'?10:3;
@@ -1878,10 +1874,23 @@ function startInteractiveRoom() {
       const pad=pointerType==='touch'?Math.max(3,(42-Math.min(knob[2]-knob[0],knob[3]-knob[1]))/2):3;
       if(x>=knob[0]-pad&&x<=knob[2]+pad&&y>=knob[1]-pad&&y<=knob[3]+pad)return 'volume';
     }
-    const rect=canvas.getBoundingClientRect();
+    const rect=surface;
     normalized.set(2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height);
     ray.setFromCamera(normalized,camera);
-    const hits=ray.intersectObjects(cabinetOpen?cabinetRoots:bayOpen?bayPickRoots:pickRoots,true);
+    candidates.length=hits.length=0;
+    for(const root of cabinetOpen?cabinetRoots:bayOpen?bayPickRoots:pickRoots){
+      if(!root.visible)continue;
+      const box=enclosures.get(root);
+      if(box){
+        if(!box.matrix?.equals(root.matrixWorld)){
+          box.world.copy(box.local).applyMatrix4(root.matrixWorld);
+          (box.matrix??=new T.Matrix4()).copy(root.matrixWorld);
+        }
+        if(!ray.ray.intersectsBox(box.world))continue;
+      }
+      candidates.push(root);
+    }
+    ray.intersectObjects(candidates,true,hits);
     for(const hit of hits) {
       // THREE raycasts descendants even if an ancestor was hidden by an animation.
       let visible=true;
@@ -1891,6 +1900,7 @@ function startInteractiveRoom() {
       while(node){
         if(node===objects.evo)return null;
         if(node.userData.action){
+          if(node.userData.action.startsWith("disk-"))return "disks";
           if(travel[node.userData.action]>0||!game.canInteract(node.userData.action))return null;
           if(node===objects.radio){
             // Extend the small key faces a little onto the surrounding
@@ -1925,7 +1935,7 @@ function startInteractiveRoom() {
   }
   // Multiple mouse samples may arrive before the next paint. Keep picking
   // synchronous on press and release but perform just one hover ray per frame.
-  let hoverFrame=0;
+  let hoverFrame=0, hoverSample, activeUntil=0;
   function dropHover(){
     cancelAnimationFrame(hoverFrame);hoverFrame=0;
   }
@@ -1936,9 +1946,13 @@ function startInteractiveRoom() {
     return id;
   }
   canvas.addEventListener('pointermove',e=>{
-    if(bayMove||cabinetMove||shot||down && down.pointer!==e.pointerId)return;
+    if(bayMove||cabinetMove||(shot&&!drive.choosing)||down && down.pointer!==e.pointerId)return;
+    // Stay on the display clock between small or uneven mouse samples.
+    // Avoid alternating 30 Hz idle frames with full-rate drag frames.
+    activeUntil=performance.now()+240;
     changed=true;
     if(down && (down.drag || Math.hypot(e.clientX-down.x,e.clientY-down.y)>down.slop)) {
+      if(drive.active){if(!down.drag)game.cancel();down.drag=true;return;}
       if(down.id==='evoVolume'){
         if(!down.drag)game.cancel();
         down.drag=true;game.changeMonitor(down.dial+(e.clientX-down.x+down.y-e.clientY)/175);
@@ -1966,16 +1980,19 @@ function startInteractiveRoom() {
         return;
       }
       const portrait=camera.aspect<.92;
-      if(!bayOpen&&!cabinetOpen&&!cabinetMove)yaw=T.MathUtils.clamp(down.yaw-(e.clientX-down.x)/canvas.clientWidth*(portrait?3.9:1.55),portrait?-3.6:-1.7,portrait?4.3:1.7);
+      const dx=e.clientX-down.x;
+      const drag=Math.sign(dx)*Math.max(0,Math.abs(dx)-down.slop);
+      if(!bayOpen&&!cabinetOpen&&!cabinetMove)yaw=T.MathUtils.clamp(down.yaw-drag/surface.width*(portrait?3.9:1.55),portrait?-3.6:-1.7,portrait?4.3:1.7);
       canvas.style.cursor='grabbing';
       return;
     }
     if(e.pointerType==='touch'||down?.id?.startsWith('deck-'))return;
-    if(!down&&e.pointerType==='mouse') pan.set((e.clientX/innerWidth-.5)*2,(e.clientY/innerHeight-.5)*2);
-    dropHover();
+    if(!down&&!drive.active&&e.pointerType==='mouse') pan.set((e.clientX/innerWidth-.5)*2,(e.clientY/innerHeight-.5)*2);
+    hoverSample=e;
+    if(hoverFrame)return;
     hoverFrame=requestAnimationFrame(()=>{
       hoverFrame=0;
-      if(!suspended && !autoFallback)hoverAt(e.clientX,e.clientY,e.pointerType);
+      if(!suspended && !autoFallback)hoverAt(hoverSample.clientX,hoverSample.clientY,hoverSample.pointerType);
     });
   });
   canvas.addEventListener('pointerdown',e=>{
@@ -2056,7 +2073,7 @@ function startInteractiveRoom() {
   }
   function bounds(id) {
     if(!objects[id]?.visible || !boxes[id])return null;
-    const rect=canvas.getBoundingClientRect(), box=boxes[id];
+    const rect=surface, box=boxes[id];
     let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity;
     for(let i=0;i<8;i++) {
       anchorPoint.set(i&1?box.max.x:box.min.x,i&2?box.max.y:box.min.y,i&4?box.max.z:box.min.z)
@@ -2068,7 +2085,7 @@ function startInteractiveRoom() {
   }
   function anchor(id){
     const object=objects[id];if(!object)return;
-    const rect=canvas.getBoundingClientRect();
+    const rect=surface;
     const glass=id==='tv'?screen:id==='terminal'?props.terminalScreen:null;
     if(glass) glass.getWorldPosition(anchorPoint);
     else if(id==='vcr')anchorPoint.copy(slot);
@@ -2085,7 +2102,7 @@ function startInteractiveRoom() {
   }
   canvas.addEventListener('pointercancel',e=>{if(down?.pointer===e.pointerId)cancelPointer();});
   canvas.addEventListener('lostpointercapture',e=>{if(down?.pointer===e.pointerId)cancelPointer();});
-  canvas.addEventListener('pointerleave',()=>{dropHover();if(!down) {game.hover(null,0,0);pan.set(0,0);}});
+  canvas.addEventListener('pointerleave',()=>{dropHover();if(!down) {game.hover(null,0,0);pan.set(0,0);changed=true;}});
   window.addEventListener('blur',cancelPointer);
   const tubeCrop={value:new T.Vector4(0,0,1,1)};
   const titleMap={value:null}, titleOpacity={value:0};
@@ -2273,7 +2290,7 @@ function startInteractiveRoom() {
   function rail(duration) {
     const look=axis.subVectors(target,camera.position);
     const start=performance.now();
-    const carry=start-poseTime<115&&(bayMove||cabinetMove||shot?.finish||down?.drag);
+    const carry=start-poseTime<115&&(bayMove||cabinetMove||shot?.finish||down?.drag||settling);
     return {duration,start,eye:camera.position.clone(),distance:look.length(),
       momentum:carry?{eye:railEyeSpeed.clone(),aim:railAimSpeed.clone()}:null,
       yaw:Math.atan2(look.x,-look.z),pitch:Math.atan2(look.y,Math.hypot(look.x,look.z)),
@@ -2335,13 +2352,11 @@ function startInteractiveRoom() {
     }
     return view.fov;
   }
-  function viewFor(id) {
-    if(id==='intake'){
-      // Keep both the mouth and the cartridge in frame at narrow aspects.
-      const offset=Math.max(.76,1.355/camera.aspect)/Math.tan(T.MathUtils.degToRad(camera.fov*.5));
-      goalAim.set(-.751,1.46,.318);
-      goalEye.set(-.751+.112*offset,1.46+.263*offset,.535+offset);
-      return;
+  function viewFor(id,now) {
+    if(id==='disks'){
+      const state=drive.state(now),v=props.disk.view(camera.aspect,state.next?state.progress:null);
+      goalEye.set(v.eyeX,v.eyeY,v.eyeZ);goalAim.set(v.x,v.y,v.z);
+      return v.fov;
     }
     const glass=id==='tv'?screen:id==='evoScreen'?objects.evoScreen:props.terminalScreen;
     if(!id||!glass)return;
@@ -2353,16 +2368,16 @@ function startInteractiveRoom() {
     const distance=halfHeight/Math.tan(T.MathUtils.degToRad(camera.fov/2));
     goalEye.copy(goalAim).addScaledVector(facing,distance*1.13);
   }
-  let intakeAngle=0;
   function setShot(id,duration=0) {
-    if(!id&&shot?.id==='terminal'&&camera.aspect<.92&&!bayOpen&&!cabinetOpen){
-      yaw=props.terminalScreen.getWorldPosition(axis).x-framing.x;
+    if(!id&&(shot?.id==='terminal'||shot?.id==='disks')&&camera.aspect<.92&&!bayOpen&&!cabinetOpen){
+      const subject=shot.id==='disks'?objects.disks:props.terminalScreen;
+      yaw=subject.getWorldPosition(axis).x-framing.x;
       pan.set(0,0);
     }
     if(shot?.finish)shot.finish();
     return new Promise(finish=>{
-      shot={...rail(Math.max(0,duration)),id,finish,fromIntake:intakeAngle};
-      if(id&&id!=='intake'){
+      shot={...rail(Math.max(0,duration)),id,finish};
+      if(id&&id!=='disks'){
         const glass=id==='tv'?screen:id==='evoScreen'?objects.evoScreen:props.terminalScreen;
         shot.bearing=id==='evoScreen'?
           camera.position.clone().sub(glass.getWorldPosition(axis)).normalize():
@@ -2436,11 +2451,11 @@ function startInteractiveRoom() {
       else bayProgress=T.MathUtils.lerp(move.from,move.to,u);
       if(!shot)follow(move,u);
       if(u===1)bayMove=cabinetMove=null;
-    }else frameLens(fov);
+    }else if(!shot)frameLens(fov);
     if(shot){
-      viewFor(shot.id);
+      const shotFov=viewFor(shot.id,now)??fov;
       const u=effects&&shot.duration?timing.track((now-shot.start)/shot.duration):1;
-      intakeAngle=T.MathUtils.lerp(shot.fromIntake,Number(shot.id==='intake'),u);
+      frameLens(T.MathUtils.lerp(shot.fov,shotFov,u));
       if(u<1)follow(shot,u,true);
       else{
         camera.position.copy(goalEye);target.copy(goalAim);
@@ -2452,7 +2467,7 @@ function startInteractiveRoom() {
       }
     }
     if(!shot&&!move&&!immediate&&effects&&started){
-      const rate=down?.drag?38:24;
+      const rate=down?.drag?42:32;
       damp(camera.position,eyeSpeed,goalEye,Math.min(dt,.065),rate);
       damp(target,aimSpeed,goalAim,Math.min(dt,.065),rate);
     }else{
@@ -2495,8 +2510,10 @@ function startInteractiveRoom() {
     window.roomScene=baked;
     game.restoreEnvironment?.();
     baked.setEffects(effects);baked.setBay(bayOpen,true);baked.setCabinetContent(window.PPKCabinet.snapshot());baked.setCabinet(cabinetOpen,true);baked.setEvo(evoAccepted,!evoMove,evoProgress);baked.insert(inserted,false);baked.setVideo(video);
+    const interrupted=shot;
     const waiting=pendingPresentation;pendingPresentation=null;
     baked.present().then(()=>{
+      if(interrupted)baked.setShot(interrupted.id,0).then(()=>interrupted.finish?.());
       canvas.remove();replacement.inert=false;
       setVideo(null);
       const materials=new Set(), maps=new Set(), geometry=new Set();
@@ -2514,13 +2531,14 @@ function startInteractiveRoom() {
     }).catch(error=>{waiting?.reject(error);window.roomLoadFailed();});
   }
   function adjustQuality(now) {
-    if(now<sampleAfter||onRail||shot||bayMove||cabinetMove||evoProgress!==Number(evoAccepted)||suspended||motorRunning||game.blocked()||!effects){samplingSince=0;sampleFrames=0;return;}
+    if(now<sampleAfter||shot||bayMove||cabinetMove||evoProgress!==Number(evoAccepted)||suspended||motorRunning||game.blocked()||!effects){samplingSince=0;sampleFrames=0;return;}
     if(!samplingSince){samplingSince=now;sampleFrames=0;return;}
     sampleFrames++;
     const span=now-samplingSince;
     if(span<1700)return;
     const rate=sampleFrames*1000/span;
     samplingSince=now;sampleFrames=0;
+    if(down||now<activeUntil)return;
     if(rate<23 && quality>.7){quality=Math.max(.7,quality*Math.sqrt(rate/29));fitSurface();slowWindows=0;sampleAfter=now+800;return;}
     if(rate>28.5&&quality<1&&now>sampleAfter+14000){
       quality=Math.min(1,quality+.05);fitSurface();sampleAfter=now+1200;return;
@@ -2556,7 +2574,7 @@ function startInteractiveRoom() {
     frameId=0;
     if(document.hidden||suspended)return;
     schedule();
-    const moving=shot?.finish||bayMove||cabinetMove||evoMove||motorRunning||down||changed||settling||
+    const moving=now<activeUntil||drive.busy||shot?.finish||bayMove||cabinetMove||evoMove||motorRunning||down||changed||settling||
       updateRoom.moving()||props.moving()||window.PPKRadio.operating();
     // Sample every display frame during movement, including the final part
     // of a drag or lamp fade. Only the unattended room has a 30 Hz budget.
@@ -2567,7 +2585,6 @@ function startInteractiveRoom() {
     const elapsed=prev?Math.min(.16,(now-prev)/1000):.033;
     const dt=elapsed;prev=now;time+=elapsed;clock.value=time;
     const smooth=effects?1-Math.exp(-dt*(down?.drag?17:10.4)):1;
-    motionBudget(now,!!(effects&&(shot?.finish||bayMove||cabinetMove)));
     updateView(now,dt);
     const dial=objects.volume.rotation;
     if(dial.z!==dialAngle){
@@ -2593,12 +2610,13 @@ function startInteractiveRoom() {
       if(portable.includes(id)&&!travel[id]&&id!==inserted)
         o.position.y=homes[id].y+(effects?levels[id]*.032:0);
     }
+    props.disk.update(drive.state(now));
     updateDeck(now);
     advanceEvo(now);
     if(video){updateTitle();updateCaptions();}
     station.setScreenHover(levels.evoLCD);
     // As with the shelf, let the projection follow its lens out of frame.
-    window.PPKEvoProjection?.setCabinet(Math.max(cabinetProgress,.29*intakeAngle));
+    window.PPKEvoProjection?.setCabinet(cabinetProgress);
     station.update(time,effects,camera,cabinetProgress<.8,bayProgress);
     // The full station is still searchable from the desk. Cull it as a
     // group when the camera is reading the cabinet on the opposite wall.

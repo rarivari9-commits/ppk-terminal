@@ -61,6 +61,8 @@ window.PPK_EVO_VIEW = function evoView(aspect) {
 
 // The desk is the middle stop. Dragging the room left moves the camera right.
 window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwipe,allowEdge}) {
+  const unavailable=blocked;
+  blocked=()=>unavailable()||window.PPKDiskDrive.active;
   const listeners=new AbortController(), options={signal:listeners.signal};
   let edgeTimer=0,edge=0,press=null;
   const stop=()=>inBay()?-1:window.PPKCabinet?.isOpen()?1:0;
@@ -114,7 +116,7 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
   const desk=[
     station,
     shortcut('terminal','Терминал',()=>window.roomGame.activate('terminal')),
-    shortcut('floppy','Дискета',()=>window.roomGame.activate('floppy')),
+    shortcut('floppy','Дискеты',()=>window.roomGame.activate('disks')),
     shortcut('tablet','Планшет',()=>window.roomGame.activate('tablet')),
     shortcut('list','Стенд',()=>travel(1))
   ];
@@ -135,8 +137,8 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
   },options);
   canvas.addEventListener('pointermove',event=>{
     if(event.pointerType!=='mouse'||event.buttons||press||blocked()){clearEdge();return;}
-    const rect=canvas.getBoundingClientRect(),rim=Math.min(50,rect.width*.045);
-    const side=event.clientX<=rect.left+rim?-1:event.clientX>=rect.right-rim?1:0;
+    const rim=Math.min(50,innerWidth*.045);
+    const side=event.clientX<=rim?-1:event.clientX>=innerWidth-rim?1:0;
     if(side===edge)return;
     clearEdge();edge=side;
     // Keep the edge armed only once until the user leaves it.

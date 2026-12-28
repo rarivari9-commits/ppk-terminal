@@ -443,6 +443,15 @@
     if (ctx.state !== 'running' && !navigator.userActivation?.isActive) return;
     const at = ctx.currentTime + .009;
     switch (name) {
+      // Recorded plastic, rail and spring contacts, timed by the carrier.
+      case 'diskBrush': stroke('pause',at,.078,.28,1.29);break;
+      case 'diskEject': stroke('release',at,.40,-.22,1.12);break;
+      case 'diskSlide': foley('tape',at,.37,-.18,1.20);break;
+      case 'diskSeat': stroke('stop',at,.26,.30,1.23);break;
+      case 'diskLift': foley('knob',at,.29,.28,1.14);break;
+      case 'diskLock':
+        stroke('latch',at,.41,-.24,1.09);
+        foley('metal',at+.065,.12,-.22,.84);break;
       case 'paper': foley('paper',at,.49,.26);break;
       case 'vhs-play': case 'vhs-pause':
         stroke(name.slice(4),at,.43,-.23,.89);break;

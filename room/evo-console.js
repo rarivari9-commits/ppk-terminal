@@ -128,7 +128,7 @@ window.PPKEvoProjection=(()=>{
   glass.append(surface);
   const render=window.makeEvoOptics(surface);
   const snapshots=new WeakMap(),parkAt=.13;
-  let frame=null,key='',asleep=true,cabinet=0,desk=null;
+  let frame=null,key='',asleep=true,cabinet=0,desk=null,away=false;
   let raf=0,lastDraw=0,started=null,assembled=null,failed=false,queued=false;
   let motion=true,angle=0,panX=0,panY=0,targetX=0,targetY=0,opacity=1;
 
@@ -281,7 +281,7 @@ window.PPKEvoProjection=(()=>{
     if(!failed&&(motion||!data))raf=requestAnimationFrame(opticalTick);
   }
   window.addEventListener('pointermove',e=>{
-    if(!key||cabinet||!motion||e.pointerType==='touch')return;
+    if(!key||cabinet||away||!motion||e.pointerType==='touch')return;
     targetX=clamp(2*e.clientX/innerWidth-1,-1,1);
     targetY=clamp(2*e.clientY/innerHeight-1,-1,1);
   },{passive:true});
@@ -329,9 +329,10 @@ window.PPKEvoProjection=(()=>{
     const width=-above(-maxWidth,-above(remote,h*.56*zoom,remote*.46),h*.04);
     const height=width*520/960;
     const radius=clamp(Math.min((w-width-2*margin)/2,width*.39),.01,105);
-    const left=-above(-(w-margin-width),-above(margin,x-width*.5,radius),radius);
-    // A tall viewport can crop the entire optical head. Pass the image
-    // above the TV instead of stealing clicks from the picture tube.
+    const safe=-above(-(w-margin-width),-above(margin,x-width*.5,radius),radius);
+    // The operator may pan past the head on a narrow phone. Limit lateral
+    // correction to the physical throw, so glass cannot float over the map.
+    const left=-above(-safe,-(x+.12*width),radius);
     const inset=clamp(-x/(w*.42),0,1)*clamp((1.05-w/h)/.32,0,1);
     const lift=inset*inset*(3-2*inset);
     const top=Math.max(margin,Math.min(y-gap-height,h-margin-height)-h*.145*lift);
@@ -339,11 +340,14 @@ window.PPKEvoProjection=(()=>{
   }
   function place(x,y,level,fx,zoom=1,bayFraction=1){
     if((!flight&&(asleep||!frame))||!panel.power||!panel.hinge||document.hidden||level<.015||
-       !Number.isFinite(x+y+zoom)||y<38||cabinet>=parkAt)return hide();
+       !Number.isFinite(x+y+zoom)||(!away&&y<38)||cabinet>=parkAt)return hide();
     // Only the desk/bay views may reframe the glass. During a turn to
     // the shelves the projection travels out of view with its physical lens.
-    const box=cabinet&&desk?{...desk,x:x+desk.x,y:y+desk.y}:rect(x,y,zoom,bayFraction);
-    if(!cabinet)desk={...box,x:box.x-x,y:box.y-y};
+    const ratio=away&&desk?clamp(zoom/desk.zoom,.35,4):1;
+    const box=(cabinet||away)&&desk?
+      {x:x+desk.x*ratio,y:y+desk.y*ratio,width:desk.width*ratio,height:desk.height*ratio}:
+      rect(x,y,zoom,bayFraction);
+    if(!cabinet&&!away)desk={...box,x:box.x-x,y:box.y-y,zoom:Math.max(.001,zoom)};
     const {x:left,width,height}=box,bottom=box.y+height;
     if(width<32)return hide();
     // Never shear or stretch the UI. Apparent size and brightness rise together.
@@ -352,7 +356,7 @@ window.PPKEvoProjection=(()=>{
     const offAxis=Math.abs(center-x)/width;
     const u=cabinet/parkAt;
     const alpha=clamp(level*panel.brightness*(1-u*u*(3-2*u)),0,1);
-    if(left+width<0||left>innerWidth)return hide();
+    if(left+width<0||left>innerWidth||Math.max(bottom,y)<0||Math.min(box.y,y)>innerHeight)return hide();
     const redraw=!key||motion!==fx||!motion&&bayFraction!==angle;
     if(!cabinet)angle=bayFraction;
     motion=fx;opacity=alpha;
@@ -379,5 +383,6 @@ window.PPKEvoProjection=(()=>{
     atNetwork(source){return snapshots.get(source)?.page==='home'&&source.contentWindow.PPKEvoFlight?.home();},
     get travelling(){return !!flight;},get progress(){return flight?.u??1;},
     queueOpen(){queued=true;},
-    get failed(){return failed;},get towardShelf(){return cabinet>0;},get parked(){return cabinet>=parkAt;}};
+    setAway(value){away=value;if(away)queued=false;},
+    get failed(){return failed;},get towardShelf(){return cabinet>0||away;},get parked(){return cabinet>=parkAt;}};
 })();

@@ -4,7 +4,7 @@
   'use strict';
   let glass, frame, flight, active=false, progress=0, disk='atlas', origin;
   const labels=new Map([['atlas','#8dcfba'],['industry','#e3b56c'],['bestiary','#a3b8df']]);
-  let activityTimer=0;
+  let activityTimer=0, warming=false;
   const validDisk=id=>typeof id==='string' && Object.hasOwn(window.PPKRecords.disks,id);
   try {
     const saved=localStorage.getItem('ppk.viadeyl.disk.v1');
@@ -17,6 +17,7 @@
   }
   function connect(url,effects){
     if(!frame){
+      warming=true;
       origin=url.origin;
       url.searchParams.set('disk',disk);
       url.searchParams.set('docked','1');
@@ -65,7 +66,7 @@
   }
   function settle(open){
     if(!frame)return;
-    active=open;flight=null;progress=Number(open);
+    active=open;flight=null;warming=false;progress=Number(open);
     lastBlend=-1;
     glass.dataset.mode=open?'open':'desk';
     if(open){
@@ -103,10 +104,11 @@
       const p=flight.duration?Math.min(1,Math.max(0,(now-flight.start)/flight.duration)):1;
       progress=flight.from+(flight.to-flight.from)*p;
     }
-    const t=Math.max(0,Math.min(1,(progress-.36)/.64));
-    const k=t*t*t*(10+t*(-15+6*t));
-    // Keep the frame registered to the glass until the cabinet has approached.
-    const opacity=(.79+.21*k)*visibility;
+    const t=Math.max(0,Math.min(1,(progress-.115)/.885));
+    const k=t*t*(3-2*t);
+    // Blend the projected corners over most of the dolly to avoid a late surge.
+    const warm=warming?Math.min(1,progress*5):1;
+    const opacity=(.79+.21*k)*visibility*warm*warm*(3-2*warm);
     let dirty=lastWidth!==w||lastHeight!==h||lastBlend!==k||lastOpacity!==opacity;
     for(let i=0;i<8;i++){
       const target=i%2?(i>3?h:0):(i===2||i===4?w:0);

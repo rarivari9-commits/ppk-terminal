@@ -196,7 +196,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   ] : null;
   const tapeNames = ['tape1', 'tape2'];
   let currentBounds, vw, vh, dpr, view, overview;
-  let intakeAngle=0,shot=null, shotMove=null, boot=false, bootStart=0, raf=0;
+  let shot=null, shotMove=null, boot=false, bootStart=0, raf=0;
   const travel=[];
   const bootCanvas=document.createElement('canvas');
   bootCanvas.width=384;bootCanvas.height=256;
@@ -211,6 +211,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function resize() {
     const b = canvas.getBoundingClientRect();
     currentBounds = b;
+    const prevW=vw,prevH=vh;
     vw = Math.max(1, b.width);
     vh = Math.max(1, b.height);
     dpr = Math.min(2, devicePixelRatio || 1, Math.sqrt(3_200_000/(vw*vh)));
@@ -222,7 +223,14 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     Object.assign(layer.style, {left: b.left + 'px', top: b.top + 'px', width: vw + 'px', height: vh + 'px'});
     updateView();updateBayFraming();
     if(inBay && shot)view=targetView(shot);
-    if(shotMove) finishShot();
+    if(shotMove){
+      // A browser resize (including the phone toolbar moving) must not
+      // resolve a transition or expose interactive targets prematurely.
+      const f=shotMove.from,ratio=Math.min(vw/prevW,vh/prevH);
+      f.x=vw*.5+(f.x-prevW*.5)*ratio;f.y=vh*.5+(f.y-prevH*.5)*ratio;f.scale*=ratio;
+      shotMove.to=targetView(shot);
+      glideView(f,shotMove.to,timing.track((performance.now()-shotMove.start)/shotMove.duration));
+    }
     dirty = true;
   }
   function updateView() {
@@ -278,20 +286,21 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       return {scale,x:vw*.5-lens[0]*scale,y:y-lens[1]*scale};
     }
     if(inBay && bayFraming)return {...bayFraming};
-    if(id==='intake'){
-      const scale=Math.min(vw/548,vh/308,overview.scale*3.1);
-      return {x:vw/2-627*scale,y:vh/2-540*scale,scale};
+    if(id==='disks'){
+      const scale=Math.min(vw/201,vh/138,8.5);
+      return {x:vw/2-1269*scale,y:vh/2-613*scale,scale};
     }
     const r=id==='tv'?layout.screen:id==='terminal'?layout.terminalScreen:null;
     if(!r)return {...overview};
     const scale=Math.max(overview.scale*1.22,Math.min(vw*.91/r[2],vh*.80/r[3],overview.scale*4.2));
     return {x:vw/2-(r[0]+r[2]/2)*scale,y:vh/2-(r[1]+r[3]/2)*scale,scale};
   }
-  function finishShot(){
+  function finishShot(paintNow=false){
     if(!shotMove)return;
     const move=shotMove;shotMove=null;clearTimeout(move.timer);
-    intakeAngle=Number(shot==='intake');
-    view=targetView(shot);move.resolve();refresh();
+    view=targetView(shot);
+    if(paintNow&&!document.hidden&&!suspended)paint(performance.now());
+    move.resolve();refresh();
   }
   function setShot(id,duration=0){
     if(id && id!=='evoScreen' && requestedBay)setBay(false,true);
@@ -299,27 +308,48 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(shotMove){const old=shotMove;clearTimeout(old.timer);shotMove=null;old.resolve();}
     // The phone shortcut works even when the terminal was off camera. Land
     // on its screen instead of panning back to the TV on the way out.
-    if(!id&&shot==='terminal'&&vw<vh*.92&&!inBay){
-      panCenter=layout.terminalScreen[0]+layout.terminalScreen[2]/2;
-      updateView();
+    if(!id&&(shot==='terminal'||shot==='disks')&&vw<vh*.92&&!inBay){
+      panCenter=shot==='disks'?1187:layout.terminalScreen[0]+layout.terminalScreen[2]/2;
+      updateView();view=from;
     }
     shot=id;
-    if(!duration||!effects||suspended||document.hidden){intakeAngle=Number(id==='intake');view=targetView(id);refresh();return Promise.resolve();}
+    if(!duration||!effects||suspended||document.hidden){
+      view=targetView(id);
+      if(!suspended&&!document.hidden){
+        const t=performance.now();
+        diskState=window.PPKDiskDrive.state(t);paint(t);
+      }
+      refresh();return Promise.resolve();
+    }
     return new Promise(resolve=>{
-      shotMove={fromIntake:intakeAngle,from:{...from},to:targetView(id),start:performance.now(),duration,resolve,
-        timer:setTimeout(finishShot,duration+40)};
+      shotMove={from:{...from},to:targetView(id),start:performance.now(),duration,resolve,
+        // Watchdog for a stopped RAF only. A late frame is still a frame:
+        // the glass should stay attached until the last pose is painted.
+        timer:setTimeout(finishShot,duration+2500,true)};
       refresh();
     });
   }
+  function glideView(from,to,k){
+    // Share one focal point among both plates. A mostly logarithmic
+    // dolly keeps apparent velocity even on long approaches.
+    const ds=to.scale-from.scale;
+    const a=Math.abs(ds)<.001?k:lerp(k,from.scale*Math.expm1(k*Math.log(to.scale/from.scale))/ds,.67);
+    view={x:lerp(from.x,to.x,a),y:lerp(from.y,to.y,a),scale:lerp(from.scale,to.scale,a)};
+  }
   function advanceShot(t){
-    if(!shotMove)return;
-    const p=clamp((t-shotMove.start)/shotMove.duration,0,1);
-    const k=timing.track(p),{from,to}=shotMove;
-    intakeAngle=lerp(shotMove.fromIntake,Number(shot==='intake'),k);
-    const ratio=to.scale/from.scale,scale=from.scale*Math.pow(ratio,k);
-    const a=Math.abs(ratio-1)<.001?k:(scale-from.scale)/(to.scale-from.scale);
-    view={x:from.x+(to.x-from.x)*a,y:from.y+(to.y-from.y)*a,scale};
-    if(p===1)finishShot();
+    if(shotMove){
+      const p=clamp((t-shotMove.start)/shotMove.duration,0,1);
+      glideView(shotMove.from,shotMove.to,timing.track(p));
+      return p===1;
+    }else if(shot==='disks'){
+      const p=diskState.progress;
+      const k=timing.track(p/.135);
+      const scale=Math.min(vw/439,vh/245,5);
+      // A tall phone may have space above and below the desk. Centre
+      // the plate there rather than revealing its bottom edge.
+      const y=height*scale<=vh?(vh-height*scale)*.5:clamp(vh/2-592*scale,vh-height*scale,0);
+      glideView(targetView('disks'),{x:vw/2-1158*scale,y,scale},k);
+    }
   }
   function rounded(r, radius = 4) {
     ctx.beginPath();
@@ -638,11 +668,13 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       if(id==='lampLeft'&&!(bundle.bits&1)||id==='lampRight'&&!(bundle.bits&2))continue;
       const [x,y,w,h]=entry.rect;
       if(!onDesk(x,y,w,h))continue;
-      ctx.drawImage(bundle.detail,(fi%5)*w,entry.y+Math.floor(fi/5)*h,w,h,x,y,w,h);
+      // A closer camera can otherwise sample a bright line from the
+      // adjacent lamp tile along its upper or lower edge.
+      ctx.drawImage(bundle.detail,(fi%5)*w+.5,entry.y+Math.floor(fi/5)*h+.5,w-1,h-1,x+.5,y+.5,w-1,h-1);
     }
-    if(bundle.bits&1)wickLight(t,376,562,0);
-    if(bundle.bits&2)wickLight(t,1350,586,1);
-    if(bundle.bits&4){
+    if(bundle.bits&1&&onDesk(199,492,354,176))wickLight(t,376,562,0);
+    if(bundle.bits&2&&onDesk(1173,516,354,176))wickLight(t,1350,586,1);
+    if(bundle.bits&4&&onDesk(712,53,264,264)){
       ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha*=.18;
       ctx.drawImage(oilGlow,712,53,264,264);ctx.restore();
     }
@@ -1284,7 +1316,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function paintRoom(t,cabinetPan=0) {
     if(!ctx)return;
-    if(!cabinetPan)window.PPKEvoProjection.setCabinet(.29*intakeAngle);
+    if(!cabinetPan)window.PPKEvoProjection.setCabinet(0);
     if(stationMotion){
       const m=stationMotion,k=clamp((t-m.start)/m.duration,0,1);
       // The cup cannot leave the desk while the approach view still
@@ -1519,7 +1551,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     for(const id of tableAudio){
       if(bay&&!bayAudio[id])continue;
       const [x,y,w,h]=bay?bayAudio[id]:objects[id],p=window.PPKRadio.travel(id),recorded=id==='audio3';
-      if(!recorded&&!p)continue;
+      if(!p&&(!recorded||(!bay&&!onDesk(x,y,w,h))))continue;
       if(!recorded&&lastState)showWood(id,x,y,w,h,lastState.photo);
       if(p>=.59)continue;
       ctx.save();
@@ -1552,7 +1584,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.restore();
     }
   }
-  const floppyBox=[951,574,143,23];
+  const rack=window.makeDiskCanvas(ctx);
+  const floppyBox=rack.box('floppy');
+  let diskState=window.PPKDiskDrive.state();
   const glassPoints=[[955,436],[1127,442],[1126,561],[955,551]];
   const tubeQuad=new Float64Array(8);
   function drawDrive(t,visibility){
@@ -1568,18 +1602,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       bridge.project(tubeQuad,t,visibility);
       glassPainted=true;
     }
-    if(!onDesk(...floppyBox))return;
-    ctx.save();ctx.transform(1,.062,0,1,floppyBox[0],floppyBox[1]);
-    ctx.globalAlpha*=mediaLight(true);
-    ctx.fillStyle='#35362d';rounded([0,0,143,14],1.6);ctx.fill();
-    ctx.fillStyle='#060b0a';ctx.fillRect(10,3,111,8);
-    ctx.fillStyle='#363931';ctx.fillRect(14,6,103,3);
-    ctx.fillStyle=bridge?.diskColor||'#9a8d70';ctx.fillRect(22,6,48,2.5);
-    ctx.fillStyle='#b8ae91';ctx.fillRect(126,4,13,6);
-    if(bridge?.frame||bridge?.reading){
-      ctx.globalAlpha=1;ctx.fillStyle=bridge.reading?'#ffbe71':'#955734';ctx.fillRect(3,5,4,2);
-    }
-    ctx.restore();
+    if(!onDesk(946,534,448,128))return;
+    const level=mask=>lightFade?lerp(Number(!!(lightFade.from&mask)),Number(!!(lightBits&mask)),lightFade.mix)
+      :Number(!!(displayBits&mask));
+    const warm=level(2);
+    rack.draw(diskState,Math.min(1,.058+.23*(1-curtainAmount)+.56*level(4)+.11*level(1)+.24*warm),warm,selected,effects);
   }
   function drawHome(t,framing,visibility) {
     ctx.translate(framing.x, framing.y);
@@ -1589,7 +1616,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(effects&&curtainAmount<.995)snow(t);
     drawScreen(t);drawDrive(t,visibility);drawTuner();drawTapes(t,lastState);drawRadio();drawAudio();
     const selectedBox=homeBox(selected);
-    if (selectedBox && selected !== inserted && !focused && !keys.includes(selected) &&
+    if (selectedBox && !rack.box(selected) && selected !== inserted && !focused && !keys.includes(selected) &&
         selected!=='radio'&&!deckAreas[selected]&&selected!=='audio3') {
       const [x,y,w,h] = selectedBox;
       ctx.save();
@@ -1614,11 +1641,14 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   function loop(t){
     raf=0;
     if(document.hidden||suspended)return;
-    const motion=window.PPKRadio.operating()||cabinet.busy()||bayMoving||bayLightFade||stationMotion||shotMove||(!inBay&&(travel.length||transportKeys.moving()||curtainMove||lightFade));
+    const motion=window.PPKRadio.operating()||cabinet.busy()||bayMoving||bayLightFade||stationMotion||shotMove||window.PPKDiskDrive.busy||(!inBay&&(rack.moving()||travel.length||transportKeys.moving()||curtainMove||lightFade));
     const live=motion||(!inBay&&!video?.paused&&video)||effects;
     const step=motion?0:video&&!video.paused?1000/30:1000/20;
     if(dirty || t-lastDraw>=step-.5){
-      dirty=false;advanceShot(t);paint(t);lastDraw=t;
+      dirty=false;diskState=window.PPKDiskDrive.state(t);
+      const arrived=advanceShot(t);
+      paint(t);lastDraw=t;
+      if(arrived)finishShot();
     }
     if(live&&!raf)raf=requestAnimationFrame(loop);
   }
@@ -1628,7 +1658,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function homeBox(id){
     if(!id || id==='evo')return null;
-    if(id==='floppy')return floppyBox;
+    if(rack.box(id))return rack.box(id);
     if(deckAreas[id])return deckBox(id);
     if(id==='dataCup'&&tracked())return accepted?null:[-125,620,138,28];
     return accepted && stationControls.includes(id)?layout.acceptedPartObjects?.[id]:objects[id];
@@ -1672,6 +1702,8 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     const y = (e.clientY-currentBounds.top-view.y)/view.scale;
     const [left,top,width,height]=floppyBox;
     const pad=(e.pointerType==='touch'?10:3)/view.scale;
+    const disk=rack.hit(x,y,Math.min(5,pad),window.PPKDiskDrive.choosing);
+    if(disk)return disk;
     if(x>=left-pad&&x<=left+width+pad&&y>=top-pad&&y<=top+height+pad)return 'floppy';
     for(const id of tableAudio){
       const [l,t,w,h]=objects[id];
@@ -1737,6 +1769,13 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       return panCenter>=objects.tablet[0]-vw/(overview.scale*2);
     }
   });
+  // The pick map only changes on a rendered frame. Coalesce high-rate
+  // mouse input without delaying clicks, wheel or volume drags.
+  let pendingHover=null,hoverFrame=0;
+  function hoverAtFrame(){
+    const e=pendingHover;pendingHover=null;hoverFrame=0;
+    if(e&&!blocked()&&!panning)window.roomGame?.hover(hit(e),e.clientX,e.clientY,e.pointerType);
+  }
   canvas.addEventListener('pointermove', e => {
     if (blocked() || !e.isPrimary || (pointer!==null && e.pointerId!==pointer)) return;
     if(cabinet.opened()&&e.pointerType==='mouse')cabinet.aim(e.clientX-currentBounds.left,e.clientY-currentBounds.top);
@@ -1774,7 +1813,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         window.roomGame?.hover(null,e.clientX,e.clientY);
       }
       if (panning) {
-        if (!cabinet.opened() && vw < vh * .92) {
+        if (!shot && !cabinet.opened() && vw < vh * .92) {
           if(inBay){
             bayPan=pressOrigin.center-dx/bayFraming.scale;
             updateBayFraming();
@@ -1784,9 +1823,13 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
         return;
       }
     }
-    if(e.pointerType!=='touch')window.roomGame?.hover(hit(e),e.clientX,e.clientY,e.pointerType);
+    if(e.pointerType!=='touch'){
+      pendingHover=e;
+      if(!hoverFrame)hoverFrame=requestAnimationFrame(hoverAtFrame);
+    }
   });
   canvas.addEventListener('pointerdown', e => {
+    pendingHover=null;
     if (blocked() || !e.isPrimary || e.button !== 0) return;
     const id = hit(e);
     window.roomGame?.hover(id,e.clientX,e.clientY);
@@ -1805,6 +1848,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if (id) window.roomGame?.press(id,e.clientX,e.clientY,e.pointerType);
   });
   canvas.addEventListener('pointerup', e => {
+    pendingHover=null;
     if (e.pointerId !== pointer) return;
     pointer = null;
     const touch=e.pointerType==='touch';
@@ -1816,12 +1860,13 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   });
   function cancel(e) {
     if (pointer !== e.pointerId) return;
-    pointer = null;panning=false;
+    pointer = null;panning=false;pendingHover=null;
     window.roomGame?.cancel();window.roomGame?.hover(null);
   }
   canvas.addEventListener('pointercancel',cancel);
   canvas.addEventListener('lostpointercapture',cancel);
   canvas.addEventListener('pointerleave', e => {
+    pendingHover=null;
     if (pointer === null) window.roomGame?.hover(null,e.clientX,e.clientY);
   });
   poster.addEventListener('load',refresh);
@@ -1829,7 +1874,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   spriteSheet.addEventListener('load',refresh);
   window.addEventListener('resize',() => {resize();refresh();});
   window.addEventListener('scroll',() => {resize();refresh();},{passive:true});
-  document.addEventListener('visibilitychange',refresh);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden&&shotMove)finishShot();
+    else refresh();
+  });
   if (window.ResizeObserver) new ResizeObserver(() => {resize();refresh();}).observe(canvas);
   resize();
   refresh();
@@ -1857,7 +1905,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       }
       const r=homeBox(id);if(!r)return;
       const center=[r[0]+r[2]/2,r[1]+r[3]/2];
-      const p=id==='vcr'?[604,605]:id==='terminal'?[1041,498]:id==='curtains'&&accepted?[719,231]:
+      const p=id==='lampRight'?[1345,557]:id==='vcr'?[604,605]:id==='terminal'?[1041,498]:id==='curtains'&&accepted?[719,231]:
         id==='radio'?[188,552]:id==='dataCup'&&tracked()?center:
         (accepted&&layout.acceptedPartAnchors?.[id])||layout.anchors?.[id]||center;
       return [currentBounds.left+view.x+p[0]*view.scale,currentBounds.top+view.y+p[1]*view.scale];
@@ -1901,7 +1949,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       else refresh();
     },
     setHover(id) {
-      selected = id!=='evo'?id:null;
+      const next=id!=='evo'?id:null;
+      if(selected===next)return;
+      selected=next;
       canvas.style.cursor = selected ? (antennas.includes(selected)||selected==='evoVolume'||selected==='deck-volume'?'ew-resize':'pointer') : '';
       refresh();
     },

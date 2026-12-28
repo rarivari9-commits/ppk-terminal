@@ -2,6 +2,8 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const input=$('command'), output=$('output'), welcome=$('welcome'), modal=$('map-dialog');
+  const reader=$('reader'), pages=$('reader-body'), back=$('reader-back');
+  const trail=[];
   const canvas=$('viadeyl'), g=canvas.getContext('2d');
   const onlineEdition=/^https?:$/.test(location.protocol) && !!window.PPK_COLLECTION_API;
   const withdrawnKey='ppk.archive.withdrawn.v1';
@@ -87,9 +89,11 @@
     if(text!==undefined)el.textContent=text;
     return el;
   }
-  function button(text,command) {
+  function link(text,id) {
     const b=element('button','cmd-name',text);
-    b.type='button';b.dataset.command=command;return b;
+    b.type='button';b.dataset.page=id;
+    b.setAttribute('aria-haspopup','dialog');
+    return b;
   }
   function index(){
     byId=new Map(all.map(r=>[r.id,r]));
@@ -99,14 +103,6 @@
     for(const r of all)for(const alt of r.meta.aliases)if(!byCommand.has(R.norm(alt)))byCommand.set(R.norm(alt),r);
     const number=Object.keys(R.disks).indexOf(disk)+1;
     $('disk-label').textContent='0'+number+' / '+R.disks[disk];
-    $('edition').textContent=R.disks[disk];
-    const nav=$('starting');
-    nav.replaceChildren(button('Справка','справка'));
-    const picks={atlas:['аванпосты','чт','пункты','компании'],industry:['талоны','компании','конвои'],bestiary:['айсум','монстры']}[disk];
-    for(const name of picks){
-      const r=byCommand.get(name);
-      if(r&&mounted(r))nav.append(button(name==='чт'?'Чайнотаун · ЧТ':name[0].toUpperCase()+name.slice(1),r.command));
-    }
     pins=[];
     try{
       const data=JSON.parse(localStorage.getItem(pinKey()));
@@ -127,72 +123,54 @@
     const nav=$('pins');
     nav.hidden=!pins.length;
     nav.replaceChildren();
-    for(const id of pins){
-      const name=selected(id);
-      const item=element('span','pin-tab');
-      const jump=button(name,name);
-      const remove=element('button','unpin','×');
-      remove.type='button';remove.title='Открепить «'+name+'»';
-      remove.setAttribute('aria-label',remove.title);
-      remove.onclick=()=>togglePin(id);
-      item.append(jump,remove);nav.append(item);
-    }
-    for(const b of output.querySelectorAll('[data-pin]'))markPin(b);
+    for(const id of pins)nav.append(link(selected(id),id));
+    for(const b of document.querySelectorAll('[data-pin]'))markPin(b);
   }
   function markPin(b){
     const pinned=pins.includes(b.dataset.pin);
-    b.textContent=pinned?'Открепить':'Закрепить';
+    b.title=pinned?'Открепить':'Закрепить';
+    b.setAttribute('aria-label',b.title);
     b.setAttribute('aria-pressed',String(pinned));
   }
   function heading(entry,text,id){
     const row=element('div','article-title');
     const pin=element('button','pin');
     pin.dataset.pin=id;pin.type='button';
+    pin.innerHTML='<svg aria-hidden="true" viewBox="0 0 20 24"><path d="M3 2h14v19l-7-5-7 5z"/></svg>';
     pin.onclick=()=>togglePin(id);
     markPin(pin);
     row.append(element('h2','',text),pin);
     entry.append(row);
   }
-  function outline(entry,selector) {
-    const targets=entry.querySelectorAll(selector);
-    if(targets.length<3)return;
-    const nav=element('nav','outline');
-    nav.setAttribute('aria-label','Разделы записи');
-    for(const el of targets){
-      const jump=element('button','',el.textContent);
-      jump.type='button';
-      jump.onclick=()=>{
-        sound?.confirm();
-        el.tabIndex=-1;el.focus({preventScroll:true});
-        output.scrollBy({top:el.getBoundingClientRect().top-output.getBoundingClientRect().top-16,behavior:reduced()?'instant':'smooth'});
-      };
-      nav.append(jump);
-    }
-    entry.querySelector('.article-title').after(nav);
-  }
   function showHelp(entry) {
     entry.dataset.help='yes';
-    heading(entry,'Каталог команд','@help');
+    heading(entry,'Справка','@help');
     const list=element('dl','catalog');
-    function row(name,description,short=[]){
+    function row(name,description,id){
       const line=element('div','catalog-row'),term=element('dt');
-      term.append(button(name,name));
-      if(short.length)term.append(element('small','',short.join(' / ')));
+      term.append(id?link(name,id):element('code','typed-command',name));
       line.append(term,element('dd','',description));list.append(line);
     }
-    const parts=new Set([...R.sections,...records.map(r=>r.meta.section)]);
-    for(const section of parts){
-      const items=records.filter(r=>r.meta.section===section);
-      if(!items.length)continue;
-      list.append(element('div','catalog-part',section));
-      for(const r of items)row(r.command,r.description,r.meta.aliases);
+    // A location belongs in the short index only if its directory isn't
+    // present on this disk, or if the author hasn't linked it from there.
+    const indexed=new Set();
+    for(const name of ['аванпосты','пункты']){
+      const dir=byCommand.get(name);
+      if(!dir||!mounted(dir))continue;
+      for(const b of dir.blocks){
+        const section=byId.get(b.target)?.meta.section;
+        if(b.type==='link' && (section==='Аванпосты'||section==='Перевалочные пункты'))indexed.add(b.target);
+      }
     }
-    list.append(element('div','catalog-part','Терминал'));
-    row('справка','Повторить каталог. Закрепите его над лентой для быстрого доступа.');
-    row('очистить','Очистить экран, сохранив закреплённые записи');
+    for(const r of records)if(!indexed.has(r.id))row(r.command,r.description,r.id);
+    row('очистить','Очистить экран');
     row('выход','Отодвинуться от терминала');
-    entry.append(list,element('p','media-note','Другие дискеты — '+Object.entries(R.disks).filter(([id])=>id!==disk).map(([,name])=>'«'+name+'»').join(', ')+'. Смена доступна у дисковода в комнате.'));
-    outline(entry,'.catalog-part');
+    entry.append(list);
+    const example=byCommand.get('чт');
+    if(example&&mounted(example)&&R.norm(example.command)==='чайнотаун'){
+      entry.append(element('p','media-note','Для перехода к месту введите его название или сокращение, например «Чайнотаун» или «ЧТ».'));
+    }
+    entry.append(element('p','media-note','Другие дискеты лежат в картотеке справа от терминала.'));
   }
   function showPicture(entry, block, record, first) {
     const src = window.PPKPictures.archiveURL(block.src);
@@ -234,26 +212,90 @@
     const r=byId.get(id);
     return r?{title:r.title,command:r.command,theme:r.meta.theme,accessible:mounted(r),disks:r.meta.disks}:null;
   }
-  function navigate(id){
-    const target=byId.get(id);
-    if(target)run(target.command);
-  }
   function showRecord(entry, record, logVisit=true) {
     entry.dataset.record=record.id;
     entry.dataset.theme=record.meta.theme;
     heading(entry,record.title,record.id);
     let first=true;
-    dossiers.render(entry,record.blocks,{record,navigate,resolve,confirm:()=>sound?.confirm(),
+    const blocks=record.blocks.filter(b=>b.type!=='link'||(byId.has(b.target)&&b.target!==record.id));
+    dossiers.render(entry,blocks,{record,navigate,resolve,confirm:()=>sound?.confirm(),
       print(container,block){showPicture(container,block,record,first);first=false;}
     });
-    outline(entry,'.vld-heading');
+    for(const ref of entry.querySelectorAll('.vld-link'))ref.setAttribute('aria-haspopup','dialog');
     if(logVisit && !docked)session.record(record.id,record.title);
   }
+
+  // Only a command submitted at the prompt prints to the log. Follow
+  // references on a single separate reading surface. Store the actual
+  // previous page so returning doesn't reload portraits or shift the text.
+  function showPage(){
+    const page=trail.at(-1), previous=trail.at(-2);
+    const r=byId.get(page.id);
+    if(!page.entry){
+      const entry=page.entry=element('article','entry');
+      if(page.id==='@help')showHelp(entry);
+      else if(r && mounted(r))showRecord(entry,r,false);
+      else{
+        entry.append(element('h2','',r?.title||'Запись недоступна'));
+        if(r)unavailable(entry,r);
+      }
+      entry.querySelector('h2').id='reader-title';
+    }
+    const tone=page.entry.dataset.theme||'default';
+    if(root.dataset.tone!==tone)root.dataset.tone=tone;
+    back.hidden=!previous;
+    $('reader-source').hidden=!!previous;
+    $('reader-source').textContent=page.id==='@help'?R.disks[disk]:'> '+(r?.command||'');
+    $('reader-parent').textContent=previous?.entry?.querySelector('h2')?.textContent||'Назад';
+    pages.replaceChildren(page.entry);
+    for(const pin of pages.querySelectorAll('[data-pin]'))markPin(pin);
+    if(!reader.open)reader.showModal();
+    const focus=page.focus?.isConnected?page.focus:pages;
+    focus.focus({preventScroll:true});
+    pages.scrollTop=page.scroll;
+  }
+  function navigate(id){
+    if(!ready||leaving||docked||modal.open||dossiers.isOpen()||(id!=='@help'&&!byId.has(id)))return;
+    if(trail.length){
+      const current=trail.at(-1);
+      current.scroll=pages.scrollTop;
+      current.focus=pages.contains(document.activeElement)?document.activeElement:null;
+    }
+    const index=trail.findIndex(p=>p.id===id);
+    if(index>=0)trail.length=index+1;
+    else{
+      if(trail.length>=16)trail.shift();
+      trail.push({id,scroll:0});
+      const record=byId.get(id);
+      if(record&&mounted(record))session.record(record.id,record.title);
+    }
+    showPage();
+    sound?.confirm();
+  }
+  function closeReader(){
+    trail.length=0;
+    if(reader.open)reader.close();
+    pages.replaceChildren();
+    queueColor();
+  }
+  function goBack(){
+    if(trail.length<=1){closeReader();return;}
+    trail.pop();showPage();sound?.confirm();
+  }
+  back.addEventListener('click',goBack);
+  $('reader-close').addEventListener('click',closeReader);
+  reader.addEventListener('cancel',e=>{e.preventDefault();goBack();});
+  reader.addEventListener('click',e=>{
+    if(e.target!==reader)return;
+    const r=reader.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeReader();
+  });
   // Sample the reading line, not the last command. Images can change height
   // after decoding, so sample again after a layout change or scroll.
   let sample=0;
   function colorAtCursor(){
     sample=0;
+    if(reader.open)return;
     const rect=output.getBoundingClientRect();
     const y=rect.top+rect.height*.33;
     let tone='default';
@@ -288,6 +330,28 @@
     if(JSON.stringify(next)===JSON.stringify(all))return;
     const previous=byId;
     all=next;index();
+    const changed=new Set();
+    for(const [id,r] of previous){
+      const current=byId.get(id);
+      if(!current||current.version!==r.version||current.title!==r.title||
+         JSON.stringify(current.meta)!==JSON.stringify(r.meta)||JSON.stringify(current.blocks)!==JSON.stringify(r.blocks))changed.add(id);
+    }
+    for(const id of byId.keys())if(!previous.has(id))changed.add(id);
+    function refresh(id){
+      return id==='@help'||changed.has(id)||byId.get(id)?.blocks.some(b=>b.type==='link'&&changed.has(b.target));
+    }
+    if(!selected('map')&&modal.open)modal.close();
+    if(reader.open){
+      // A publication can remove a page while its attachment is open.
+      // Keep scroll position but never retain data from a withdrawn page.
+      const current=trail.at(-1);
+      current.scroll=pages.scrollTop;
+      for(const page of trail)if(refresh(page.id))page.entry=page.focus=null;
+      if(!current.entry){
+        dossiers.close(current.id);
+        showPage();
+      }
+    }
     window.PPKPictures.archive(incoming.filter(r=>selected(r.id)));
     const offset=output.scrollTop;
     for(const entry of output.children){
@@ -301,8 +365,7 @@
         dossiers.close(id);
         entry.replaceChildren(element('p','','Запись недоступна на этой дискете.'));
         delete entry.dataset.record;delete entry.dataset.theme;
-      }else if(JSON.stringify(record)!==JSON.stringify(previous.get(id)) ||
-        record.blocks.some(b=>b.type==='link' && JSON.stringify(previous.get(b.target))!==JSON.stringify(byId.get(b.target)))){
+      }else if(refresh(id)){
         dossiers.close(id);entry.replaceChildren(log);showRecord(entry,record,false);
       }
     }
@@ -319,7 +382,7 @@
     }
   }
   function focusInput() {
-    if(desktop.matches && !leaving && !docked && !dossiers.isOpen() && !modal.open)input.focus({preventScroll:true});
+    if(desktop.matches && !leaving && !docked && !reader.open && !dossiers.isOpen() && !modal.open)input.focus({preventScroll:true});
   }
   function leave() {
     if(leaving||docked)return;
@@ -328,16 +391,16 @@
     session.leave();
   }
   function clear(){
-    dossiers.close();if(modal.open)modal.close();
+    dossiers.close();if(modal.open)modal.close();closeReader();
     output.replaceChildren();output.hidden=true;welcome.hidden=false;
     root.dataset.tone='default';updateOrb();
   }
   function unavailable(entry,record){
     const media=record.meta.disks.map(id=>'«'+R.disks[id]+'»').join(' или ');
-    entry.append(element('p','','Для этой записи нужна дискета '+media+'. Отодвиньтесь и нажмите на дисковод под экраном терминала.'));
+    entry.append(element('p','','Для этой записи нужна дискета '+media+'. Отодвиньтесь и выберите её в картотеке справа от терминала.'));
   }
   function run(raw) {
-    if(!ready || leaving || docked)return;
+    if(!ready || leaving || docked || reader.open || modal.open || dossiers.isOpen())return;
     const value=String(raw).trim().slice(0,128);
     if(!value)return;
     const normal=R.norm(value);
@@ -359,7 +422,7 @@
     }else{
       sound?.error();
       const error=element('p','','Команда не распознана. Наберите ');
-      error.append(button('справка','справка'),document.createTextNode(', чтобы открыть каталог.'));
+      error.append(link('справка','@help'),document.createTextNode(', чтобы открыть каталог.'));
       entry.append(error);
       feed.refresh().then(()=>{
         const latest=byCommand.get(command);
@@ -381,7 +444,7 @@
   // Only an empty prompt at the end of history is an exit. A held key
   // cannot close the terminal while the player is stepping through commands.
   function canStepAway(){
-    return !leaving&&!docked&&!modal.open&&!dossiers.isOpen()&&(!!profile||window===window.parent);
+    return !leaving&&!docked&&!reader.open&&!modal.open&&!dossiers.isOpen()&&(!!profile||window===window.parent);
   }
   document.addEventListener('keydown',e=>{
     if(e.key!=='ArrowDown'||e.repeat||e.defaultPrevented||e.isComposing||e.altKey||e.shiftKey||e.metaKey||e.ctrlKey)return;
@@ -424,8 +487,8 @@
     }
   });
   document.addEventListener('click',event=>{
-    const button=event.target.closest('[data-command]');
-    if(button)run(button.dataset.command);
+    const item=event.target.closest('[data-page]');
+    if(item)navigate(item.dataset.page);
   });
   $('map-close').addEventListener('click',()=>modal.close());
   $('map-scale').addEventListener('click',()=>{
@@ -444,7 +507,7 @@
   function readRequest(){
     if(!ready||docked||!requested)return;
     const record=byId.get(requested);
-    if(record){requested='';run(record.command);}
+    if(record){requested='';navigate(record.id);}
   }
   window.addEventListener('message',e=>{
     if(!embedded||e.source!==parent||e.origin!==location.origin)return;
@@ -467,7 +530,7 @@
   const opening=new Promise(resolve=>setTimeout(resolve,motion.matches||docked?100:540));
   const synced=feed.refresh();
   opening.then(()=>{
-    $('salute').textContent='Доступны записи с дискеты. Выберите раздел или введите команду.';
+    $('salute').replaceChildren('Введите «',link('справка','@help'),'», чтобы увидеть список команд.');
     $('controls').hidden=false;ready=true;
     readRequest();focusInput();
     synced.then(readRequest);
