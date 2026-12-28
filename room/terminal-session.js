@@ -19,7 +19,7 @@
     if (!p || typeof p.name !== 'string' || typeof p.guest !== 'boolean') return;
     const profile = Object.freeze({
       name:p.guest ? guest.name : p.name.slice(0,100), guest:p.guest,
-      training:p.training === true, sound:p.sound !== false, effects:p.effects !== false && guest.effects,
+      training:p.training === true, lowPower:p.lowPower === true, sound:p.sound !== false, effects:p.effects !== false && guest.effects,
       volume:Number.isFinite(p.volume) ? Math.max(0,Math.min(1,p.volume)) : guest.volume
     });
     bound = true; clearTimeout(timer);

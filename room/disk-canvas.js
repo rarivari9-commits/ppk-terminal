@@ -349,11 +349,10 @@ window.makeDiskCanvas = function makeDiskCanvas(ctx) {
     x=X+(x-left)/scale;y=Y+(y-bottom)/scale;pad/=scale;
     const dy=y-Y-(x-X)*slope;
     if(multi&&dy>=-50-pad&&dy<=-14+pad){
-      if(x>=X-24-pad&&x<X-5)return choosing?'disk-prev':'disks';
-      if(x>=X+170&&x<=X+188+pad)return choosing?'disk-next':'disks';
+      if(x>=X-24-pad&&x<X-5)return 'disk-prev';
+      if(x>=X+170&&x<=X+188+pad)return 'disk-next';
     }
     if(x>=X-8-pad&&x<X+175+pad&&dy>=-64-pad&&dy<=7+pad){
-      if(!choosing)return 'disks';
       const i=Math.max(0,Math.min(2,Math.floor((x-X+3)/step)));
       return 'disk-'+i;
     }

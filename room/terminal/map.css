@@ -50,21 +50,40 @@
 #map-info button.chart-back {font-size:.82rem;color:var(--muted);margin-bottom:.55rem}
 #map-info button.chart-ref {color:var(--bright);text-decoration:underline;text-underline-offset:.24em;text-decoration-color:var(--dim);font-size:.96rem}
 #map-info .chart-route button {font:inherit}
-@media (max-width:690px) and (orientation:portrait) {
-  #map-dialog {max-height:97dvh;height:97dvh;width:97vw}
-  #map-dialog header {padding:4px 6px;gap:4px}
-  #map-dialog header button {min-width:32px}
+@media (pointer:coarse),(max-width:690px) {
+  #map-dialog header {padding:2px 6px;gap:4px}
+  #map-dialog header button {min-width:44px;height:44px}
   #map-dialog #map-close {margin-left:2px;padding:4px}
-  #map-dialog h2 {font-size:.85rem}
-  .chart-body {grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) clamp(145px,29dvh,230px)}
-  #map-info {border-left:0;border-top:1px solid var(--line);padding:.55rem .85rem}
+  #map-info button,#map-info button.chart-row {min-height:44px}
+  #map-info button.chart-row {overflow-wrap:anywhere;min-width:0}
+  #map-info .chart-row:is(.station,.point)::before {flex-shrink:0}
+  #map-info .chart-row span:empty {display:none}
+  .chart-site span {padding-block:3px}
+}
+@media (max-width:376px) {
+  #map-dialog header div {gap:0}
+  #map-dialog h2 {font-size:.84rem;text-wrap:balance}
+  #map-dialog header button {min-width:40px}
+  #map-dialog #map-scale {min-width:6ch;padding-inline:0}
+}
+@media (max-width:690px) and (orientation:portrait),(max-width:410px) {
+  #map-dialog {max-height:97dvh;height:97dvh;width:97vw}
+  .chart-body {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) clamp(90px,32dvh,260px)}
+  #map-info {border-left:0;border-top:1px solid var(--line);padding:.45rem .7rem}
+  #map-info:has(.chart-legend) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;column-gap:.7em}
+  #map-info h3.chart-legend {grid-column:1/-1}
+  #map-info button.chart-row:is(.station,.point) {gap:.4em;font-size:.86rem}
   #map-info p,#map-info h3 {font-size:.9rem;margin:.25rem 0}
   #map-info button.chart-back {float:right;margin:0 0 .2rem .5rem}
   #map-info h3.chart-route {clear:both}
   #map-info h4,#map-info .chart-kind {margin:.4rem 0 .28rem;font-size:.69rem}
 }
-@media (max-height:475px) and (orientation:landscape) {
+@media (max-height:475px) and (min-width:411px) and (orientation:landscape) {
+  #map-dialog {height:96dvh}
   #map-dialog header {padding:0 .65rem}
-  .chart-body {grid-template-columns:1fr min(40vw,17rem)}
-  #map-info {padding:.5rem .85rem}
+  .chart-body {grid-template-columns:minmax(0,1fr) min(42vw,17rem)}
+  #map-info {padding:.45rem .7rem}
+  #map-info h3 {font-size:1rem;margin:.2rem 0 .45rem}
+  #map-info button.chart-back {margin:0}
+  #map-info .chart-kind {margin-top:.25rem}
 }

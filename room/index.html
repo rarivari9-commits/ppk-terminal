@@ -16,9 +16,9 @@
   </style>
   <link rel="stylesheet" href="evo-projector.css?v=40" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
   <link rel="stylesheet" href="terminal/tones.css?v=47">
-  <link rel="stylesheet" href="viadeyl-bridge.css?v=47">
-  <link rel="stylesheet" href="disk.css?v=46">
-  <link rel="stylesheet" href="style.css?v=44" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
+  <link rel="stylesheet" href="viadeyl-bridge.css?v=48">
+  <link rel="stylesheet" href="disk.css?v=48">
+  <link rel="stylesheet" href="style.css?v=48" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
   <link rel="stylesheet" href="radio.css?v=41" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
   <link rel="stylesheet" href="cinema.css?v=23" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
   <link rel="stylesheet" href="intro-scene.css?v=20" media="print" onload="this.media='all'" onerror="this.dataset.failed='1'">
@@ -120,6 +120,7 @@
   <main id="scene-container" aria-label="Комната с терминалом" aria-busy="true" inert>
     <img id="room-backdrop" src="media/room-still.jpg" alt="" aria-hidden="true">
     <canvas id="room-canvas" tabindex="-1" aria-label="Интерактивная комната"></canvas>
+    <nav id="navigation-light" class="room-touch-nav evo-guidance" aria-label="Перемещение по комнате" hidden></nav>
   </main>
   <svg id="tip-leader" aria-hidden="true"><path pathLength="1"></path><circle r="3"></circle></svg>
   <div id="tooltip" class="tooltip" role="tooltip" hidden>
@@ -182,6 +183,7 @@
         <label class="setting"><span class="setting-name"><svg aria-hidden="true"><use href="#ico-guide"/></svg>Подсказки обучения</span><input type="checkbox" id="set-training"><i class="switch"></i></label>
         <label class="setting"><span class="setting-name"><svg aria-hidden="true"><use href="#ico-speaker"/></svg>Звук</span><input type="checkbox" id="set-sound"><i class="switch"></i></label>
         <label class="setting"><span class="setting-name"><svg aria-hidden="true"><use href="#ico-phosphor"/></svg>Визуальные эффекты</span><input type="checkbox" id="set-effects"><i class="switch"></i></label>
+        <label class="setting"><span class="setting-name"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3m-13-3h6"/></svg>Режим для слабых устройств</span><input type="checkbox" role="switch" id="set-low-power"><i class="switch" aria-hidden="true"></i></label>
         <label class="setting"><span class="setting-name"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>Полный экран</span><input type="checkbox" role="switch" id="set-fullscreen" aria-describedby="fullscreen-status"><i class="switch" aria-hidden="true"></i></label>
         <p id="fullscreen-status" class="setting-status" role="status"></p>
         <button type="button" class="text-button" id="show-welcome"><svg><use href="#ico-guide"/></svg>Открыть обучение</button>
@@ -192,7 +194,7 @@
 
   <section id="video-panel" class="overlay cinema" role="dialog" aria-modal="true" aria-label="Кинескоп" tabindex="-1" hidden>
     <div id="movie-mount" class="crt-film"></div>
-    <button id="step-back" type="button" hidden>Отодвинуться <kbd>↓</kbd></button>
+    <button id="step-back" class="evo-guidance" type="button" hidden>Отодвинуться <kbd>↓</kbd></button>
   </section>
   <div id="camera-shade" aria-hidden="true"></div>
 
@@ -203,7 +205,7 @@
   <script src="intro-scene.js?v=20"></script>
   <script src="intro-film-cues.js?v=23"></script>
   <script src="intro-film.js?v=23"></script>
-  <script src="intro-entry.js?v=20"></script>
+  <script src="intro-entry.js?v=48"></script>
   <script src="three.min.js"></script>
   <script src="tape-titles.js"></script>
   <script src="tape-captions.js"></script>
@@ -213,36 +215,36 @@
   <script src="radio-cues.js?v=24"></script>
   <script src="volna.js?v=41"></script>
   <script src="radio.js?v=41"></script>
-  <script src="hologram.js?v=40"></script>
+  <script src="hologram.js?v=48"></script>
   <script src="evo-optics.js?v=39"></script>
   <script src="evo-console.js?v=45"></script>
   <script src="videodeck.js?v=42"></script>
   <script src="public-room.js?v=25"></script>
   <script src="terminal/archive-feed.js?v=23"></script>
   <script src="viadeyl-records.js?v=47"></script>
-  <script src="viadeyl-bridge.js?v=47"></script>
-  <script src="disk.js?v=46"></script>
-  <script src="controller.js?v=47"></script>
+  <script src="viadeyl-bridge.js?v=48"></script>
+  <script src="disk.js?v=48"></script>
+  <script src="controller.js?v=48"></script>
   <script src="layout.js"></script>
   <script src="evo-layout.js?v=37"></script>
   <script src="cabinet-photo.js?v=43"></script>
   <script src="lighting.js?v=40"></script>
   <script src="squall.js?v=42"></script>
   <script src="disk-model.js?v=47"></script>
-  <script src="disk-canvas.js?v=46"></script>
-  <script src="fallback.js?v=46"></script>
-  <script src="view.js?v=45"></script>
+  <script src="disk-canvas.js?v=48"></script>
+  <script src="fallback.js?v=48"></script>
+  <script src="view.js?v=48"></script>
   <script src="image-warm.js?v=46"></script>
   <script src="private-api.js?v=21"></script>
   <script src="collection.js?v=43"></script>
   <script src="entry.js?v=23"></script>
   <script src="cabinet-layout.js"></script>
   <script src="cabinet-model.js?v=43"></script>
-  <script src="cabinet.js?v=29"></script>
+  <script src="cabinet.js?v=48"></script>
   <script src="curtains.js?v=36"></script>
   <script src="interior.js?v=42"></script>
   <script src="evo-gimbal.js?v=43"></script>
-  <script src="evo.js?v=43"></script>
-  <script src="scene.js?v=46"></script>
+  <script src="evo.js?v=48"></script>
+  <script src="scene.js?v=48"></script>
 </body>
 </html>

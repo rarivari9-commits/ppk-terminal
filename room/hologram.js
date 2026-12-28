@@ -10,7 +10,7 @@
     const canvas=document.createElement('canvas');
     canvas.className='holo-edge';
     field.append(canvas);
-    return {canvas,ctx:canvas.getContext('2d'),lower,width:0,height:0};
+    return {canvas,lower,width:0,height:0};
   }
   for(const target of document.querySelectorAll('#collection-panel,.welcome-card,.device,.tape-picker,.evo-guidance,#tooltip,#notice,.radio-how')){
     const field=document.createElement('div');
@@ -25,7 +25,8 @@
     });
     field.prepend(trace,...echoes);
     target.prepend(field);
-    const overlay=target.closest('.overlay');
+    // A hint inside the cinema owns only its light, never the film's backdrop.
+    const overlay=target.classList.contains('evo-guidance')?null:target.closest('.overlay');
     let scrim=null;
     if(overlay){
       scrim=document.createElement('div');
@@ -246,6 +247,7 @@
       lastPaint=now;
       for(const surface of active){
         for(const edge of surface.edges){
+          if(edge.ctx===undefined)edge.ctx=edge.canvas.getContext('2d');
           if(!edge.ctx)continue;
           const rect=edge.canvas.getBoundingClientRect();
           const w=edge.canvas.clientWidth, h=edge.canvas.clientHeight;
@@ -263,7 +265,10 @@
       for (const surface of surfaces)
         for (const motion of surface.runs || []) motion.finish();
     }
-    active=document.hidden?[]:surfaces.filter(s=>!s.visibility.hidden);
+    // Touch guides can be suppressed by a parent, a breakpoint or training.
+    // Check on visibility/size changes, not for each frame of the animation.
+    active=document.hidden?[]:surfaces.filter(({visibility,field})=>
+      !visibility.hidden && field.getClientRects().length && getComputedStyle(field).visibility==='visible');
     if(frame)cancelAnimationFrame(frame);
     frame=0;lastPaint=0;
     if(active.length)frame=requestAnimationFrame(paint);
@@ -279,7 +284,10 @@
   // Position changes belong to the scene; visibility changes alone start the animation clock.
   for(const {visibility} of surfaces)observer.observe(visibility,{attributes:true,attributeFilter:['hidden']});
   observer.observe(document.body,{attributes:true,attributeFilter:['class']});
+  // Docking changes guide visibility without resizing the CRT. In low-power
+  // mode the effects class stays the same, so repaint once on return.
+  observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-docked']});
   const sizeObserver=new ResizeObserver(sync);
-  for(const {target} of surfaces)sizeObserver.observe(target);
+  for(const {field} of surfaces)sizeObserver.observe(field);
   sync();
 })();

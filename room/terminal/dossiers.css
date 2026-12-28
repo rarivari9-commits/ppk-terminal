@@ -120,8 +120,8 @@
 
 /* Native modal keeps the original insertion point in the terminal log. */
 dialog.vld-dialog{
-  --vld-pad:clamp(14px,3.8vw,28px);
-  width:min(94vw,51rem);max-width:96vw;max-height:92vh;max-height:92dvh;
+  --vld-pad:clamp(14px,3.8vw,28px);--vld-height:92dvh;--vld-bars:47px;
+  width:min(94vw,51rem);max-width:96vw;max-height:92vh;max-height:var(--vld-height);
   margin:auto;overflow:hidden;padding:0;border:1px solid var(--vld-rule);border-radius:0;
   font:1rem/1.55 var(--mono);color:var(--ink);
   background:
@@ -131,6 +131,7 @@ dialog.vld-dialog{
   box-shadow:0 12px 64px #000b;text-shadow:0 0 6px var(--vld-active);text-align:left;
 }
 .vld-dialog[open]{display:flex;flex-direction:column}
+.vld-dialog:has(.vld-controls){--vld-bars:92px}
 .vld-dialog::backdrop{background:#010405d4}
 .vld-bar,.vld-controls{display:flex;flex:none;align-items:center;gap:.82em;padding:0 var(--vld-pad);background:var(--vld-wash)}
 .vld-bar{border-bottom:1px solid var(--vld-rule)}
@@ -145,25 +146,33 @@ dialog.vld-dialog{
 .vld-sheet{display:grid;gap:1.05em var(--vld-pad);grid-template-columns:minmax(0,1fr);align-items:start}
 .vld-illustrated{grid-template-columns:36% minmax(0,1fr);grid-template-rows:auto 1fr}
 .vld-dialog .vld-caption{font:600 clamp(1.15rem,3vw,1.52rem)/1.24 var(--mono);letter-spacing:-.04em;margin:0;color:var(--bright)}
-.vld-brief{align-self:center}
+.vld-brief{align-self:center;overflow-wrap:anywhere}
 .vld-brief .vld-role{margin-top:.45em;color:var(--vld-lit);font-size:.95em}
 .vld-dialog .vld-copy{margin:0;font:inherit;line-height:1.65}
 .vld-copy+.vld-copy{margin-top:.75em}
-.vld-body{border-top:1px dashed var(--vld-rule);padding-top:1em}
+.vld-body{border-top:1px dashed var(--vld-rule);padding-top:1em;overflow-wrap:anywhere}
 .vld-dialog button.vld-photo{width:100%;height:min(22rem,53vh);grid-row:1/3;cursor:zoom-in}
 .vld-magnifier{position:absolute;bottom:.6em;right:.6em;display:flex;padding:.4em;background:#000b;color:var(--bright)}
 .vld-error{font-size:.8em;color:var(--muted)}
-@media(max-width:620px){
+@media(max-width:620px),(max-height:450px){
+  dialog.vld-dialog{--vld-pad:clamp(10px,3.2vmin,16px);--vld-height:96dvh;width:min(96vw,51rem)}
+  .vld-sheet{row-gap:.72em}
+  .vld-body{padding-top:.72em}
+  .vld-dialog .vld-copy{line-height:1.55}
+  .vld-dialog .vld-caption{font-size:clamp(1.09rem,3vw,1.3rem)}
+  .vld-dialog .vld-brief .vld-role{font-size:.89em}
+  .vld-dialog button.vld-photo{height:min(22rem, var(--vld-height) - var(--vld-bars) - var(--vld-pad) * 2)}
+}
+@media(max-width:620px) and (orientation:portrait),(max-width:490px){
   .vld-dialog .vld-body{grid-column:1/-1}
-  .vld-dialog button.vld-photo{grid-row:1;height:min(37vw,27vh)}
+  .vld-dialog button.vld-photo{grid-row:1;height:min(42vw,30dvh)}
   .vld-dialog .vld-turn{padding:0 .22em}
   .vld-dialog .vld-bar,.vld-dialog .vld-controls{gap:.45em}
   .vld-dialog .vld-source{font-size:.7em}
-  .vld-dialog .vld-brief .vld-role{font-size:.82em}
 }
 .vld-dialog .vld-enlarged{display:block}
 dialog.vld-dialog:has(.vld-enlarged){width:min(96vw,110rem)}
-.vld-dialog .vld-enlarged button.vld-photo{height:calc(92dvh - 94px - var(--vld-pad) * 2);cursor:zoom-out}
+.vld-dialog .vld-enlarged button.vld-photo{height:calc(var(--vld-height) - var(--vld-bars) - var(--vld-pad) * 2);cursor:zoom-out}
 .vld-dialog .vld-enlarged .vld-brief,.vld-dialog .vld-enlarged .vld-body{display:none}
 @keyframes vld-reveal{from{opacity:.25;transform:translateY(.32em)}to{opacity:1;transform:none}}
 @keyframes vld-scan{from{background-position-y:0}to{background-position-y:12px}}

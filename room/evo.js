@@ -351,7 +351,9 @@ window.makeEvoStation = function makeEvoStation(T,scene) {
   for(const x of [-.149,.149])for(const z of [-.164,.136])screw(lcd,x,.037,z);
   const map=new T.CanvasTexture(PPKEvoDisplay.canvas);
   map.colorSpace=T.SRGBColorSpace;map.minFilter=T.LinearMipmapLinearFilter;map.anisotropy=4;
-  PPKEvoDisplay.canvas.addEventListener('paint',()=>{map.needsUpdate=true;});
+  const repaint=()=>{map.needsUpdate=true;};
+  PPKEvoDisplay.canvas.addEventListener('paint',repaint);
+  map.addEventListener('dispose',()=>PPKEvoDisplay.canvas.removeEventListener('paint',repaint));
   const glass=decal(lcd,0,.052,-.023,.266,.285,map,true,true);
   controls.evoLCD=glass;glass.userData.highlightMeshes=[];
   for(let i=0;i<3;i++){

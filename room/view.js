@@ -80,9 +80,8 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
   }
   // Only phones and touch tablets show these shortcuts. Use the same travel
   // guards as a swipe, so an in-flight transition can't open another screen.
-  const rail=document.createElement('nav');
-  rail.className='room-touch-nav';
-  rail.setAttribute('aria-label','Перемещение по комнате');
+  // The projection stays on the page while switching between Canvas and WebGL.
+  const rail=document.getElementById('navigation-light');
   const shortcut=(icon,label,action)=>{
     const button=document.createElement('button');
     button.type='button';
@@ -116,11 +115,12 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
   const desk=[
     station,
     shortcut('terminal','Терминал',()=>window.roomGame.activate('terminal')),
-    shortcut('floppy','Дискеты',()=>window.roomGame.activate('disks')),
+    shortcut('floppy','Сменить',()=>window.roomGame.activate('floppy')),
     shortcut('tablet','Планшет',()=>window.roomGame.activate('tablet')),
     shortcut('list','Стенд',()=>travel(1))
   ];
   desk[2].classList.add('disk-touch');
+  desk[2].setAttribute('aria-label','Сменить дискету');
   const back=shortcut('back','К столу',()=>travel(-stop()));
   function sync(){
     const atDesk=stop()===0;
@@ -128,7 +128,7 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
     audio.hidden=stop()===1;
     back.hidden=atDesk;
   }
-  canvas.parentElement.append(rail);
+  rail.hidden=false;
   window.addEventListener('ppkbaychange',sync,options);
   window.addEventListener('ppkcabinetchange',sync,options);
   sync();
@@ -180,5 +180,8 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
     const direction=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:event.key==='Escape'?-stop():0;
     if(direction){clearEdge();if(travel(direction))event.preventDefault();}
   },options);
-  return ()=>{cancel();listeners.abort();rail.remove();};
+  return ()=>{
+    cancel();listeners.abort();rail.hidden=true;
+    for(const button of [...desk,audio,back])button.remove();
+  };
 };

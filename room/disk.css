@@ -3,6 +3,3 @@
 body.disk-focus #scene-container .room-touch-nav,
 body:not(.room-training) #scene-container .room-touch-nav{display:none!important}
 body.disk-focus #evo-projection,body.disk-focus #hud-tablet{pointer-events:none}
-@media(pointer:coarse) and (hover:none) and (max-width:470px){
- .room-touch-nav .disk-touch{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:#0b211eee;min-height:40px;flex-direction:row;padding:7px 12px;border:1px solid #8ce2ca52;border-radius:5px}
-}

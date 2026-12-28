@@ -15,31 +15,48 @@
   function post(message){
     frame?.contentWindow?.postMessage(message,origin==='null'?'*':origin);
   }
-  function connect(url,effects){
+  let exchange=null, currentTone='', widthRatio=1, heightRatio=1;
+  function tint(tone){
+    if(!Object.hasOwn(window.PPKRecords.themes,tone))return;
+    if(glass)glass.dataset.tone=tone;
+    if(currentTone===tone)return;
+    currentTone=tone;
+    window.roomScene?.refreshTerminal?.();
+  }
+  function connect(url,effects,desk=false){
     if(!frame){
-      warming=true;
+      warming=!desk;
       origin=url.origin;
       url.searchParams.set('disk',disk);
       url.searchParams.set('docked','1');
       glass=document.createElement('div');
       glass.className='viadeyl-glass';
       glass.dataset.mode='desk';
-      glass.dataset.tone=window.PPKRecords.toneFor(disk);
+      tint(window.PPKRecords.toneFor(disk));
+      widthRatio=heightRatio=1;
       glass.style.visibility='hidden';
       const wait=document.createElement('div');
       wait.className='viadeyl-read';
-      wait.textContent='ВИАДЕИЛ  /  ЧТЕНИЕ ДИСКЕТЫ';
+      wait.textContent='ВИАДЕИЛ';
       wait.setAttribute('aria-hidden','true');
       frame=document.createElement('iframe');
       frame.title='Терминал «Виадеил»';
       frame.allow='autoplay';
       frame.tabIndex=-1;
       frame.inert=true;
+      if(desk)frame.id='room-viadeyl-idle';
       const current=frame;
       frame.addEventListener('load',()=>{
         if(frame!==current)return;
         glass.classList.add('loaded');
         frame.dataset.ready='1';
+        const game=window.roomGame;
+        post({type:'ppk:viadeyl:preferences',training:game?.trainingEnabled?.(),
+          effects:game?.effectsEnabled?.(),lowPower:game?.lowPower?.()});
+        // Loading can finish after the motor has already stopped.
+        if(exchange)post(exchange);
+        else if(url.searchParams.get('disk')!==disk)post({type:'ppk:viadeyl:disk',id:disk});
+        window.roomScene?.refreshTerminal?.();
       },{once:true});
       frame.src=url.href;
       glass.append(wait,frame);
@@ -52,12 +69,14 @@
   function release(){
     glass?.remove();
     glass=frame=flight=null;
-    progress=0;active=false;
+    progress=0;active=false;exchange=null;currentTone='';
+    clearTimeout(activityTimer);activityTimer=0;
     window.roomScene?.refreshTerminal?.();
   }
   function travel(inward,duration){
     if(!frame)return;
     active=true;
+    glass.style.removeProperty('height');
     flight={from:progress,to:Number(inward),start:performance.now(),duration};
     glass.dataset.mode='travel';
     frame.inert=true;
@@ -71,6 +90,7 @@
     lastOpacity=-1;
     glass.dataset.mode=open?'open':'desk';
     if(open){
+      adjustViewport();
       glass.style.visibility='visible';
       glass.style.removeProperty('transform');
       glass.style.removeProperty('opacity');
@@ -88,6 +108,21 @@
     post({type:'ppk:viadeyl:docked',docked:false});
     if(id)post({type:'ppk:viadeyl:open',id});
   }
+  function adjustViewport(){
+    if(!glass||glass.dataset.mode!=='open')return;
+    let viewport=window.visualViewport;
+    try{viewport=window.top.visualViewport||viewport;}catch{}
+    // Limit only the open reader. A soft keyboard must not move the
+    // projected image or change the camera during the trip back.
+    const height=viewport&&viewport.scale===1?Math.round(viewport.height):innerHeight;
+    if(height>0&&height<innerHeight-60)glass.style.height=height+'px';
+    else glass.style.removeProperty('height');
+  }
+  window.visualViewport?.addEventListener('resize',adjustViewport);
+  try{
+    if(window.top!==window)window.top.visualViewport?.addEventListener('resize',adjustViewport);
+  }catch{}
+  window.addEventListener('resize',adjustViewport);
   function hide(){
     // Keep the frame laid out when the player looks away. display:none
     // reports a zero scroll offset to the document inside the monitor.
@@ -95,11 +130,18 @@
   }
   // Unit-square homography through the actual four glass corners, clockwise
   // from top left. The camera owns the clock, including interrupted trips.
-  function project(corners,now,visibility=1){
+  function project(corners,now,visibility=1,ratioX=1,ratioY=1){
     if(!frame || (active&&!flight))return;
     if(!corners){hide();return;}
     const w=innerWidth,h=innerHeight;
     if(!w||!h)return;
+    // Continue the phosphor below the raster all the way to the bezel.
+    // The background uses the same homography, including its perspective.
+    if(widthRatio!==ratioX||heightRatio!==ratioY){
+      widthRatio=ratioX;heightRatio=ratioY;
+      glass.style.setProperty('--bleed-x',(-50*Math.max(0,ratioX-1))+'%');
+      glass.style.setProperty('--bleed-y',(-50*Math.max(0,ratioY-1))+'%');
+    }
     if(flight){
       const p=flight.duration?Math.min(1,Math.max(0,(now-flight.start)/flight.duration)):1;
       progress=flight.from+(flight.to-flight.from)*p;
@@ -125,30 +167,47 @@
       (x3-x0+l*x3)/h,(y3-y0+l*y3)/h,0,l/h,0,0,1,0,x0,y0,0,1];
     glass.style.transform='matrix3d('+matrix.join(',')+')';
     // Fade the edge treatment out as the glass fills the field of view.
-    const mask=Math.max(0,Math.round((coverage-.72)*360)/10);
+    const mask=Math.max(0,Math.round((coverage-.63)*820)/10);
     if(lastMask!==mask){
-      glass.style.maskSize=(100+mask)+'% '+(100+mask)+'%';
+      glass.style.setProperty?.('--mask-zoom',(100+mask)+'%');
       lastMask=mask;
     }
     if(lastOpacity!==opacity)glass.style.opacity=String(opacity);
     if(glass.style.visibility!=='visible')glass.style.visibility='visible';
     last.set(corners);lastWidth=w;lastHeight=h;lastOpacity=opacity;
   }
+  function begin(id,target,duration){
+    if(!validDisk(id))return;
+    if(!frame){
+      const url=new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=48',location.href);
+      connect(url,window.roomGame?.effectsEnabled?.()!==false,true);
+      frame.dataset.owner='guest';
+    }
+    exchange={type:'ppk:viadeyl:reading',id,target,duration};
+    if(frame.dataset.ready)post(exchange);
+    window.roomScene?.refreshTerminal?.();
+  }
+  window.addEventListener('message',e=>{
+    if(!frame||e.source!==frame.contentWindow||e.origin!==origin)return;
+    if(e.data?.type==='ppk:viadeyl:tone')tint(e.data.tone);
+  });
   window.addEventListener('ppk:disk-change',event=>{
-    const id=event.detail?.id;
-    if(active||!validDisk(id)||id===disk)return;
-    disk=id;
-    if(glass)glass.dataset.tone=window.PPKRecords.toneFor(disk);
-    post({type:'ppk:viadeyl:disk',id});
+    const {id,target}=event.detail||{};
+    if(!validDisk(id)||id===disk)return;
+    if(active&&(!target||target!==exchange?.target||id!==exchange?.id))return;
+    disk=id;exchange=null;
+    tint(window.PPKRecords.toneFor(id));
+    post({type:'ppk:viadeyl:disk',id,target});
     clearTimeout(activityTimer);
     activityTimer=setTimeout(()=>{
       activityTimer=0;
       window.roomScene?.refreshTerminal?.();
-    },460);
+    },720);
     window.roomScene?.refreshTerminal?.();
   });
   window.PPKViadeylBridge=Object.freeze({
-    connect,travel,settle,ready,project,hide,release,
+    connect,begin,travel,settle,ready,project,hide,release,
+    get tone(){return currentTone||window.PPKRecords.toneFor(disk);},
     get frame(){return frame;},get active(){return active;},
     get progress(){return progress;},get disk(){return disk;},
     get diskColor(){return window.PPKRecords.volumes.find(v=>v.id===disk)?.foil||'#bdb499';},get reading(){return !!activityTimer;}

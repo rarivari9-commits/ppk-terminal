@@ -22,15 +22,16 @@
   };
   const bayParts = ['dataCup','evoScreen','evoVolume',...Object.keys(panelKeys),...antennas,...frontKeys,'lampEvo'];
   const defaults = {
-    hideWelcome:false, skipIntro:false, training:true, sound:true, effects:!matchMedia('(prefers-reduced-motion: reduce)').matches,
+    hideWelcome:false, skipIntro:false, lowPower:false, training:true, sound:true, effects:!matchMedia('(prefers-reduced-motion: reduce)').matches,
     ...lampDefaults, antennaLeft:0, antennaRight:0, curtains:false, evoAccepted:false, tape:null, history:[]
   };
   let saved;
   try { saved = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { saved = {}; }
   const state = {...defaults};
-  for (const k of ['hideWelcome','skipIntro','training','sound','effects','curtains','evoAccepted',...Object.keys(lampDefaults)]) {
+  for (const k of ['hideWelcome','skipIntro','lowPower','training','sound','effects','curtains','evoAccepted',...Object.keys(lampDefaults)]) {
     if (typeof saved[k] === 'boolean') state[k] = saved[k];
   }
+  document.body.classList.toggle('low-power',state.lowPower);
   for (const id of antennas) {
     if (Number.isFinite(saved[id])) state[id]=Math.max(-1,Math.min(1,saved[id]));
   }
@@ -105,7 +106,7 @@
   function sendDockProfile(){
     const u=dockUser?.role==='player'?dockUser:null;
     toDock({type:'ppk:terminal:profile',profile:{name:u?.displayName||u?.login||'гость',guest:!u,
-      training:false,sound:false,effects:state.effects,volume:outputLevel()}});
+      training:false,sound:false,effects:state.effects&&!state.lowPower,volume:outputLevel()}});
   }
   function syncDock(){
     if(projector.travelling)return;
@@ -267,7 +268,7 @@
       return disk?'Открыть дискету «'+disk+'»':'Прочитать записи на дискете';
     }],
     disks:['Картотека Виадеила','Нажмите',()=>touchInput?'Выбрать дискету':'Выбрать дискету · F2'],
-    floppy:['Дисковод','Нажмите',()=>touchInput?'Сменить дискету Виадеила':'Сменить дискету Виадеила · F2'],
+    floppy:['Дисковод','Нажмите','Следующая дискета'],
     volume:['Громкость','Нажмите или прокрутите','Повернуть ручку телевизора'],
     tablet:['Планшет','Нажмите','Настройки и история просмотра'],
     evoScreen:['Голограмма EVO-5','Нажмите','Развернуть EVO-NET'],
@@ -285,7 +286,7 @@
     tape1:[tapes.tape1,'Нажмите','Вставить видеокассету в приёмник'],
     tape2:[tapes.tape2,'Нажмите','Вставить видеокассету в приёмник']
   };
-  const labelFor=id=>id?.startsWith('disk-')?[drive.label(id.slice(5))||'']:Object.hasOwn(labels,id)?labels[id]:window.PPKCabinet?.label(id);
+  const labelFor=id=>id?.startsWith('disk-')?[drive.label(id.slice(5))||'','Нажмите',/^disk-[012]$/.test(id)?'Вставить дискету':'Переместить картотеку']:Object.hasOwn(labels,id)?labels[id]:window.PPKCabinet?.label(id);
   const isCabinetPart=id=>typeof id==='string' && id.startsWith('cabinet');
   // Anchor the readout beyond the object's silhouette. Keep the volume dial
   // clear even when a different piece of equipment is under the pointer.
@@ -382,7 +383,7 @@
     // A quick tap acts immediately, without flashing the desktop tooltip.
     // Tape transport has its own long-press action and keeps its progress bar.
     const transport=Object.hasOwn(windDirections,id)||deckScan(id)||(id==='vcr' && activeVideo);
-    if(drive.choosing)drive.hover(id?.slice(5));
+    drive.hover(id?.startsWith('disk-')?id.slice(5):null);
     if (!id || drive.active || !state.training || (touchInput && !inspecting && !transport)) {
       tipRoute=null;
       if(!tip.hidden)projection.hide(tip);
@@ -409,7 +410,7 @@
       $('tip-name').textContent=name; $('tip-info').textContent=info; $('tip-action').textContent=action;
       const icons={tv:'tv',volume:'speaker','deck-volume':'speaker',terminal:'terminal',disks:'terminal',floppy:'terminal',vcr:'vcr',vhsEject:'vcr',vhsPlay:'vcr',rewind:'vcr',forward:'vcr',tablet:'tablet',
         cabinetLamp:'lantern',cabinetTerminal:'terminal',cabinetNote:'guide',evoScreen:'evo',antennaLeft:'evo',antennaRight:'evo',dataCup:'cup',lampEvo:'lantern',lampLeft:'lantern',lampRight:'lantern',curtains:'curtain',ceilingSwitch:'switch'};
-      $('tip-icon').setAttribute('href','#ico-'+(icons[id]||(id.startsWith('evo')||frontKeys.includes(id)?'evo':'tape')));
+      $('tip-icon').setAttribute('href','#ico-'+(icons[id]||(id.startsWith('disk-')?'floppy':id.startsWith('evo')||frontKeys.includes(id)?'evo':'tape')));
     }
     if(refreshLabel)tip.classList.toggle('transport-tip',Object.hasOwn(windDirections,id)||id==='vhsPlay'||id==='vhsEject');
     if(tip.hidden)tip.hidden=false;
@@ -603,6 +604,7 @@
     document.body.classList.toggle('room-training',state.training);
     $('set-sound').checked=state.sound;
     $('set-effects').checked=state.effects;
+    $('set-low-power').checked=state.lowPower;
     const quick=$('sound-toggle');
     if (quick) {
       quick.setAttribute('aria-pressed',String(state.sound));
@@ -613,7 +615,9 @@
     window.roomSound?.setEnabled?.(state.sound);
     video.muted=!state.sound;
     scene('setEffects',state.effects);
-    document.body.classList.toggle('reduced-effects',!state.effects);
+    document.body.classList.toggle('reduced-effects',!state.effects||state.lowPower);
+    if(viadeyl.frame)viadeyl.frame.contentWindow.postMessage({type:'ppk:viadeyl:preferences',
+      training:state.training,effects:state.effects,lowPower:state.lowPower},location.origin==='null'?'*':location.origin);
   }
   function saveSettings() {
     persist(); drawSettings();
@@ -779,7 +783,7 @@
     const name = u?.displayName || u?.login || 'гость';
     terminalFrame.contentWindow.postMessage({
       type:'ppk:terminal:profile',
-      profile:{name, guest:!u, training:state.training, sound:state.sound, effects:state.effects, volume:terminalFrame.dataset.evo?outputLevel():state.volume}
+      profile:{name, guest:!u, training:state.training, sound:state.sound, effects:state.effects&&(!terminalFrame.dataset.evo||!state.lowPower), lowPower:state.lowPower, volume:terminalFrame.dataset.evo?outputLevel():state.volume}
     }, terminalOrigin === 'null' ? '*' : terminalOrigin);
   }
   function leaveTerminal() {
@@ -833,7 +837,7 @@
         .then(s=>{if(serial===journeySerial)terminalUser=s.user;})
         .catch(()=>{}).finally(()=>clearTimeout(timer));
     }
-    const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=47',location.href);
+    const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=48',location.href);
     if(archiveId(id))target.hash=id;
     const resumedLocal=local&&!!viadeyl.frame;
     if(local){
@@ -999,7 +1003,7 @@
       if (error.name==='NotAllowedError') {
         // Keep the tape at its starting frame until a real play gesture is accepted.
         resumeFilm.hidden=false;
-        notice('Нажмите на видеомагнитофон или кнопку ▶ на экране телевизора',true);
+        notice('Нажмите на видеомагнитофон или кнопку ▶ на экране телевизора');
         return;
       }
       notice('Не удалось прочитать видеокассету',true);
@@ -1123,6 +1127,7 @@
   let evoBusyUntil=0, screenReadyAt=0, screenReadyTimer=0;
   function canInteract(id) {
     if(drive.active)return drive.choosing&&!!id?.startsWith('disk-');
+    if(id?.startsWith('disk-'))return !!drive.label(id.slice(5)) && drive.state().volumes[Number(id.slice(5))]?.id!==viadeyl.disk;
     if(/^audio[123]$/.test(id))return !window.PPKRadio.busy()&&window.PPKRadio.current()!==id;
     if(id==='radio'||deckKey(id))return !window.PPKRadio.busy();
     if(isCabinetPart(id))return !!window.PPKCabinet?.isOpen() && !!window.PPKCabinet.label(id);
@@ -1240,7 +1245,9 @@
       else if (!loading) {sound('vhs-pause');video.pause();}
     } else if (id==='tablet') {sound('tablet');openTablet();}
     else if (id==='terminal') {sound('terminal');openTerminal();}
-    else if (id==='floppy'||id==='disks') drive.open(state.effects);
+    else if (id?.startsWith('disk-'))drive.choose(id.slice(5));
+    else if (id==='floppy')drive.cycle();
+    else if (id==='disks')drive.open(state.effects);
   }
   function waitForSavedPicture(){
     // A metadata event updates currentTime before the browser has decoded the
@@ -1431,6 +1438,15 @@
     for (const [id,setting] of [['set-training','training'],['set-sound','sound'],['set-effects','effects']]) {
       $(id).addEventListener('change',()=>{gesture();state[setting]=$(id).checked;saveSettings();sound('toggle');});
     }
+    $('set-low-power').addEventListener('change',()=>{
+      gesture();
+      state.lowPower=$('set-low-power').checked;
+      document.body.classList.toggle('low-power',state.lowPower);
+      saveSettings();
+      scene('setLowPower',state.lowPower);
+      if(visibleDock)sendDockProfile();
+      sound('toggle');
+    });
     $('sound-toggle')?.addEventListener('click',()=>{if(panel)return;gesture();state.sound=!state.sound;saveSettings();sound('toggle');});
     $('hud-tablet')?.addEventListener('click',()=>activate('tablet'));
     $('tab-settings').addEventListener('click',()=>{gesture();sound('key');tab('settings');});
@@ -1511,6 +1527,11 @@
       finishDismissal();
     });
   }
-  window.roomGame={canInteract,changeMonitor,hover,press,release,cancel,activate,eject,ready,changeVolume,changeDeckVolume,radioNotice:notice,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || window.PPKRadio.busy() || !!(panel || journey || drive.busy || window.PPKCollection?.isOpen())};
+  function followDisk(recordId){
+    if(!state.training||journey!=='terminal'||terminalFrame!==viadeyl.frame||!viadeyl.active)return false;
+    unlock();
+    return drive.follow(recordId);
+  }
+  window.roomGame={followDisk,trainingEnabled:()=>state.training,lowPower:()=>state.lowPower,effectsEnabled:()=>state.effects,canInteract,changeMonitor,hover,press,release,cancel,activate,eject,ready,changeVolume,changeDeckVolume,radioNotice:notice,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || window.PPKRadio.busy() || !!(panel || journey || drive.busy || window.PPKCollection?.isOpen())};
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',bind,{once:true}); else bind();
 })();

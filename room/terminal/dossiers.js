@@ -81,14 +81,15 @@
       const hint = node('span', 'vld-link-hint');
       if (!target) {
         link.disabled = true;
-        link.title = 'Запись недоступна';
+        link.setAttribute('aria-label', 'Запись недоступна');
         hint.append(icon('close'));
       } else {
         if (target.accessible === false) {
           const disks = target.disks.map(id => window.PPKRecords?.disks?.[id] || id).join(' / ');
           hint.append(icon('disk'), disks);
-          link.title = 'Нужна дискета «' + disks + '»';
-          link.setAttribute('aria-label', name + '. ' + link.title);
+          link.dataset.medium = target.disks.join(' ');
+          link.disabled = target.automatic === false;
+          link.setAttribute('aria-label', name + '. Дискета «' + disks + '»');
         } else {
           if (target.command && target.command.toLowerCase() !== name.toLowerCase()) {
             hint.append(target.command);

@@ -1,0 +1,66 @@
+/* One phosphor layer for the physical tube. The room owns the curved edge. */
+:root[data-console] .glass{background:var(--screen-bg)}
+:root[data-console] .glass::after{content:none}
+:root[data-docked] .glass::before{opacity:0}
+:root[data-console] .glass::before{transition:opacity .55s}
+:root[data-low-power] .glass::before{content:none}
+.statusline .keys{
+  --band:13px;position:relative;isolation:isolate;width:max-content;
+  max-width:100%;padding:5px 16px;color:var(--ink)
+}
+#step-away.compact .holo-field{display:block}
+#step-away.compact{--band:12px}
+#salute{--band:15px;position:relative;isolation:isolate;margin:12px auto}
+#salute .cmd-name{min-width:9em;min-height:44px;text-align:center}
+.entry .vld-link[data-medium]:disabled{opacity:.9}
+.entry .vld-link[data-medium]:disabled .vld-link-name{text-decoration:none}
+@media(max-height:350px){#salute{margin:0}}
+@media(max-height:170px){.welcome:has(#salute:not([hidden])) h2{display:none}}
+:root[data-docked] .evo-guidance{visibility:hidden}
+:root[data-scan="out"] :is(.screen,dialog[open]){
+  animation:read-off .57s cubic-bezier(.44,0,.24,1) both!important;
+  pointer-events:none
+}
+:root[data-scan="in"] :is(.screen,dialog[open]){
+  animation:read-on .82s cubic-bezier(.2,.64,.2,1) both!important
+}
+:root[data-scan="out"] dialog[open]::backdrop{animation:reader-dim .49s ease both}
+:root[data-scan="in"] dialog[open]::backdrop{animation:reader-dim .58s ease reverse both}
+:root[data-scan="in"]:has(#reader[open]) .screen{
+  animation:reader-dim .32s .46s reverse both!important
+}
+@keyframes reader-dim{from{opacity:1}to{opacity:0}}
+@keyframes read-off{
+  0%{opacity:1;clip-path:inset(0)}
+  60%{opacity:.42}
+  100%{opacity:0;clip-path:inset(50% 1%)}
+}
+@keyframes read-on{
+  0%{opacity:0;clip-path:inset(50% 1%)}
+  45%{opacity:.72}
+  100%{opacity:1;clip-path:inset(0)}
+}
+/* A short moving reflection, tied to the drive. No idle animation. */
+.read-head{
+  position:absolute;pointer-events:none;opacity:0;top:50%;left:5%;width:90%;
+  height:clamp(2px,.55vh,6px);color:var(--accent);border-radius:50%;
+  background:linear-gradient(90deg,transparent,currentColor 38% 62%,transparent);
+  box-shadow:0 0 2vmin currentColor,0 0 7vmin currentColor
+}
+.read-head::after{
+  position:absolute;content:"";inset:-1.3vmin 34%;
+  background:radial-gradient(ellipse,var(--bright),transparent 66%)
+}
+:root[data-scan="out"] .read-head{animation:head-settle .68s .12s both}
+:root[data-scan="out"] .read-head::after{animation:head-travel 1.22s ease-in-out infinite alternate}
+:root[data-scan="in"] .read-head{animation:head-release .55s both}
+@keyframes head-settle{
+  from{opacity:0;transform:scaleX(1)}
+  52%{opacity:.48;transform:scaleX(.88)}
+  to{opacity:.74;transform:scaleX(.38)}
+}
+@keyframes head-travel{from{transform:translateX(-84%)}to{transform:translateX(84%)}}
+@keyframes head-release{from{opacity:.74;transform:scaleX(.38)}to{opacity:0;transform:scaleX(1)}}
+:root[data-low-power][data-scan] :is(.screen,dialog[open]){animation-name:reader-dim!important}
+:root[data-low-power][data-scan="in"] :is(.screen,dialog[open]){animation-direction:reverse!important}
+:root[data-low-power] .read-head{box-shadow:0 0 9px currentColor}

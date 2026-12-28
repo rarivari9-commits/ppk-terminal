@@ -61,7 +61,7 @@
     if(!scene||open===isOpen()||window.roomGame?.blocked()||(open&&scene.getBay?.()))return;
     window.roomGame?.cancel();window.roomGame?.hover(null);
     scene.setCabinet(open);
-    if(!open && menu.contains(document.activeElement))canvas.focus({preventScroll:true});
+    if(!open && menu.contains(document.activeElement))document.getElementById('room-canvas').focus({preventScroll:true});
     menu.hidden=!open;
     window.dispatchEvent(new CustomEvent('ppkcabinetchange',{detail:open}));
     if(open){

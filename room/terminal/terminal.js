@@ -23,9 +23,13 @@
   let disk=Object.hasOwn(R.disks,selectedDisk)?selectedDisk:'atlas';
   // Keep the author's theme on each entry. Resolve its actual phosphor
   // against the mounted disk only while the entry is being read.
-  function applyTone(theme){
-    const tone=R.toneFor(disk,theme);
-    if(root.dataset.tone!==tone)root.dataset.tone=tone;
+  let exchange=null, toneTimer, scanTimer;
+  function applyTone(theme,medium=disk){
+    if(exchange&&medium===disk)return;
+    const tone=R.toneFor(medium,theme);
+    if(root.dataset.tone===tone)return;
+    root.dataset.tone=tone;
+    if(embedded)parent.postMessage({type:'ppk:viadeyl:tone',tone},location.origin==='null'?'*':location.origin);
   }
   applyTone();
   let all=window.PPK_ARCHIVE.filter(r=>!withdrawn.includes(r.id)).map(R.decode);
@@ -62,7 +66,7 @@
   function paint(now) {
     activeFrame=0;
     if(document.hidden||leaving||!g||!small)return;
-    const still=reduced()||docked;
+    const still=reduced()||docked||profile?.lowPower||!!exchange;
     if(still || now-lastPaint>=1000/22){
       const seconds=reduced()?1.2:uptime+(now-origin)/1000;
       if(!welcome.hidden)window.drawViadeyl(g,seconds,canvas.width,canvas.height,{transparent:true,zoom:1.32});
@@ -79,15 +83,19 @@
   }
   function updateOrb() {
     stopOrb();lastPaint=-Infinity;
-    root.toggleAttribute('data-still',docked||reduced());
+    root.toggleAttribute('data-still',reduced() || (docked&&!root.dataset.scan));
+    root.toggleAttribute('data-docked',docked);
+    root.toggleAttribute('data-low-power',!!profile?.lowPower);
+    document.body.classList.toggle('reduced-effects',!!profile?.lowPower||reduced()||docked||!!exchange);
     if(!document.hidden && !leaving)paint(performance.now());
   }
   function updateProfile(p) {
     profile=p;
     $('operator').textContent=p.guest?'гость':p.name;
     document.body.classList.toggle('quiet',reduced());
-    document.body.classList.toggle('reduced-effects',reduced());
-    stepAway.hidden=embedded&&!p.training;
+    stepAway.hidden=!p.training;
+    $('salute').hidden=!p.training;
+    for(const ref of document.querySelectorAll('[data-medium]'))ref.disabled=!p.training||!embedded;
     document.querySelector('.statusline .keys').hidden=stepAway.hidden;
     if (!sound) sound=window.PPKTerminalSound.mount({enabled:p.sound&&!docked,volume:p.volume,assetURL:media});
     else {sound.setVolume(p.volume);sound.setEnabled(p.sound&&!docked);}
@@ -138,8 +146,7 @@
   }
   function markPin(b){
     const pinned=pins.includes(b.dataset.pin);
-    b.title=pinned?'Открепить':'Закрепить';
-    b.setAttribute('aria-label',b.title);
+    b.setAttribute('aria-label',pinned?'Открепить':'Закрепить');
     b.setAttribute('aria-pressed',String(pinned));
   }
   function heading(entry,text,id){
@@ -176,11 +183,7 @@
     row('очистить','Очистить экран');
     row('выход','Отодвинуться от терминала');
     entry.append(list);
-    const example=byCommand.get('чт');
-    if(example&&mounted(example)&&R.norm(example.command)==='чайнотаун'){
-      entry.append(element('p','media-note','Для перехода к месту введите его название или сокращение, например «Чайнотаун» или «ЧТ».'));
-    }
-    if(profile?.training)entry.append(element('p','media-note','Другие дискеты лежат в картотеке справа от терминала.'));
+
   }
   function showPicture(entry, block, record, first) {
     const src = window.PPKPictures.archiveURL(block.src);
@@ -224,7 +227,7 @@
   }
   function resolve(id){
     const r=byId.get(id);
-    return r?{title:r.title,command:r.command,theme:r.meta.theme,accessible:mounted(r),disks:r.meta.disks}:null;
+    return r?{title:r.title,command:r.command,theme:r.meta.theme,accessible:mounted(r),disks:r.meta.disks,automatic:!!profile?.training&&embedded}:null;
   }
   function showRecord(entry, record, logVisit=true) {
     delete entry.dataset.locked;
@@ -269,7 +272,16 @@
     pages.scrollTop=page.scroll;
   }
   function navigate(id,fromMap=false){
-    if(!ready||leaving||docked||modal.open||dossiers.isOpen()||(id!=='@help'&&!byId.has(id)))return;
+    if(!ready||leaving||docked||exchange||modal.open||dossiers.isOpen()||(id!=='@help'&&!byId.has(id)))return;
+    const destination=byId.get(id);
+    if(destination&&!mounted(destination)){
+      if(profile?.training&&embedded){
+        try{if(parent.roomGame?.followDisk?.(id))return;}catch{}
+      }
+      // The reference already bears the disk's mark. Do not stack a
+      // second page repeating it when the physical changer is manual.
+      if(!fromMap)return;
+    }
     if(trail.length){
       const current=trail.at(-1);
       current.scroll=pages.scrollTop;
@@ -438,11 +450,10 @@
   }
   function unavailable(entry,record){
     entry.dataset.locked=record.id;
-    const media=record.meta.disks.map(id=>'«'+R.disks[id]+'»').join(' или ');
-    entry.append(element('p','','Для этой записи нужна дискета '+media+'.'));
+    dossiers.render(entry,[{type:'link',target:record.id,label:record.title}],{record,navigate,resolve});
   }
   function run(raw) {
-    if(!ready || leaving || docked || reader.open || modal.open || dossiers.isOpen())return;
+    if(!ready || leaving || docked || exchange || reader.open || modal.open || dossiers.isOpen())return;
     const value=String(raw).trim().slice(0,128);
     if(!value)return;
     const normal=R.norm(value);
@@ -463,8 +474,8 @@
       if(!record)showHelp(entry);else if(mounted(record))showRecord(entry,record);else unavailable(entry,record);
     }else{
       sound?.error();
-      const error=element('p','','Команда не распознана. Наберите ');
-      error.append(link('справка','@help'),document.createTextNode(', чтобы открыть каталог.'));
+      const error=element('p','','Команда не распознана. ');
+      error.append(link('справка','@help'));
       entry.append(error);
       feed.refresh().then(()=>{
         const latest=byCommand.get(command);
@@ -549,9 +560,44 @@
   paint(performance.now());
   let requested=location.hash.slice(1);
   function readRequest(){
-    if(!ready||docked||!requested)return;
+    if(!ready||docked||exchange||!requested)return;
     const record=byId.get(requested);
     if(record){requested='';navigate(record.id);}
+  }
+  // The drive owns timing. Only switch documents once the latch closes,
+  // even when a background tab stalls a frame or the reader is docked.
+  function scan(stage){
+    clearTimeout(scanTimer);
+    if(reduced())delete root.dataset.scan;
+    else root.dataset.scan=stage;
+    updateOrb();
+    if(stage==='in'&&!reduced())scanTimer=setTimeout(()=>{
+      delete root.dataset.scan;
+      updateOrb();
+    },900);
+  }
+  function reading(data){
+    if(!data.id||data.id===selectedDisk||exchange?.id===data.id)return;
+    clearTimeout(toneTimer);
+    exchange={id:data.id,target:data.target};
+    scan('out');
+    const ink=()=>applyTone(byId.get(data.target)?.meta.theme,data.id);
+    if(data.duration>0&&!reduced())toneTimer=setTimeout(ink,Math.min(840,data.duration*.36));
+  }
+  function mount(data){
+    if(!data.id||data.id===selectedDisk||(!docked&&exchange?.id!==data.id))return;
+    clearTimeout(toneTimer);
+    exchange=null;
+    R.restore();
+    selectedDisk=data.id;
+    disk=Object.hasOwn(R.disks,data.id)?data.id:'atlas';
+    requested=typeof data.target==='string'?data.target:'';
+    history.length=historyIndex=0;
+    draft=input.value=$('response-status').textContent='';
+    clear();index();
+    readRequest();
+    scan('in');
+    focusInput();
   }
   window.addEventListener('message',e=>{
     if(!embedded||e.source!==parent||e.origin!==location.origin)return;
@@ -561,12 +607,13 @@
       sound?.setEnabled(!docked && profile?.sound);
       if(docked)input.blur();else{readRequest();focusInput();}
       updateOrb();
-    }else if(data?.type==='ppk:viadeyl:disk' && docked && typeof data.id==='string' && data.id!==selectedDisk){
-      R.restore();
-      selectedDisk=data.id;
-      disk=Object.hasOwn(R.disks,data.id)?data.id:'atlas';requested='';
-      history.length=historyIndex=0;draft=input.value='';
-      clear();index();
+    }else if(data?.type==='ppk:viadeyl:preferences'){
+      updateProfile({name:'гость',guest:true,sound:false,volume:.8,...profile,
+        training:data.training===true,effects:data.effects!==false,lowPower:!!data.lowPower});
+    }else if(data?.type==='ppk:viadeyl:reading'&&typeof data.id==='string'){
+      reading(data);
+    }else if(data?.type==='ppk:viadeyl:disk'&&typeof data.id==='string'){
+      mount(data);
     }else if(data?.type==='ppk:viadeyl:open' && typeof data.id==='string'){
       requested=data.id;readRequest();
       if(requested)feed?.refresh().then(readRequest);
@@ -576,7 +623,8 @@
   const opening=new Promise(resolve=>setTimeout(resolve,motion.matches||docked?100:540));
   const synced=feed.refresh();
   opening.then(()=>{
-    $('salute').replaceChildren('Введите «',link('справка','@help'),'», чтобы увидеть список команд.');
+    $('salute').append(link('справка','@help'));
+    if(!exchange)scan('in');
     $('controls').hidden=false;ready=true;
     readRequest();focusInput();
     synced.then(readRequest);

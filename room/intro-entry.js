@@ -9,7 +9,7 @@
   let preferences = {};
   try { preferences = JSON.parse(localStorage.getItem('ppk.archive.room.v1')) || {}; } catch {}
   const skip = preferences.skipIntro === true;
-  const reduced = preferences.effects === false || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = preferences.lowPower === true || preferences.effects === false || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const now = () => performance.now();
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   let scene = null, ticker = 0, displayed = -1, artVisibleAt = 0;

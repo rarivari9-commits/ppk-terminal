@@ -1629,12 +1629,17 @@ function makeProps(T, scene) {
   spill.color.setRGB(.49,.90,.84);spill.position.set(-.77,1.91,.63);scene.add(spill);
   const phosphorSample=[.49,.90,.84,2.35,0,0];
   const termSpill=new T.PointLight(0x8eb389,0,1.3,2);scene.add(termSpill);termSpill.position.set(1.16,1.57,.28);
+  const terminalLight=makeViadeylLight();
   function update(time,effects=true,video=null){
-    if(!booting){
+    if(booting)termSpill.color.setHex(0x8eb389);
+    else {
       const bridge=window.PPKViadeylBridge;
-      const powered=!!bridge?.frame;
-      termSpill.intensity=powered?.046:0;
-      bootLed.material.color.setHex(powered?0x78a590:0x26312a);
+      const glow=terminalLight.update(bridge,effects,performance.now());
+      termSpill.intensity=glow?.035:0;
+      if(glow){
+        termSpill.color.setRGB(glow[0]/255,glow[1]/255,glow[2]/255,T.SRGBColorSpace);
+        bootLed.material.color.copy(termSpill.color).multiplyScalar(.52);
+      }else bootLed.material.color.setHex(0x26312a);
     }
     switches.update(applyStroke);
     audioTransport();
@@ -1663,33 +1668,50 @@ function makeProps(T, scene) {
   return {objects,disk,screen,setBoot,terminalScreen,slot,transport,setWindKey,setVhsKey,screenLight:spill,update,moving};
 }
 
-function startInteractiveRoom() {
+function hardwareRenderer(canvas) {
   'use strict';
-  const T = window.THREE;
-  const canvas = document.getElementById('room-canvas');
-  const game = window.roomGame;
   let renderer;
-  function startBakedRoom(surface) {
-    window.roomScene = window.buildRoomFallback(surface);
-    game.ready();
-  }
   try {
-    renderer = new T.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance', alpha:false});
+    renderer = new window.THREE.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance', alpha:false});
   } catch (error) {
-    startBakedRoom(canvas);
-    return;
+    return null;
   }
   // Software emulation may expose WebGL but spend seconds compiling this room.
   // Choose the photographed room before allocating its 3D meshes and textures.
   const gl=renderer.getContext();
   const rendererInfo=gl.getExtension('WEBGL_debug_renderer_info');
   if(rendererInfo && /swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render/i.test(gl.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL))){
-    const surface=canvas.cloneNode(false);
-    canvas.replaceWith(surface);
     renderer.dispose();renderer.forceContextLoss();
-    startBakedRoom(surface);
+    return null;
+  }
+  return renderer;
+}
+
+// Probe a fresh surface first: browsers without hardware WebGL can simply
+// resume the full photographed room, keeping all playback and game state.
+function resumeHardwareRoom(previous){
+  const replacement=previous.canvas.cloneNode(false);
+  const renderer=hardwareRenderer(replacement);
+  if(!renderer)return;
+  previous.dispose();
+  previous.canvas.replaceWith(replacement);
+  startInteractiveRoom(renderer,previous);
+}
+
+function startInteractiveRoom(restoredRenderer,previous) {
+  'use strict';
+  const T = window.THREE;
+  const canvas = document.getElementById('room-canvas');
+  const game = window.roomGame;
+  const lowPower=game.lowPower?.();
+  const renderer=lowPower?null:restoredRenderer||hardwareRenderer(canvas);
+  if(!renderer){
+    window.roomScene=window.buildRoomFallback(canvas,lowPower?resumeHardwareRoom:null);
+    game.ready();
     return;
   }
+  const inputs=new AbortController();
+  const onCanvas=(event,listener,options)=>canvas.addEventListener(event,listener,{...options,signal:inputs.signal});
   window.PPKPictures?.start();
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -1862,23 +1884,28 @@ function startInteractiveRoom() {
   }
   function getHit(x,y,pointerType) {
     if(game.blocked() || bayMove || cabinetMove) return null;
-    if(drive.choosing){
-      let nearest='disk-close',distance=Infinity;
-      const pad=pointerType==='touch'?7:2;
+    if(!bayOpen&&!cabinetOpen){
+      // Projected neighbouring faces overlap at an angle. A real face beats
+      // the extra finger margin, then prefer its nearest centre.
+      let nearest=null,distance=Infinity;
+      const pad=pointerType==='touch'?7:1;
       for(const id of cells){
         const rect=bounds(id);if(!rect)continue;
         const [l,t,r,b]=rect;
         if(x<l-pad||x>r+pad||y<t-pad||y>b+pad)continue;
-        if(id==='disk-prev'||id==='disk-next')return id;
-        const d=Math.abs(2*x-l-r);
+        const dx=(2*x-l-r)/Math.max(r-l,1),dy=(2*y-t-b)/Math.max(b-t,1);
+        const d=dx*dx+dy*dy+(x<l||x>r||y<t||y>b?3:0);
         if(d<distance){nearest=id;distance=d;}
       }
-      return nearest;
-    }
-    if(!bayOpen&&!cabinetOpen){
+      if(nearest){
+        if(nearest==='disk-prev'||nearest==='disk-next')return nearest;
+        const {id,volumes}=drive.state(),disk=volumes[Number(nearest.slice(-1))];
+        return disk&&disk.id!==id?nearest:null;
+      }
+      if(drive.choosing)return 'disk-close';
       const [left,top,right,bottom]=bounds('floppy');
-      const pad=pointerType==='touch'?10:3;
-      if(x>=left-pad&&x<=right+pad&&y>=top-pad&&y<=bottom+pad)return 'floppy';
+      const margin=pointerType==='touch'?10:3;
+      if(x>=left-margin&&x<=right+margin&&y>=top-margin&&y<=bottom+margin)return 'floppy';
     }
     const knob=!bayOpen&&!cabinetOpen&&bounds('volume');
     if(knob){
@@ -1911,7 +1938,7 @@ function startInteractiveRoom() {
       while(node){
         if(node===objects.evo)return null;
         if(node.userData.action){
-          if(node.userData.action.startsWith("disk-"))return "disks";
+          if(node.userData.action.startsWith("disk-")||node.userData.action==='disks')return null;
           if(travel[node.userData.action]>0||!game.canInteract(node.userData.action))return null;
           if(node===objects.radio){
             // Extend the small key faces a little onto the surrounding
@@ -1956,7 +1983,7 @@ function startInteractiveRoom() {
     game.hover(id,x,y,pointerType);
     return id;
   }
-  canvas.addEventListener('pointermove',e=>{
+  onCanvas('pointermove',e=>{
     if(bayMove||cabinetMove||(shot&&!drive.choosing)||down && down.pointer!==e.pointerId)return;
     // Stay on the display clock between small or uneven mouse samples.
     // Avoid alternating 30 Hz idle frames with full-rate drag frames.
@@ -2006,7 +2033,7 @@ function startInteractiveRoom() {
       if(!suspended && !autoFallback)hoverAt(hoverSample.clientX,hoverSample.clientY,hoverSample.pointerType);
     });
   });
-  canvas.addEventListener('pointerdown',e=>{
+  onCanvas('pointerdown',e=>{
     if(e.button!==0||!e.isPrimary||down||game.blocked()||bayMove||cabinetMove) return;
     dropHover();
     const id=hoverAt(e.clientX,e.clientY,e.pointerType);
@@ -2021,7 +2048,7 @@ function startInteractiveRoom() {
     canvas.setPointerCapture(e.pointerId);
     if(id) game.press(id,e.clientX,e.clientY,e.pointerType);
   });
-  canvas.addEventListener('pointerup',e=>{
+  onCanvas('pointerup',e=>{
     if(!down||down.pointer!==e.pointerId) return;
     dropHover();
     const released=down;down=null;
@@ -2040,7 +2067,7 @@ function startInteractiveRoom() {
     if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
     
   });
-  canvas.addEventListener('wheel',e=>{
+  onCanvas('wheel',e=>{
     const id=getHit(e.clientX,e.clientY);
     if(id==='evoVolume'){e.preventDefault();game.changeMonitor(PPKEvoDisplay.panel.volume+(e.deltaY<0?.05:-.05));}
     if(id==='deck-volume'){e.preventDefault();game.changeDeckVolume(window.PPKRadio.volume()+(e.deltaY<0?4:-4));}
@@ -2084,7 +2111,7 @@ function startInteractiveRoom() {
       tubeQuad[2*i]=(tubeCorner.x+1)*innerWidth*.5;
       tubeQuad[2*i+1]=(1-tubeCorner.y)*innerHeight*.5;
     }
-    bridge.project(tubeQuad,now);
+    bridge.project(tubeQuad,now,1,.426/w,.282/h);
   }
   function bounds(id) {
     if(!objects[id]?.visible || !boxes[id])return null;
@@ -2115,9 +2142,9 @@ function startInteractiveRoom() {
     if(isAntenna(down?.id)&&down.drag){renderer.shadowMap.needsUpdate=true;changed=true;}
     down=null;game.cancel();game.hover(null,0,0);
   }
-  canvas.addEventListener('pointercancel',e=>{if(down?.pointer===e.pointerId)cancelPointer();});
-  canvas.addEventListener('lostpointercapture',e=>{if(down?.pointer===e.pointerId)cancelPointer();});
-  canvas.addEventListener('pointerleave',()=>{dropHover();if(!down) {game.hover(null,0,0);pan.set(0,0);changed=true;}});
+  onCanvas('pointercancel',e=>{if(down?.pointer===e.pointerId)cancelPointer();});
+  onCanvas('lostpointercapture',e=>{if(down?.pointer===e.pointerId)cancelPointer();});
+  onCanvas('pointerleave',()=>{dropHover();if(!down) {game.hover(null,0,0);pan.set(0,0);changed=true;}});
   window.addEventListener('blur',cancelPointer);
   const tubeCrop={value:new T.Vector4(0,0,1,1)};
   const titleMap={value:null}, titleOpacity={value:0};
@@ -2368,11 +2395,6 @@ function startInteractiveRoom() {
     return view.fov;
   }
   function viewFor(id,now) {
-    if(id==='disks'){
-      const state=drive.state(now),v=props.disk.view(camera.aspect,state.next?state.progress:null);
-      goalEye.set(v.eyeX,v.eyeY,v.eyeZ);goalAim.set(v.x,v.y,v.z);
-      return v.fov;
-    }
     const glass=id==='tv'?screen:id==='evoScreen'?objects.evoScreen:props.terminalScreen;
     if(!id||!glass)return;
     glass.getWorldPosition(goalAim);
@@ -2384,15 +2406,16 @@ function startInteractiveRoom() {
     goalEye.copy(goalAim).addScaledVector(facing,distance);
   }
   function setShot(id,duration=0) {
-    if(!id&&(shot?.id==='terminal'||shot?.id==='disks')&&camera.aspect<.92&&!bayOpen&&!cabinetOpen){
-      const subject=shot.id==='disks'?objects.disks:props.terminalScreen;
-      yaw=subject.getWorldPosition(axis).x-framing.x;
+    if(!id&&shot?.id==='terminal'&&camera.aspect<.92&&!bayOpen&&!cabinetOpen){
+      const screenX=props.terminalScreen.getWorldPosition(axis).x;
+      const rackX=objects.disks.getWorldPosition(axis).x;
+      yaw=(screenX+rackX)*.5-framing.x;
       pan.set(0,0);
     }
     if(shot?.finish)shot.finish();
     return new Promise(finish=>{
       shot={...rail(Math.max(0,duration)),id,finish};
-      if(id&&id!=='disks'){
+      if(id){
         const glass=id==='tv'?screen:id==='evoScreen'?objects.evoScreen:props.terminalScreen;
         shot.bearing=id==='evoScreen'?
           camera.position.clone().sub(glass.getWorldPosition(axis)).normalize():
@@ -2506,11 +2529,13 @@ function startInteractiveRoom() {
   }
   // A sustained GPU bottleneck uses the high-resolution baked room instead of
   // progressively reducing the image to a visibly pixelated framebuffer.
-  function useBakedRoom() {
+  function useBakedRoom(manual=false) {
     if(autoFallback)return;
     window.PPKPictures?.stop();
     autoFallback=true;suspended=true;cancelAnimationFrame(frameId);frameId=0;
-    dropHover();observer.disconnect();disposeNavigation();
+    dropHover();observer.disconnect();disposeNavigation();inputs.abort();
+    window.removeEventListener('blur',cancelPointer);
+    document.removeEventListener('visibilitychange',visibilityChanged);
     const replacement=canvas.cloneNode(false);
     replacement.inert=true;
     // Keep the last hardware frame on top until its photographed counterpart
@@ -2521,10 +2546,11 @@ function startInteractiveRoom() {
     canvas.removeAttribute('id');canvas.setAttribute('aria-hidden','true');
     canvas.after(replacement);
     game.hover(null,0,0);
-    const baked=window.buildRoomFallback(replacement);
+    const baked=window.buildRoomFallback(replacement,manual?resumeHardwareRoom:null);
     window.roomScene=baked;
     game.restoreEnvironment?.();
     baked.setEffects(effects);baked.setBay(bayOpen,true);baked.setCabinetContent(window.PPKCabinet.snapshot());baked.setCabinet(cabinetOpen,true);baked.setEvo(evoAccepted,!evoMove,evoProgress);baked.insert(inserted,false);baked.setVideo(video);
+    baked.setTracking(tracking.value);baked.setVolume((.95-dialAngle)/4.5);
     const interrupted=shot;
     const waiting=pendingPresentation;pendingPresentation=null;
     baked.present().then(()=>{
@@ -2543,6 +2569,7 @@ function startInteractiveRoom() {
       for(const resource of [...geometry,...materials,...maps])resource.dispose();
       renderer.dispose();renderer.forceContextLoss();
       waiting?.resolve();
+      if(manual&&!game.lowPower?.())baked.setLowPower(false);
     }).catch(error=>{waiting?.reject(error);window.roomLoadFailed();});
   }
   function adjustQuality(now) {
@@ -2654,6 +2681,7 @@ function startInteractiveRoom() {
   }
   const api = {
     setVideo,insert,setTracking,setBay,getBay:()=>bayOpen,setEvo,
+    setLowPower(value){if(value)useBakedRoom(true);},
     refreshEvo(){changed=true;schedule();},
     refreshTerminal(){changed=true;schedule();},
     refreshRadio(shadow=false){if(shadow)renderer.shadowMap.needsUpdate=true;if(!cabinetOpen){changed=true;schedule();}},
@@ -2704,9 +2732,21 @@ function startInteractiveRoom() {
   };
   window.roomScene=api;
   window.PPKCabinet.syncScene(api);
-  game.ready();
-  canvas.addEventListener('webglcontextlost',e=>{if(!autoFallback){e.preventDefault();useBakedRoom();}});
-  document.addEventListener("visibilitychange",()=>{prev=0;changed=true;schedule();});
+  if(previous){
+    game.restoreEnvironment();
+    api.setEffects(previous.effects);
+    api.setVolume(previous.volume);
+    setBay(previous.bay,true);
+    setCabinet(previous.cabinet,true);
+    insert(previous.inserted,false);
+    setVideo(previous.video);
+    setTracking(previous.tracking);
+    const oldLayer=previous.layer;
+    api.present().then(()=>oldLayer.remove());
+  }else game.ready();
+  function visibilityChanged(){prev=0;changed=true;schedule();}
+  onCanvas('webglcontextlost',e=>{if(!autoFallback){e.preventDefault();useBakedRoom();}});
+  document.addEventListener("visibilitychange",visibilityChanged);
   schedule();
 }
 async function startAfterStyles(){

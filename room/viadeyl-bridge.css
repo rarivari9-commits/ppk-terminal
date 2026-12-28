@@ -1,16 +1,25 @@
 .viadeyl-glass {
-  position:fixed;inset:0;z-index:1;overflow:hidden;
-  transform-origin:0 0;background:#020b09;
+  position:fixed;inset:0;z-index:1;overflow:visible;
+  transform-origin:0 0;background:transparent;
   isolation:isolate;pointer-events:none;
 }
+.viadeyl-glass:not([data-mode=open])::before {
+  content:"";position:absolute;z-index:-1;
+  inset:var(--bleed-y,0%) var(--bleed-x,0%);
+  border-radius:7% / 10%;
+  background:radial-gradient(ellipse at 49% 46%,transparent 35%,#0002 70%,#0009 100%),var(--screen-bg);
+  box-shadow:inset 0 0 5vmin #010304a1;
+  transition:background-color .88s ease;
+}
+.viadeyl-glass.still::before{transition:none}
 /* A fixed feather blends the edge of the phosphor image into the dark
    curved glass. The mask is on the surface, never on a moving room layer. */
 @supports (mask-composite:intersect) {
-  .viadeyl-glass:not([data-mode=open]) {
-    mask-image:linear-gradient(to right,#0000,#000 3%,#000 97%,#0000),
-      linear-gradient(to bottom,#0000,#000 4%,#000 96%,#0000);
+  .viadeyl-glass:not([data-mode=open]) > :is(iframe,.viadeyl-read) {
+    mask-image:linear-gradient(to right,#0000,#000 10%,#000 90%,#0000),
+      linear-gradient(to bottom,#0000,#000 10%,#000 90%,#0000);
     mask-composite:intersect;
-    mask-repeat:no-repeat;
+    mask-size:var(--mask-zoom,100%) var(--mask-zoom,100%);mask-repeat:no-repeat;
     mask-position:center;
   }
 }
