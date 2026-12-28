@@ -5,11 +5,15 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Архив конвоя · Путь после конца</title>
-  <link rel="stylesheet" href="admin.css?v=31">
+  <link rel="stylesheet" href="admin.css?v=44">
   <script src="../public-room.js?v=25"></script>
   <script src="../private-api.js"></script>
   <script src="../archive-caption.js?v=22" defer></script>
-  <script src="archive-editor.js?v=31" defer></script>
+  <script src="../viadeyl-records.js?v=44" defer></script>
+  <link rel="stylesheet" href="../terminal/tones.css?v=44">
+  <link rel="stylesheet" href="../terminal/dossiers.css?v=44">
+  <script src="../terminal/dossiers.js?v=44" defer></script>
+  <script src="archive-editor.js?v=44" defer></script>
   <link rel="stylesheet" href="../evo/body.css?v=31">
   <link rel="stylesheet" href="../evo/inventory.css?v=34">
   <link rel="stylesheet" href="../evo/market.css?v=34">
@@ -61,7 +65,7 @@
       <nav class="switcher" aria-label="Разделы архива">
         <button id="open-players" aria-pressed="true">Игроки <span id="user-count"></span></button>
         <button id="open-library" aria-pressed="false">Каталог находок <span id="item-count"></span></button>
-        <button id="open-terminal" aria-pressed="false">Записи терминала</button>
+        <button id="open-terminal" aria-pressed="false">Виадеил</button>
         <button id="open-evo" aria-pressed="false">EVO-5</button>
       </nav>
       <section id="evo-tab" aria-label="EVO-5" hidden></section>
@@ -84,12 +88,13 @@
         </div>
         <div id="items" class="items"></div>
       </section>
-      <section id="terminal-tab" aria-label="Записи терминала" hidden>
+      <section id="terminal-tab" aria-label="Записи Виадеила" hidden>
         <div class="split archive-split">
           <aside class="card directory">
             <div class="pad">
-              <h2>Записи терминала</h2>
-              <label class="search-label">Найти запись<input id="record-search" type="search" autocomplete="off" placeholder="Команда или название"></label>
+              <h2>Виадеил</h2>
+              <label class="search-label">Найти запись<input id="record-search" type="search" autocomplete="off" placeholder="Команда, название, раздел"></label>
+              <label class="search-label">Дискета<select id="record-filter"><option value="">Все дискеты</option></select></label>
               <button type="button" class="small" id="record-bin" aria-pressed="false">Корзина</button>
             </div>
             <div id="record-list" class="users record-list"></div>
@@ -110,17 +115,23 @@
                   <label>Команда<input name="command" required maxlength="40" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="Например, чайнотаун"></label>
                   <label>Название<input name="title" required maxlength="150"></label>
                 </div>
+                <label>Другие команды через запятую<input name="aliases" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Например, ЧТ"></label>
                 <label>Описание для команды «справка»<input name="description" required maxlength="300"></label>
+                <div class="record-metadata">
+                  <label>Раздел справки<select name="section"></select></label>
+                  <label>Цвет терминала при чтении<select name="theme"></select></label>
+                </div>
+                <fieldset id="record-disks"><legend>Дискеты с этой записью</legend></fieldset>
                 <section aria-labelledby="record-content-heading">
-                  <div class="record-subhead"><h3 id="record-content-heading">Содержание</h3></div>
-                  <div id="record-blocks"></div>
-                  <div class="record-add">
-                    <button type="button" class="small" id="record-add-text">+ Абзац</button>
-                    <button type="button" class="small" id="record-add-image">+ Иллюстрация</button>
+                  <div class="record-subhead"><h3 id="record-content-heading">Содержание</h3>
+                    <p class="muted">Для схемы совета добавьте заголовок и несколько участников подряд. Для отдельного досье выберите «Файл».</p>
                   </div>
+                  <div id="record-blocks"></div>
+                  <div id="record-add" class="record-add"></div>
                 </section>
                 <div class="record-save">
                   <button type="button" class="small" id="record-preview">Предпросмотр</button>
+                  <select id="record-jump" aria-label="Перейти к блоку записи"></select>
                   <div class="record-save-actions">
                     <button type="submit" class="small" name="save" value="draft">Сохранить черновик</button>
                     <button type="submit" class="primary small" name="save" value="publish">Опубликовать</button>
@@ -134,7 +145,7 @@
     </section>
   </main>
   <dialog id="record-preview-dialog" aria-labelledby="record-preview-title">
-    <div class="preview-toolbar"><span>Предпросмотр</span><button type="button" class="small" id="record-preview-close">Закрыть</button></div>
+    <div class="preview-toolbar"><button type="button" class="small" id="record-preview-back" hidden>← Назад</button><span>Предпросмотр</span><button type="button" class="small" id="record-preview-close">Закрыть</button></div>
     <article id="record-preview-body"><h2 id="record-preview-title"></h2></article>
   </dialog>
   <dialog id="modal" aria-labelledby="dialog-title" aria-describedby="dialog-desc">

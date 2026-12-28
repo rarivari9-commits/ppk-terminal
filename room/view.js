@@ -114,9 +114,11 @@ window.PPK_BAY_CONTROLS = function bayControls(canvas,{inBay,blocked,move,canSwi
   const desk=[
     station,
     shortcut('terminal','Терминал',()=>window.roomGame.activate('terminal')),
+    shortcut('floppy','Дискета',()=>window.roomGame.activate('floppy')),
     shortcut('tablet','Планшет',()=>window.roomGame.activate('tablet')),
     shortcut('list','Стенд',()=>travel(1))
   ];
+  desk[2].classList.add('disk-touch');
   const back=shortcut('back','К столу',()=>travel(-stop()));
   function sync(){
     const atDesk=stop()===0;

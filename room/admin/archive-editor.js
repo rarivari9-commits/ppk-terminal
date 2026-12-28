@@ -6,7 +6,14 @@
     const fields = byId('record-fields');
     const list = byId('record-list');
     const container = byId('record-blocks');
+    const jump = byId('record-jump');
     const preview = byId('record-preview-dialog');
+    const back = byId('record-preview-back');
+    const codec = window.PPKRecords;
+    const diskFilter = byId('record-filter');
+    const blockLabels = {text:'Абзац', heading:'Заголовок', image:'Иллюстрация', link:'Ссылка', person:'Участник', file:'Файл'};
+    const normalize = codec.norm;
+    const controls = form.elements;
     const notice = byId('record-notice');
     const reload = byId('record-reload');
     const maxImageBytes = 6 * 1024 * 1024;
@@ -40,6 +47,7 @@
     }
     function releaseArticle() {
       article?.blocks.forEach(releaseBlock);
+      window.PPKDossiers.close();
       if (preview.open) preview.close();
     }
     function reset() {
@@ -49,8 +57,8 @@
       active = false; loading = false; saving = false; dirty = false;
       fields.disabled = false;
       form.reset(); form.hidden = true; byId('record-empty').hidden = false;
-      byId('record-search').value = '';
-      list.replaceChildren(); container.replaceChildren(); report();
+      byId('record-search').value = ''; diskFilter.value = '';
+      list.replaceChildren(); container.replaceChildren(); jump.replaceChildren(); report();
     }
     function markChanged() {
       dirty = true;
@@ -62,22 +70,23 @@
     }
     function drawList() {
       list.replaceChildren();
-      const query = byId('record-search').value.trim().toLocaleLowerCase('ru');
+      const query = normalize(byId('record-search').value);
       binToggle.textContent=(bin ? '← Все записи' : 'Корзина · '+records.filter(r=>r.status==='deleted').length);
       binToggle.setAttribute('aria-pressed',String(bin));
       for (const record of records) {
         if ((record.status==='deleted')!==bin) continue;
-        if (![record.command, record.title].some(text => text.toLocaleLowerCase('ru').includes(query))) continue;
+        if (diskFilter.value && !record.meta.disks.includes(diskFilter.value)) continue;
+        if (![record.command, record.title, record.meta.section, ...record.meta.aliases].some(text => normalize(text).includes(query))) continue;
         const pick = button('', () => {
           if (record.id !== article?.id && canReplace()) { report(); edit(record); }
         });
         pick.setAttribute('aria-current', String(article?.id === record.id));
         const label = node('span', undefined, 'record-label');
-        label.append(node('strong', record.command), node('small', record.title));
+        label.append(node('strong', [record.command,...record.meta.aliases].join(' · ')), node('small', record.title));
         pick.append(label, node('span', statusLabels[record.status] || 'Черновик', record.status === 'published' ? 'badge' : 'badge off'));
         list.append(pick);
       }
-      if (!list.childElementCount) list.append(node('p', query ? 'Совпадений нет.' : 'Записей пока нет.', 'empty'));
+      if (!list.childElementCount) list.append(node('p', query || diskFilter.value ? 'Совпадений нет.' : 'Записей пока нет.', 'empty'));
     }
     async function load(target) {
       if (loading) return;
@@ -89,7 +98,7 @@
       try {
         const response = await request('/api/admin/archive');
         if (generation !== current) return;
-        records = response.records;
+        records = response.records.map(record => codec.decode(record));
         active = true;
         report();
         drawList();
@@ -123,24 +132,46 @@
       label.append(field);
       return label;
     }
-    function textField(block, key, label, maxLength, multiline = false) {
+    function textField(block, key, label, maxLength, multiline = false, required = false) {
       const field = node(multiline ? 'textarea' : 'input');
       field.value = block[key] || ''; field.maxLength = maxLength;
-      if (multiline) {
-        field.rows = Math.max(3, Math.min(7, Math.ceil(field.value.length / 90)));
-        field.required = true;
-      }
-      field.addEventListener('input', () => { block[key] = field.value; markChanged(); });
+      field.required = required;
+      if (multiline) field.rows = Math.max(3, Math.min(7, Math.ceil(field.value.length / 90)));
+      field.addEventListener('input', () => {
+        block[key] = field.value;
+        field.setCustomValidity(required && !field.value.trim() ? 'Заполните поле.' : '');
+        markChanged();
+      });
       return labeled(label, field);
     }
     function blockFocus(index) {
       const row = container.children[index];
-      (row?.querySelector('textarea,input') || byId('record-add-text')).focus();
+      (row?.querySelector('label :is(textarea,input,select)') || byId('record-add-text')).focus();
     }
+    function blockSummary(block,index) {
+      const target = block.type === 'link' && records.find(record => record.id === block.target);
+      const summary = (block.name || block.label || target?.title || block.caption || block.alt || block.text || '').trim().replace(/\s+/g,' ');
+      const short = summary.length > 55 ? summary.slice(0,55)+'…' : summary;
+      return (index+1)+'. '+blockLabels[block.type]+(short ? ' · '+short : '');
+    }
+    jump.addEventListener('change', () => {
+      if (!jump.value) return;
+      const index = Number(jump.value);
+      jump.value = '';
+      blockFocus(index);
+      container.children[index].scrollIntoView({block:'center'});
+    });
     function insert(type, index) {
       if (!article || saving) return;
-      if (article.blocks.length >= 128) { report('В записи уже 128 блоков.',true); return; }
-      article.blocks.splice(index, 0, type === 'text' ? {type,text:''} : {type,src:'',caption:'',alt:''});
+      if (article.blocks.length >= 127) {
+        report('Нет места для нового блока. Разделите запись на несколько статей.',true);
+        notice.scrollIntoView({block:'nearest'}); return;
+      }
+      const defaults = {
+        text:{text:''}, heading:{text:''}, image:{src:'',caption:'',alt:''}, link:{target:'',label:''},
+        person:{src:'',name:'',role:'',text:'',lead:false}, file:{src:'',name:'',role:'',text:''}
+      };
+      article.blocks.splice(index, 0, {type,...defaults[type]});
       markChanged(); drawBlocks(); blockFocus(index);
     }
     function move(index, step) {
@@ -153,7 +184,8 @@
     }
     function remove(index) {
       const block = article.blocks[index];
-      if ((block.text || block.src || block.file) && !window.confirm('Удалить этот блок из редактируемой записи?')) return;
+      if ((block.text || block.src || block.file || block.name || block.role || block.target || block.label)
+          && !window.confirm('Удалить этот блок из редактируемой записи?')) return;
       releaseBlock(block); article.blocks.splice(index,1);
       markChanged(); drawBlocks(); blockFocus(Math.min(index,article.blocks.length-1));
     }
@@ -165,36 +197,96 @@
       if (src) img.src = src;
       const fileInput = node('input');
       fileInput.type = 'file'; fileInput.accept = imageTypes.join(',');
-      fileInput.required = !block.file && !src;
+      const optional = block.type !== 'image';
+      fileInput.required = !optional && !block.file && !src;
+      const removeImage = button('Убрать изображение', () => {
+        releaseBlock(block); delete block.file; delete block.localImage; block.src = '';
+        fileInput.value = ''; img.removeAttribute('src'); removeImage.hidden = img.hidden = true;
+        markChanged();
+      },'small');
+      removeImage.hidden = !src;
       fileInput.addEventListener('change', () => {
         const file = fileInput.files[0];
         if (!file) return;
         if (!imageTypes.includes(file.type) || !file.size || file.size > maxImageBytes) {
           fileInput.value = '';
           report('Выберите PNG, JPEG или WebP размером до 6 МиБ.',true);
+          notice.scrollIntoView({block:'nearest'});
           return;
         }
         releaseBlock(block);
         block.file = file; block.localImage = URL.createObjectURL(file);
         fileInput.required = false;
         img.src = block.localImage; img.hidden = false;
+        removeImage.hidden = false;
         markChanged();
       });
-      attachment.append(img, labeled('Файл · PNG, JPEG, WebP до 6 МиБ',fileInput));
-      row.append(attachment, textField(block,'caption','Подпись под изображением',500),
+      const caption = block.type === 'person' ? 'Портрет' : 'Изображение';
+      attachment.append(img, labeled(caption + (optional ? ' по желанию' : '') + ' · PNG, JPEG, WebP до 6 МиБ',fileInput));
+      if (optional) attachment.append(removeImage);
+      row.append(attachment);
+      if (!optional) row.append(textField(block,'caption','Подпись под изображением',500),
         textField(block,'alt','Описание для незрячих читателей',350));
+    }
+    function cardFields(block, row) {
+      const person = block.type === 'person';
+      const names = node('div', undefined, 'record-metadata');
+      names.append(textField(block,'name',person ? 'Имя' : 'Название файла',150,false,true),
+        textField(block,'role',person ? 'Должность' : 'Подзаголовок',150));
+      row.append(names);
+      if (person) {
+        const lead = node('input');
+        lead.type = 'checkbox'; lead.checked = block.lead;
+        lead.addEventListener('change', () => { block.lead = lead.checked; markChanged(); });
+        const label = labeled('Выделить как руководителя',lead);
+        label.className = 'record-check';
+        row.append(label);
+      }
+      imageFields(block,row);
+      row.append(textField(block,'text',person ? 'Досье' : 'Содержание файла',5200,true));
+    }
+    function linkFields(block, row) {
+      const target = node('select');
+      target.required = true;
+      target.add(new Option('Выберите запись…',''));
+      for (const record of records) {
+        if (record.id === article.id || record.status === 'deleted') continue;
+        const state = record.status === 'published' ? '' : ' · '+statusLabels[record.status];
+        target.add(new Option(record.command+' — '+record.title+state,record.id));
+      }
+      target.value = block.target;
+      if (!target.value) target.value = '';
+      const hint = node('small',undefined,'muted');
+      function describeTarget() {
+        const record = records.find(r => r.id === target.value);
+        if (!record) {
+          hint.textContent = block.target ? 'Запись недоступна. Выберите другую.' : 'Сохраните новую запись в черновиках, чтобы она появилась в списке.';
+          return;
+        }
+        hint.textContent = 'Дискеты · ' + record.meta.disks.map(id => codec.disks[id]).join(', ') +
+          (['hidden','draft'].includes(record.status) ? '. Ссылка заработает после публикации.' : '');
+      }
+      target.addEventListener('change', () => { block.target = target.value; describeTarget(); markChanged(); });
+      describeTarget();
+      row.append(labeled('Переход к записи',target), hint, textField(block,'label','Текст ссылки · по умолчанию название записи',150));
     }
     function drawBlocks() {
       container.replaceChildren();
+      jump.replaceChildren(new Option('К блоку…',''));
+      jump.disabled = !article.blocks.length;
       article.blocks.forEach((block,index) => {
         const row = node('section',undefined,'record-block');
+        const option = new Option(blockSummary(block,index),index);
+        jump.add(option);
+        row.addEventListener('change', () => { option.text = blockSummary(block,index); });
         const toolbar = node('div',undefined,'block-toolbar');
-        const heading = node('h4',(index+1) + '. ' + (block.type === 'text' ? 'Абзац' : 'Иллюстрация'));
+        const heading = node('h4',(index+1) + '. ' + blockLabels[block.type]);
         heading.tabIndex = -1;
         const actions = node('div', undefined, 'block-actions');
         const add = node('select');
         add.setAttribute('aria-label','Вставить блок после блока ' + (index+1));
-        for (const [label,value] of [['Вставить ниже…',''],['Абзац','text'],['Иллюстрацию','image']]) add.add(new Option(label,value));
+        add.add(new Option('Вставить ниже…',''));
+        for (const [type,label] of Object.entries(blockLabels)) add.add(new Option(label,type));
         add.addEventListener('change', () => { if (add.value) insert(add.value,index+1); });
         const up = button('↑', () => move(index,-1)), down = button('↓', () => move(index,1));
         up.setAttribute('aria-label','Переместить блок вверх'); down.setAttribute('aria-label','Переместить блок вниз');
@@ -202,19 +294,75 @@
         up.disabled = index === 0; down.disabled = index === article.blocks.length-1;
         actions.append(add,up,down,button('Удалить', () => remove(index),'danger'));
         toolbar.append(heading,actions); row.append(toolbar);
-        if (block.type === 'text') row.append(textField(block,'text','Текст',12000,true));
-        else imageFields(block,row);
+        if (block.type === 'text') row.append(textField(block,'text','Текст',12000,true,true));
+        else if (block.type === 'heading') row.append(textField(block,'text','Заголовок',150,false,true));
+        else if (block.type === 'link') linkFields(block,row);
+        else if (block.type === 'image') imageFields(block,row);
+        else cardFields(block,row);
         container.append(row);
       });
+    }
+    const diskInputs = Object.entries(codec.disks).map(([id,name]) => {
+      diskFilter.add(new Option(name,id));
+      const check = node('input');
+      check.type = 'checkbox'; check.value = id; check.name = 'disk';
+      const label = labeled(name,check);
+      label.className = 'record-check';
+      byId('record-disks').append(label);
+      return check;
+    });
+    for (const [id,label] of Object.entries(codec.themes)) controls.theme.add(new Option(label,id));
+    for (const label of codec.sections) controls.section.add(new Option(label,label));
+    function metadata() {
+      return {
+        disks:diskInputs.filter(input => input.checked).map(input => input.value),
+        section:controls.section.value,
+        theme:controls.theme.value,
+        aliases:controls.aliases.value.split(/[,;]/).map(value => value.trim().normalize('NFC')).filter(Boolean)
+      };
+    }
+    function validateMetadata() {
+      const {aliases,disks} = metadata();
+      diskInputs[0].setCustomValidity(disks.length ? '' : 'Выберите хотя бы одну дискету.');
+      controls.command.setCustomValidity(''); controls.aliases.setCustomValidity('');
+      if (aliases.length > 12) { controls.aliases.setCustomValidity('Можно указать до 12 дополнительных команд.'); return; }
+      const used = new Map(codec.reserved.map(word => [normalize(word),'служебная команда']));
+      for (const record of records) {
+        if (record.id === article.id) continue;
+        const owner = (record.status === 'deleted' ? 'в корзине' : 'запись')+' «'+record.title+'»';
+        for (const word of [record.command,...record.meta.aliases]) used.set(normalize(word),owner);
+      }
+      const words = [controls.command.value.trim().normalize('NFC'), ...aliases];
+      for (const [index,word] of words.entries()) {
+        const key = normalize(word);
+        const field = index ? controls.aliases : controls.command;
+        const format = index ? /^[«»"\p{L}\p{N}]+(?:[ -][«»"\p{L}\p{N}]+)*$/u : /^[\p{L}\p{N}]+(?:[ -][\p{L}\p{N}]+)*$/u;
+        if (word.length > 40 || !format.test(word) || !/[\p{L}\p{N}]/u.test(word)) {
+          field.setCustomValidity('До 40 символов на команду. Используйте буквы, цифры и одиночные пробелы или дефисы между словами.');
+          return;
+        }
+        if (used.has(key)) {
+          field.setCustomValidity('Команда «'+word+'» уже занята ('+used.get(key)+').');
+          return;
+        }
+        used.set(key,'повтор в этой записи');
+      }
     }
     function edit(record) {
       releaseArticle();
       article = record ? structuredClone(record) : {
-        id:crypto.randomUUID(), version:0, status:'draft', command:'',title:'',description:'',blocks:[{type:'text',text:''}]
+        id:crypto.randomUUID(), version:0, status:'draft', command:'',title:'',description:'',blocks:[{type:'text',text:''}],
+        meta:{aliases:[],disks:[diskFilter.value || 'atlas'],section:codec.sections[0],theme:'default'}
       };
       dirty = false;
       form.hidden = false; byId('record-empty').hidden = true;
       for (const name of ['command','title','description']) form.elements[name].value = article[name];
+      for (const check of diskInputs) check.checked = article.meta.disks.includes(check.value);
+      controls.theme.value = article.meta.theme;
+      controls.section.value = article.meta.section;
+      if (!controls.section.value) controls.section.add(new Option(article.meta.section,article.meta.section,false,true));
+      controls.aliases.value = article.meta.aliases.join(', ');
+      validateMetadata();
       form.elements.command.readOnly = builtInIds.has(article.id);
       form.elements.command.title = form.elements.command.readOnly ? 'Встроенная команда терминала.' : '';
       byId('record-heading').textContent = record ? record.title : 'Новая запись';
@@ -231,50 +379,85 @@
       drawBlocks(); drawList();
       if (!record) form.elements.command.focus();
     }
+    function previewImage(body, block) {
+      const src = safeSource(block);
+      if (!src) return;
+      const figure = node('figure'), image = new Image();
+      image.alt = block.alt || ''; image.src = src;
+      figure.append(image);
+      if (block.caption) {
+        const caption=node('figcaption');
+        window.PPKArchiveCaption(caption,block.caption);
+        figure.append(caption);
+      }
+      body.append(figure);
+    }
     function previewArticle() {
       const body = byId('record-preview-body');
-      const title = node('h2', form.elements.title.value || 'Новая запись');
-      title.id = 'record-preview-title'; body.replaceChildren(title);
-      for (const block of article.blocks) {
-        if (block.type === 'text') {
-          if (block.text) body.append(node('p',block.text));
-        } else {
-          const src = safeSource(block);
-          if (!src) continue;
-          const figure = node('figure'), image = new Image();
-          image.alt = block.alt || ''; image.src = src;
-          figure.append(image);
-          if (block.caption) {
-            const caption=node('figcaption');
-            window.PPKArchiveCaption(caption,block.caption);
-            figure.append(caption);
+      const close = byId('record-preview-close');
+      const draft = {...article,title:controls.title.value || 'Новая запись',command:controls.command.value,meta:metadata()};
+      const history = [];
+      const lookup = id => id === draft.id ? draft : records.find(r => r.id === id && r.status !== 'deleted');
+      function show(record,scrollTop = 0) {
+        const title = node('h2', record.title);
+        title.id = 'record-preview-title'; body.replaceChildren(title);
+        preview.dataset.tone = record.meta.theme;
+        back.hidden = !history.length;
+        window.PPKDossiers.render(body,record.blocks,{
+          record, print:previewImage, source:safeSource,
+          resolve(id) {
+            const target = lookup(id);
+            if (!target) return null;
+            return {title:target.title,command:target.command,...target.meta,
+              accessible:target.meta.disks.some(d => record.meta.disks.includes(d))};
+          },
+          navigate(id) {
+            const target = lookup(id);
+            if (!target) return;
+            history.push([record,preview.scrollTop]);
+            show(target);
           }
-          body.append(figure);
-        }
+        });
+        preview.scrollTop = scrollTop;
+        (back.hidden ? close : back).focus({preventScroll:true});
       }
-      preview.showModal(); byId('record-preview-close').focus();
+      back.onclick = () => { if (history.length) show(...history.pop()); };
+      preview.showModal(); show(draft);
     }
+    preview.addEventListener('close', () => {
+      back.onclick = null;
+      byId('record-preview-body').replaceChildren();
+    });
     async function payload(action, current) {
-      const blocks = [];
-      for (const block of article.blocks) {
-        if (block.type === 'text') {
-          blocks.push({type:'text',text:block.text.trim()});
-        } else {
-          if (block.file) {
-            const result = await request('/api/admin/archive/images', undefined, block.file, block.file.type);
-            if (generation !== current) return;
-            block.src = result.src; delete block.file;
-          }
-          blocks.push({type:'image',src:block.src,caption:block.caption.trim(),alt:block.alt.trim()});
+      const record = {
+        id:article.id,version:article.version,action,command:controls.command.value.trim(),
+        title:controls.title.value.trim(),description:controls.description.value.trim(),meta:metadata(),blocks:article.blocks
+      };
+      if (!record.title || !record.description) throw Error('Заполните название и описание записи.');
+      for (const [index,block] of article.blocks.entries()) {
+        if (block.type === 'file' && !block.text.trim() && !block.src && !block.file) {
+          throw Error('Добавьте в файл «'+block.name+'» текст или изображение (блок '+(index+1)+').');
         }
       }
-      return {id:article.id,version:article.version,action,command:form.elements.command.value.trim(),
-        title:form.elements.title.value.trim(),description:form.elements.description.value.trim(),blocks};
+      // Check the encoded size before uploading. A portrait occupies one extra image block.
+      if (article.blocks.some(block => block.file)) {
+        codec.encode({...record,blocks:article.blocks.map(b => b.file ? {...b,src:b.localImage} : b)});
+      }
+      for (const block of article.blocks) {
+        if (!block.file) continue;
+        const result = await request('/api/admin/archive/images', undefined, block.file, block.file.type);
+        if (generation !== current) return;
+        block.src = result.src; delete block.file;
+      }
+      return codec.encode(record);
     }
     async function save(event) {
       event.preventDefault();
       if (saving || !article || bin) return;
-      if (!article.blocks.length) { report('Добавьте в запись абзац или иллюстрацию.',true); return; }
+      if (!article.blocks.length) {
+        report('Добавьте в запись хотя бы один блок.',true);
+        notice.scrollIntoView({block:'nearest'}); return;
+      }
       const current = generation;
       const action = event.submitter?.value === 'publish' ? 'publish' : 'draft';
       saving = true; fields.disabled = true;
@@ -282,15 +465,17 @@
       try {
         const data = await payload(action,current);
         if (generation !== current) return;
-        const {record} = await request('/api/admin/archive',data);
+        const response = await request('/api/admin/archive',data);
         if (generation !== current) return;
+        const record = codec.decode(response.record);
         const index = records.findIndex(item => item.id === record.id);
         if (index === -1) records.push(record); else records[index] = record;
         edit(record);
         report(action === 'publish' ? 'Запись опубликована. ' : 'Черновик сохранён.');
         if (action === 'publish') {
           const link = node('a','Открыть в терминале');
-          link.href = '../terminal/#' + encodeURIComponent(record.id); link.target = '_blank'; link.rel = 'noopener';
+          link.href = '../terminal/?disk=' + encodeURIComponent(record.meta.disks[0]) + '#' + encodeURIComponent(record.id);
+          link.target = '_blank'; link.rel = 'noopener';
           notice.append(link);
           try { const channel = new BroadcastChannel('ppk-archive'); channel.postMessage('published'); channel.close(); } catch {}
         }
@@ -319,8 +504,9 @@
       const current=generation;
       saving=true; fields.disabled=true; report('Обновление…');
       try {
-        const {record}=await request('/api/admin/archive',{action,id:article.id,version:article.version});
+        const response=await request('/api/admin/archive',{action,id:article.id,version:article.version});
         if(current!==generation)return;
+        const record=codec.decode(response.record);
         records=records.map(r=>r.id===record.id?record:r);
         edit(record);
         report(action==='delete'?'Запись в корзине.':action==='hide'?'Запись скрыта.':'Запись восстановлена. '+statusLabels[record.status]+'.');
@@ -336,14 +522,20 @@
     hide.addEventListener('click',()=>changeStatus(['deleted','hidden'].includes(article.status)?'restore':'hide'));
     deleteRecord.addEventListener('click',()=>changeStatus('delete'));
     form.addEventListener('submit',save);
-    for (const name of ['command','title','description']) form.elements[name].addEventListener('input',markChanged);
+    for (const input of [controls.command,controls.title,controls.description,controls.aliases,controls.section,controls.theme,...diskInputs]) {
+      input.addEventListener('input', () => { markChanged(); validateMetadata(); });
+    }
     byId('record-search').addEventListener('input',drawList);
+    diskFilter.addEventListener('change',drawList);
     byId('record-new').addEventListener('click', () => {
       if (!canReplace()) return;
       report(); edit(null);
     });
-    byId('record-add-text').addEventListener('click', () => insert('text',article.blocks.length));
-    byId('record-add-image').addEventListener('click', () => insert('image',article.blocks.length));
+    for (const [type,label] of Object.entries(blockLabels)) {
+      const add = button('+ '+label, () => insert(type,article.blocks.length),'small');
+      add.id = 'record-add-'+type;
+      byId('record-add').append(add);
+    }
     byId('record-preview').addEventListener('click',previewArticle);
     byId('record-preview-close').addEventListener('click', () => preview.close());
     reload.addEventListener('click', () => { if (canReplace()) load(article?.id); });

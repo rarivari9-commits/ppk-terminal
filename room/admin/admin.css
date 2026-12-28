@@ -57,11 +57,18 @@ form{display:grid;gap:17px}.primary{background:var(--ink);color:#f9f7e9;border-c
 .record-sheet{min-width:0;padding:clamp(16px,2.8vw,32px)}
 .record-list{max-height:58vh}
 .record-list button{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:start}
-.record-list .record-label{display:grid;gap:4px}
+.record-list .record-label{display:grid;gap:4px;overflow-wrap:anywhere}
 .record-list strong{font:.93rem/1.3 var(--mono);color:var(--ink)}
 .record-list small{font-size:.77rem;line-height:1.35;color:var(--sub);font-weight:400}
-.record-list .badge{font-size:.66rem}
+.record-list .badge{font-size:.66rem;max-width:9ch;white-space:normal;text-align:center}
+#record-bin{margin-top:12px}
 #record-fields{display:grid;gap:17px;min-width:0;border:0;padding:0;margin:0}
+#record-fields :is(label,section,select,.record-attachment){min-width:0}
+#record-disks{display:flex;flex-wrap:wrap;gap:10px 24px;min-width:0;border:1px solid var(--line);border-radius:5px;margin:0;padding:12px}
+#record-disks legend{font-weight:650;font-size:.86rem;padding:0 6px}
+.record-check{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:500;justify-self:start}
+.record-check input{order:-1;width:17px;height:17px;min-height:auto;accent-color:var(--active);margin:0;cursor:pointer}
+.record-subhead p{font-size:.86rem;margin-top:8px}
 #record-fields textarea{resize:vertical;font:400 .95rem/1.58 "Segoe UI",Arial,sans-serif}
 .record-metadata{display:grid;grid-template-columns:minmax(11ch,.72fr) minmax(15ch,1.3fr);gap:14px}
 .record-metadata input[name=command]{font-family:var(--mono)}
@@ -77,22 +84,25 @@ form{display:grid;gap:17px}.primary{background:var(--ink);color:#f9f7e9;border-c
 .record-attachment{display:grid;grid-template-columns:minmax(90px,130px) minmax(0,1fr);align-items:start;gap:12px}
 .record-attachment img{max-width:100%;height:auto;border-radius:4px;display:block}
 .record-attachment img[hidden]+label{grid-column:1/-1}
+.record-attachment .small{grid-column:1/-1;justify-self:start}
 .record-attachment input[type=file]{font:400 .81rem/1.3 "Segoe UI",Arial,sans-serif}
 .record-add{padding:14px 0}
 .record-save{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:11px 0;z-index:1}
+#record-jump{width:7.3rem;min-height:34px;padding:4px 8px;font-size:.83rem;margin-right:auto}
 #record-notice{margin:0 0 14px;padding:9px 12px;border-left:3px solid var(--active);background:#e9efe5;line-height:1.45;overflow-wrap:anywhere}
 #record-notice[data-error]{border-color:#995020;background:#f8ebd9}.record-sheet #record-reload{margin-bottom:15px}
 #record-notice a{color:var(--active);font-weight:600}
-#record-preview-dialog{width:min(850px,calc(100vw - 20px));padding:0;background:#101d17;color:#b1d6b8;border-color:#587462}
-.preview-toolbar{padding:9px 16px;position:sticky;top:0;background:#1a3025;font:.78rem var(--mono);border-bottom:1px solid #536e54}
-.preview-toolbar button{min-height:30px;color:inherit;border-color:#587462}
+#record-preview-dialog{width:min(850px,calc(100vw - 20px));padding:0;background:var(--screen-bg,#101d17);color:var(--ink);border-color:var(--dim)}
+.preview-toolbar{padding:9px 16px;position:sticky;top:0;z-index:2;background:var(--screen-bg,#101d17);font:.78rem var(--mono);border-bottom:1px solid var(--line)}
+.preview-toolbar button{min-height:30px;color:inherit;border-color:var(--dim)}
+.preview-toolbar button:hover{background:var(--line)}
 #record-preview-body{padding:clamp(14px,4vw,36px);font:1rem/1.6 var(--mono);overflow-wrap:anywhere}
-#record-preview-body h2{color:#d5f3d9;font:bold 1.65rem/1.25 var(--mono);margin:0 0 1.2rem}
+#record-preview-body h2{color:var(--bright);font:bold 1.65rem/1.25 var(--mono);margin:0 0 1.2rem}
 #record-preview-body p{margin:0 0 .85rem;white-space:pre-wrap}
 #record-preview-body figure{margin:1rem 0 1.4rem}
-#record-preview-body img{display:block;width:100%;height:auto}
+#record-preview-body figure img{display:block;width:100%;height:auto}
 #record-preview-body figcaption{font-size:.8rem;margin-top:.4rem}
-@media(min-width:1000px){.archive-split .directory{position:sticky;top:12px}}
+@media(min-width:1000px) and (min-height:610px){.archive-split .directory{position:sticky;top:12px}.record-list{max-height:min(58vh,calc(100dvh - 360px))}}
 @media(max-width:780px){.archive-split{grid-template-columns:1fr}.record-list{max-height:230px}.switcher{gap:7px;flex-wrap:wrap}.switcher button{font-size:.84rem}}
 @media(max-width:500px){.record-metadata{grid-template-columns:1fr}.record-attachment{grid-template-columns:82px minmax(0,1fr)}.record-sheet{padding:14px}.block-toolbar{gap:4px}.block-actions{gap:3px}.block-actions button,.block-actions select{font-size:.7rem}.record-save{gap:6px}.record-save button{padding:5px 8px;font-size:.75rem}}
 

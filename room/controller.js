@@ -40,7 +40,7 @@
   }
   state.tape = Object.hasOwn(tapes,saved.tape) ? saved.tape : null;
   const byArticle = (id) => window.PPK_ARCHIVE?.find(item => item.id === id);
-  const archiveId = id => typeof id === 'string' && /^(?:[a-z][a-z-]{0,40}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.test(id);
+  const archiveId = id => typeof id === 'string' && /^(?:[a-z][a-z0-9_-]{0,63}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.test(id);
   const savedHistory = Array.isArray(saved.history) ? saved.history : [];
   state.history = savedHistory.filter(entry =>
     entry && typeof entry.id === 'string' &&
@@ -188,6 +188,7 @@
     monitorChange(id,note);
   }
 
+  const viadeyl=window.PPKViadeylBridge;
   let terminalFrame=null, terminalOrigin='', terminalUser=null, terminalWait=Promise.resolve(), terminalLoadTimer=0;
   let enteredFullscreen=false, requestedFullscreen=false;
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -261,7 +262,11 @@
     vcr:['Видеомагнитофон','Нажмите · удерживайте','Пауза или воспроизведение · удерживайте, чтобы извлечь кассету'],
     rewind:['Перемотка назад','Нажмите или удерживайте','Нажатие — 10 секунд назад. Удержание — непрерывная перемотка.'],
     forward:['Перемотка вперёд','Нажмите или удерживайте','Нажатие — 10 секунд вперёд. Удержание — непрерывная перемотка.'],
-    terminal:['Терминал','Нажмите','Перейти в архив сервера'],
+    terminal:['Терминал «Виадеил»','Нажмите',()=>{
+      const disk=window.PPKRecords?.disks?.[viadeyl?.disk];
+      return disk?'Открыть дискету «'+disk+'»':'Прочитать записи на дискете';
+    }],
+    floppy:['Дисковод','Нажмите',()=>touchInput?'Сменить дискету Виадеила':'Сменить дискету Виадеила · F2'],
     volume:['Громкость','Нажмите или прокрутите','Повернуть ручку телевизора'],
     tablet:['Планшет','Нажмите','Настройки и история просмотра'],
     evoScreen:['Голограмма EVO-5','Нажмите','Развернуть EVO-NET'],
@@ -400,7 +405,7 @@
     const refreshLabel=opening || $('tip-action').textContent!==action || $('tip-info').textContent!==info || $('tip-name').textContent!==name;
     if(refreshLabel){
       $('tip-name').textContent=name; $('tip-info').textContent=info; $('tip-action').textContent=action;
-      const icons={tv:'tv',volume:'speaker','deck-volume':'speaker',terminal:'terminal',vcr:'vcr',vhsEject:'vcr',vhsPlay:'vcr',rewind:'vcr',forward:'vcr',tablet:'tablet',
+      const icons={tv:'tv',volume:'speaker','deck-volume':'speaker',terminal:'terminal',floppy:'terminal',vcr:'vcr',vhsEject:'vcr',vhsPlay:'vcr',rewind:'vcr',forward:'vcr',tablet:'tablet',
         cabinetLamp:'lantern',cabinetTerminal:'terminal',cabinetNote:'guide',evoScreen:'evo',antennaLeft:'evo',antennaRight:'evo',dataCup:'cup',lampEvo:'lantern',lampLeft:'lantern',lampRight:'lantern',curtains:'curtain',ceilingSwitch:'switch'};
       $('tip-icon').setAttribute('href','#ico-'+(icons[id]||(id.startsWith('evo')||frontKeys.includes(id)?'evo':'tape')));
     }
@@ -703,23 +708,28 @@
     }).catch(()=>{requestedFullscreen=false;});
   }
   const evoFlightTime=()=>state.effects?(scene('getBay')?1280:1630):0;
+  const terminalFlightTime=()=>state.effects?1150:0;
   async function returnToRoom(){
     if(!journey || journey==='returning')return;
     const serial=++journeySerial;
     const previousEvo=!!terminalFrame?.dataset.evo;
+    const previousLocal=viadeyl?.active;
     const reversing=projector.travelling;
-    const retreat=state.effects?Math.max(160,evoFlightTime()*Math.sqrt(projector.progress)):0;
+    const retreat=previousLocal?terminalFlightTime()*Math.sqrt(viadeyl.progress):
+      state.effects?Math.max(160,evoFlightTime()*Math.sqrt(projector.progress)):0;
     journey='returning';
     document.body.classList.add('camera-travel');
-    const back=(previousEvo||reversing)&&
-      projector.travel(terminalFrame||dockedEvo,false,retreat,state.training);
+    if(previousLocal)viadeyl.travel(false,retreat);
+    const back=previousLocal||((previousEvo||reversing)&&
+      projector.travel(terminalFrame||dockedEvo,false,retreat,state.training));
     if(back){
       scene('setSuspended',false);
       window.roomSound?.setAmbient?.(true);
       $('room-canvas').focus({preventScroll:true});
       await scene('setShot',null,retreat);
       if(serial!==journeySerial)return;
-      projector.settle(false);
+      if(previousLocal)viadeyl.settle(false);
+      else projector.settle(false);
     }else await fadeTo(1,state.effects?220:65);
     if(serial!==journeySerial)return;
     if (terminalFrame) {
@@ -730,6 +740,9 @@
         dockUser=terminalUser;visibleDock=false;projector.attach(dockedEvo);
         dockedEvo.id='room-evo-idle';
         dockedEvo.inert=true; dockedEvo.hidden=true;
+      } else if(previousLocal){
+        if(!terminalFrame.dataset.ready)viadeyl.release();
+        else terminalFrame.dataset.owner=ownerKey(terminalUser);
       } else terminalFrame.remove();
       terminalFrame=null; terminalUser=null;
     }
@@ -789,6 +802,12 @@
       if(!terminalFrame.dataset.ready)terminalFrame.dispatchEvent(new Event('evo-ready'));
     } else if (type==='ppk:terminal:hello') {
       const frame=terminalFrame;
+      // Bind the in-frame exit immediately. The local reader only needs
+      // the public name from the room and works without an account server.
+      if(frame===viadeyl?.frame){
+        sendTerminalProfile();
+        return;
+      }
       await terminalWait;
       if (frame===terminalFrame) sendTerminalProfile();
     } else if (type==='ppk:terminal:leave') {
@@ -798,14 +817,29 @@
     }
   }
   async function openTerminal(id, restoring=false, evo=false) {
-    if(journey)return;
+    if(journey||$('disk-panel')?.open)return;
     const serial=beginJourney(evo ? 'enter-evo' : 'boot');
-    const check=new AbortController(), timer=setTimeout(()=>check.abort(),3500);
-    terminalUser=null;
-    terminalWait=window.PPKCollection.checkSession(check.signal)
-      .then(s=>{if(serial===journeySerial)terminalUser=s.user;})
-      .catch(()=>{}).finally(()=>clearTimeout(timer));
-    if (!evo) {
+    const local=!evo&&viadeyl;
+    terminalUser=local?window.PPKCollection.stationUser?.()||null:null;
+    if(!local){
+      const check=new AbortController(), timer=setTimeout(()=>check.abort(),3500);
+      terminalWait=window.PPKCollection.checkSession(check.signal)
+        .then(s=>{if(serial===journeySerial)terminalUser=s.user;})
+        .catch(()=>{}).finally(()=>clearTimeout(timer));
+    }
+    const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=44',location.href);
+    if(archiveId(id))target.hash=id;
+    const resumedLocal=local&&!!viadeyl.frame;
+    if(local){
+      terminalOrigin=target.origin;
+      terminalFrame=viadeyl.connect(target,state.effects);
+      const duration=terminalFlightTime();
+      viadeyl.travel(true,duration);
+      window.roomSound?.setAmbient?.(false,.41);
+      await scene('setShot','terminal',duration);
+      if(serial!==journeySerial)return;
+      viadeyl.settle(true);
+    }else if (!evo) {
       scene('setBoot',true);
       await wait(state.effects?1450:540);
     }
@@ -826,9 +860,7 @@
       if(!confirmed())await fadeTo(1,150);
       if(serial!==journeySerial)return;
       projector.settle(true);
-    }else if(!await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
-    const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=34',location.href);
-    if(archiveId(id))target.hash=id;
+    }else if(!local&&!await pushIntoDarkness(evo?'evoScreen':'terminal',serial))return;
     checkpoint(true);
     scene('setSuspended',true);
     window.roomSound?.setAmbient?.(false);
@@ -837,13 +869,13 @@
       if(serial!==journeySerial)return;
       if(dockedEvo && dockedEvo.dataset.owner!==ownerKey(terminalUser)) releaseEvo();
     }
-    const resume=evo && !!dockedEvo;
-    const frame=resume?dockedEvo:document.createElement('iframe');
-    if(resume){projector.attach(null);dockedEvo=null;visibleDock=false;frame.removeAttribute('tabindex');}
+    const resume=!!local||(evo&&!!dockedEvo);
+    const frame=local?viadeyl.frame:resume?dockedEvo:document.createElement('iframe');
+    if(evo&&resume){projector.attach(null);dockedEvo=null;visibleDock=false;frame.removeAttribute('tabindex');}
     if(evo)frame.dataset.evo='1';
-    frame.hidden=false; frame.inert=false;
+    frame.hidden=false;frame.inert=!!local;
     frame.id='room-terminal-screen';
-    frame.title=evo?'EVO-5 · Сеть конвоиров':'Терминал Виадеила';
+    frame.title=evo?'EVO-5 · Сеть конвоиров':'Терминал «Виадеил»';
     if(!resume){frame.allow='autoplay'; frame.src=target.href;}
     terminalFrame=frame; terminalOrigin=target.origin; journey='terminal';
     if(!restoring) {
@@ -857,10 +889,14 @@
       clearTimeout(terminalLoadTimer);
       fadeTo(0,state.effects?290:0);
       frame.dataset.ready='1';
+      if(local)viadeyl.ready(resumedLocal&&archiveId(id)?id:null);
       frame.focus({preventScroll:true});
       if(evo)frame.contentWindow.focus();
     }
-    if(resume){sendTerminalProfile();if(frame.dataset.ready){ready();return;}}
+    if(local){
+      if(resumedLocal)sendTerminalProfile();
+      if(frame.dataset.ready){ready();return;}
+    }else if(resume){sendTerminalProfile();if(frame.dataset.ready){ready();return;}}
     // A cold font download may complete after the interactive graph is ready.
     if(evo)frame.addEventListener('evo-ready',ready,{once:true});
     frame.addEventListener('load',ready,{once:true});
@@ -1146,7 +1182,7 @@
     sound(state.evoAccepted?(immediate?'evoAccept':'evoInsert'):(immediate?'evoKey':'evoEject'));
   }
   function activate(id,physical=false) {
-    if (journey || panel || !canInteract(id) || !labelFor(id)) return;
+    if (journey || panel || $('disk-panel')?.open || !canInteract(id) || !labelFor(id)) return;
     finishWind();
     gesture();
     const menu=$('object-menu'); if (menu) menu.open=false;
@@ -1205,6 +1241,7 @@
       else if (!loading) {sound('vhs-pause');video.pause();}
     } else if (id==='tablet') {sound('tablet');openTablet();}
     else if (id==='terminal') {sound('terminal');openTerminal();}
+    else if (id==='floppy') {sound('history');window.dispatchEvent(new Event('ppk:disk-open'));}
   }
   function waitForSavedPicture(){
     // A metadata event updates currentTime before the browser has decoded the
@@ -1273,7 +1310,7 @@
       if(missingPicture)notice('Не удалось прочитать видеокассету',true);
       if (!state.hideWelcome) welcomeTimer=setTimeout(()=>{
         welcomeDue=true;
-        if (!panel && !journey && !window.PPKCabinet?.isOpen() && !window.PPKCollection?.isOpen()) openWelcome();
+        if (!panel && !journey && !$('disk-panel')?.open && !window.PPKCabinet?.isOpen() && !window.PPKCollection?.isOpen()) openWelcome();
       },2400);
     }catch{window.roomLoadFailed();}
   }
@@ -1312,6 +1349,7 @@
     window.addEventListener('ppk:collection-changed',event=>{
       dockUser=event.detail.user;
       if(dockedEvo && dockedEvo.dataset.owner!==ownerKey(dockUser)){releaseEvo();syncDock();}
+      if(viadeyl?.frame&&!viadeyl.active&&viadeyl.frame.dataset.owner!==ownerKey(dockUser))viadeyl.release();
       if(!terminalFrame)return;
       terminalUser=event.detail.user;
       sendTerminalProfile();
@@ -1429,7 +1467,7 @@
       if (!event.currentTarget.open) hover(null);
     });
     document.addEventListener('keydown',(event)=>{
-      if(!sceneReady)return;
+      if(!sceneReady||$('disk-panel')?.open)return;
       if (journey && journey!=='terminal' && (event.key==='Escape' || event.key==='ArrowDown')){
         event.preventDefault();returnToRoom();return;
       }
@@ -1462,6 +1500,7 @@
       ++journeySerial;journey=null;clearEvoReturn();
       projector.settle(false);syncDock();
       if (terminalFrame) {
+        if(viadeyl?.active)viadeyl.release();
         clearTimeout(terminalLoadTimer); terminalFrame.remove(); terminalFrame=null; terminalUser=null;
       }
       requestedFullscreen=enteredFullscreen=false;
@@ -1473,6 +1512,6 @@
       finishDismissal();
     });
   }
-  window.roomGame={canInteract,changeMonitor,hover,press,release,cancel,activate,eject,ready,changeVolume,changeDeckVolume,radioNotice:notice,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || window.PPKRadio.busy() || !!(panel || journey || window.PPKCollection?.isOpen())};
+  window.roomGame={canInteract,changeMonitor,hover,press,release,cancel,activate,eject,ready,changeVolume,changeDeckVolume,radioNotice:notice,changeAntenna,getAntenna:id=>antennas.includes(id)?state[id]:0,restoreEnvironment,blocked:()=>!sceneReady || window.PPKRadio.busy() || !!(panel || journey || $('disk-panel')?.open || window.PPKCollection?.isOpen())};
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',bind,{once:true}); else bind();
 })();

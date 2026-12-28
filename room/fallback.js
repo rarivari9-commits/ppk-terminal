@@ -297,6 +297,12 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     if(id && id!=='evoScreen' && requestedBay)setBay(false,true);
     const from=inBay&&!shot&&!shotMove?bayFraming:view;
     if(shotMove){const old=shotMove;clearTimeout(old.timer);shotMove=null;old.resolve();}
+    // The phone shortcut works even when the terminal was off camera. Land
+    // on its screen instead of panning back to the TV on the way out.
+    if(!id&&shot==='terminal'&&vw<vh*.92&&!inBay){
+      panCenter=layout.terminalScreen[0]+layout.terminalScreen[2]/2;
+      updateView();
+    }
     shot=id;
     if(!duration||!effects||suspended||document.hidden){intakeAngle=Number(id==='intake');view=targetView(id);refresh();return Promise.resolve();}
     return new Promise(resolve=>{
@@ -1184,7 +1190,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       const push=Math.max(1+1.35*k,x/(344*from.scale));
       ctx.translate(x,y);ctx.scale(push,push);
       ctx.translate(-from.x+47.57*from.scale,-from.y-530.44*from.scale);
-      drawHome(t,from);
+      drawHome(t,from,(1-mix)*(1-cabinetPan));
       ctx.restore();
     }
     const dissolve=timing.track((k-.9)/.10);
@@ -1267,12 +1273,14 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     projectLens(x+lerp((px-tileW/2)*scale,(bayLens[0]-629.22)*w/811,dissolve),
       y+lerp((py-tileH/2)*scale,(bayLens[1]-402.23)*w/811,dissolve),lerp(.32*from.scale/overview.scale,1,k),k);
   }
+  let glassPainted=false;
   function paint(t){
+    glassPainted=false;
     if(cabinet.active()||cabinet.busy()){
       ctx.setTransform(dpr,0,0,dpr,0,0);
-      if(cabinet.paint(t,effects,k=>paintRoom(t,k)))return;
-    }
-    paintRoom(t);
+      if(!cabinet.paint(t,effects,k=>paintRoom(t,k)))paintRoom(t);
+    }else paintRoom(t);
+    if(!glassPainted)window.PPKViadeylBridge?.hide();
   }
   function paintRoom(t,cabinetPan=0) {
     if(!ctx)return;
@@ -1544,19 +1552,48 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       ctx.restore();
     }
   }
-  function drawHome(t,framing) {
+  const floppyBox=[951,574,143,23];
+  const glassPoints=[[955,436],[1127,442],[1126,561],[955,551]];
+  const tubeQuad=new Float64Array(8);
+  function drawDrive(t,visibility){
+    const bridge=window.PPKViadeylBridge;
+    if(bridge?.frame){
+      // Include the additional camera translation in the station sweep.
+      const m=ctx.getTransform();
+      for(let i=0;i<4;i++){
+        const [x,y]=glassPoints[i];
+        tubeQuad[2*i]=currentBounds.left+(m.a*x+m.c*y+m.e)/dpr;
+        tubeQuad[2*i+1]=currentBounds.top+(m.b*x+m.d*y+m.f)/dpr;
+      }
+      bridge.project(tubeQuad,t,visibility);
+      glassPainted=true;
+    }
+    if(!onDesk(...floppyBox))return;
+    ctx.save();ctx.transform(1,.062,0,1,floppyBox[0],floppyBox[1]);
+    ctx.globalAlpha*=mediaLight(true);
+    ctx.fillStyle='#35362d';rounded([0,0,143,14],1.6);ctx.fill();
+    ctx.fillStyle='#060b0a';ctx.fillRect(10,3,111,8);
+    ctx.fillStyle='#363931';ctx.fillRect(14,6,103,3);
+    ctx.fillStyle=bridge?.diskColor||'#9a8d70';ctx.fillRect(22,6,48,2.5);
+    ctx.fillStyle='#b8ae91';ctx.fillRect(126,4,13,6);
+    if(bridge?.frame||bridge?.reading){
+      ctx.globalAlpha=1;ctx.fillStyle=bridge.reading?'#ffbe71':'#955734';ctx.fillRect(3,5,4,2);
+    }
+    ctx.restore();
+  }
+  function drawHome(t,framing,visibility) {
     ctx.translate(framing.x, framing.y);
     ctx.scale(framing.scale, framing.scale);
     advanceEnvironment(t);drawHeaterTrim();
     for(let i=travel.length-1;i>=0;i--)if(t>=travel[i].start+travel[i].duration)travel.splice(i,1);
     if(effects&&curtainAmount<.995)snow(t);
-    drawScreen(t);drawTuner();drawTapes(t,lastState);drawRadio();drawAudio();
+    drawScreen(t);drawDrive(t,visibility);drawTuner();drawTapes(t,lastState);drawRadio();drawAudio();
     const selectedBox=homeBox(selected);
     if (selectedBox && selected !== inserted && !focused && !keys.includes(selected) &&
         selected!=='radio'&&!deckAreas[selected]&&selected!=='audio3') {
       const [x,y,w,h] = selectedBox;
       ctx.save();
-      if(selected==='tv'||selected==='volume'||selected==='vcr'||vhs.faces.includes(selected)||
+      if(selected==='tv'||selected==='volume'||selected==='vcr'||selected==='floppy'||vhs.faces.includes(selected)||
           tapeNames.includes(selected)||tableAudio.includes(selected))ctx.globalAlpha*=mediaLight(true);
       if(selected==='curtains' && curtainAmount>.02){
         const a=layout.anchors.curtains;rounded([a[0]-7,a[1]-21,14,42],6);ctx.clip();
@@ -1591,6 +1628,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function homeBox(id){
     if(!id || id==='evo')return null;
+    if(id==='floppy')return floppyBox;
     if(deckAreas[id])return deckBox(id);
     if(id==='dataCup'&&tracked())return accepted?null:[-125,620,138,28];
     return accepted && stationControls.includes(id)?layout.acceptedPartObjects?.[id]:objects[id];
@@ -1632,6 +1670,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     }
     const x = (e.clientX-currentBounds.left-view.x)/view.scale;
     const y = (e.clientY-currentBounds.top-view.y)/view.scale;
+    const [left,top,width,height]=floppyBox;
+    const pad=(e.pointerType==='touch'?10:3)/view.scale;
+    if(x>=left-pad&&x<=left+width+pad&&y>=top-pad&&y<=top+height+pad)return 'floppy';
     for(const id of tableAudio){
       const [l,t,w,h]=objects[id];
       if(x>=l&&x<=l+w&&y>=t-4&&y<=t+h+5&&window.roomGame.canInteract(id))return id;
@@ -1802,6 +1843,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   },{passive:false});
   return {
     refreshEvo:refresh,
+    refreshTerminal:refresh,
     refreshRadio(){if(!cabinet.active())refresh();},
     anchor(id) {
       if(cabinet.active()||cabinet.busy()){
@@ -1815,7 +1857,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       }
       const r=homeBox(id);if(!r)return;
       const center=[r[0]+r[2]/2,r[1]+r[3]/2];
-      const p=id==='vcr'?[604,605]:id==='curtains'&&accepted?[719,231]:
+      const p=id==='vcr'?[604,605]:id==='terminal'?[1041,498]:id==='curtains'&&accepted?[719,231]:
         id==='radio'?[188,552]:id==='dataCup'&&tracked()?center:
         (accepted&&layout.acceptedPartAnchors?.[id])||layout.anchors?.[id]||center;
       return [currentBounds.left+view.x+p[0]*view.scale,currentBounds.top+view.y+p[1]*view.scale];

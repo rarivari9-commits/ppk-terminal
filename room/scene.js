@@ -1184,7 +1184,18 @@ function makeProps(T, scene) {
     bootStarted=performance.now()/1000;lastBootFrame=-1;
   }
   for(let k=0;k<8;k++) body(terminal,.594,.65,-.06+k*.037,.01,.33,.019,.005,bezel);
-  body(terminal,-.15,.113,.402,.726,.062,.012,.005,graphite);body(terminal,-.15,.12,.411,.53,.014,.008,.002,ink);
+  // The slot sits above the tallest row of keys. It has a separate pick
+  // target and a recessed opening with the lip of the loaded disk showing.
+  const floppy=register('floppy',0,0,0,terminal.rotation.y);
+  floppy.position.copy(terminal.localToWorld(new T.Vector3(-.15,.184,.396)));
+  body(floppy,0,0,-.013,.726,.079,.049,.008,graphite);
+  body(floppy,-.032,0,.012,.552,.037,.005,.004,ink);
+  body(floppy,-.032,-.004,.017,.527,.015,.006,.003,dark);
+  const diskLabel=m(0x8dcfba);
+  diskLabel.userData.roomIndicator=true;
+  body(floppy,-.117,-.004,.022,.261,.012,.004,.001,diskLabel);
+  body(floppy,.292,0,.017,.079,.034,.018,.004,light);
+  const driveLight=body(floppy,-.333,.003,.013,.022,.011,.005,.001,glow(0x261b12));
   const keyboard=new T.Group();terminal.add(keyboard);keyboard.position.set(.006,.066,.653);keyboard.rotation.x=.094;
   body(keyboard,0,0,0,1.22,.104,.45,.036,aged);body(keyboard,0,.052,0,1.145,.012,.369,.009,bezel);
   const rows=['1234567890-','ЙЦУКЕНГШЩЗХ','ФЫВАПРОЛДЖ','ЯЧСМИТЬБЮ'];
@@ -1626,7 +1637,19 @@ function makeProps(T, scene) {
   spill.color.setRGB(.49,.90,.84);spill.position.set(-.77,1.91,.63);scene.add(spill);
   const phosphorSample=[.49,.90,.84,2.35,0,0];
   const termSpill=new T.PointLight(0x8eb389,0,1.3,2);scene.add(termSpill);termSpill.position.set(1.16,1.57,.28);
+  let mountedDisk;
   function update(time,effects=true,video=null){
+    if(!booting){
+      const bridge=window.PPKViadeylBridge;
+      const powered=!!bridge?.frame;
+      if(bridge&&mountedDisk!==bridge.disk){
+        diskLabel.color.set(bridge.diskColor);
+        mountedDisk=bridge.disk;
+      }
+      termSpill.intensity=powered?.046:0;
+      bootLed.material.color.setHex(powered?0x78a590:0x26312a);
+      driveLight.material.color.setHex(bridge?.reading?0xffbe71:powered?0x955734:0x261b12);
+    }
     switches.update(applyStroke);
     audioTransport();
     if(radioFace.update())deckMap.needsUpdate=true;
@@ -1845,6 +1868,11 @@ function startInteractiveRoom() {
   }
   function getHit(x,y,pointerType) {
     if(game.blocked() || bayMove || cabinetMove) return null;
+    if(!bayOpen&&!cabinetOpen){
+      const [left,top,right,bottom]=bounds('floppy');
+      const pad=pointerType==='touch'?10:3;
+      if(x>=left-pad&&x<=right+pad&&y>=top-pad&&y<=bottom+pad)return 'floppy';
+    }
     const knob=!bayOpen&&!cabinetOpen&&bounds('volume');
     if(knob){
       const pad=pointerType==='touch'?Math.max(3,(42-Math.min(knob[2]-knob[0],knob[3]-knob[1]))/2):3;
@@ -2012,6 +2040,20 @@ function startInteractiveRoom() {
     boxes[id]=local;
   }
   const anchorPoint=new T.Vector3();
+  const tubeCorner=new T.Vector3(), tubeQuad=new Float64Array(8);
+  function projectTerminal(now){
+    const bridge=window.PPKViadeylBridge;
+    if(!bridge?.frame)return;
+    const glass=props.terminalScreen;
+    for(let i=0;i<4;i++){
+      tubeCorner.set(i===0||i===3?-.43:.43,i<2?.286:-.286,0)
+        .applyMatrix4(glass.matrixWorld).project(camera);
+      if(tubeCorner.z < -1 || tubeCorner.z > 1){bridge.hide();return;}
+      tubeQuad[2*i]=(tubeCorner.x+1)*innerWidth*.5;
+      tubeQuad[2*i+1]=(1-tubeCorner.y)*innerHeight*.5;
+    }
+    bridge.project(tubeQuad,now);
+  }
   function bounds(id) {
     if(!objects[id]?.visible || !boxes[id])return null;
     const rect=canvas.getBoundingClientRect(), box=boxes[id];
@@ -2313,6 +2355,10 @@ function startInteractiveRoom() {
   }
   let intakeAngle=0;
   function setShot(id,duration=0) {
+    if(!id&&shot?.id==='terminal'&&camera.aspect<.92&&!bayOpen&&!cabinetOpen){
+      yaw=props.terminalScreen.getWorldPosition(axis).x-framing.x;
+      pan.set(0,0);
+    }
     if(shot?.finish)shot.finish();
     return new Promise(finish=>{
       shot={...rail(Math.max(0,duration)),id,finish,fromIntake:intakeAngle};
@@ -2560,6 +2606,7 @@ function startInteractiveRoom() {
     updateRoom(time,effects,camera); props.update?.(time,effects,video);
     renderer.toneMappingExposure=updateRoom.exposure;
     try {renderer.render(scene,camera);} catch {useBakedRoom();return;}
+    projectTerminal(now);
     if(!started)sampleAfter=performance.now()+2000;
     started=true;
     if(pendingPresentation){pendingPresentation.resolve();pendingPresentation=null;}
@@ -2567,6 +2614,7 @@ function startInteractiveRoom() {
   const api = {
     setVideo,insert,setTracking,setBay,getBay:()=>bayOpen,setEvo,
     refreshEvo(){changed=true;schedule();},
+    refreshTerminal(){changed=true;schedule();},
     refreshRadio(shadow=false){if(shadow)renderer.shadowMap.needsUpdate=true;if(!cabinetOpen){changed=true;schedule();}},
     setCabinet,getCabinet:()=>cabinetOpen,setCabinetContent,
     present(){
