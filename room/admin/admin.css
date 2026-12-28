@@ -179,3 +179,61 @@ button:disabled{cursor:default}
  .ev-load{--enter:16px}
  @keyframes ev-open{from{transform:translateX(var(--enter,-16px));opacity:.4}}
 }
+
+/* The print in the editor is drawn by the same label maker as the desk. */
+#disk-open{display:inline-flex;align-items:center;gap:6px;color:var(--active);padding-inline:10px}
+#record-disks{max-height:14rem;overflow:auto}
+#record-disks .record-check{overflow-wrap:anywhere;max-width:100%}
+#record-disks .record-check input{flex:none}
+#record-filter{min-width:0}
+#disk-editor{
+  --gutter:clamp(14px,2.1vw,24px);
+  width:min(820px,calc(100vw - 24px));max-width:none;max-height:95dvh;padding:0;
+  overflow:auto;overscroll-behavior:contain;
+}
+#disk-form{display:block}
+.disk-top,.disk-footer{display:flex;align-items:center;justify-content:space-between;padding:14px var(--gutter);gap:10px}
+.disk-top{border-bottom:1px solid var(--line)}
+#disk-heading{margin:0;font-size:1.55rem}
+#disk-fields{margin:0;border:0;padding:16px var(--gutter) 20px;min-width:0}
+.disk-pick,.disk-pair,.disk-colors,.disk-columns{display:grid;gap:12px;min-width:0}
+.disk-pick{grid-template-columns:minmax(0,1fr) auto}
+#disk-select{font-weight:600}
+.disk-columns{margin-top:16px;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:var(--gutter)}
+.disk-appearance,.disk-contents{display:grid;align-content:start;min-width:0;gap:12px}
+#disk-preview{
+  display:grid;place-items:center;padding:14px;border:1px solid #16322a;border-radius:6px;
+  background:linear-gradient(#c0cfa810 1px,transparent 1px) center / 20px 20px,
+    linear-gradient(90deg,#c0cfa810 1px,transparent 1px) center / 20px 20px,
+    radial-gradient(ellipse at 38% 36%,#374e47,#1a302b 78%);
+}
+#disk-preview canvas{display:block;width:auto;height:clamp(155px,24vh,240px);max-width:100%;object-fit:contain;filter:drop-shadow(3px 6px 5px #0006)}
+#disk-fields label{min-width:0;gap:5px}
+.disk-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.disk-colors{grid-template-columns:1fr 1fr 1.65fr}
+#disk-fields input[type=color]{padding:3px;cursor:pointer}
+#disk-fields input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+#disk-fields input[type=color]::-webkit-color-swatch{border:0;border-radius:2px}
+.disk-contents{align-content:stretch;grid-template-rows:auto auto 1fr auto}
+#disk-records{overflow:auto;min-height:0;height:0;min-block-size:100%;border-block:1px solid var(--line)}
+#disk-records label{display:flex;align-items:center;gap:10px;padding:10px 8px;cursor:pointer;border-bottom:1px solid #e6e2d6}
+#disk-records label:last-child{border-bottom:none}
+#disk-records label:hover{background:#eeeadd}
+#disk-records label:has(:checked){background:#e6ede1}
+#disk-records input{width:17px;height:17px;min-height:auto;accent-color:var(--active);margin:0;flex:none;cursor:pointer}
+#disk-records span{display:grid;gap:3px;overflow-wrap:anywhere}
+#disk-records small{font:400 .78rem/1.35 var(--mono);color:var(--sub)}
+.disk-help,#disk-status{font-size:.82rem;line-height:1.4;color:var(--sub);overflow-wrap:anywhere}
+.disk-footer{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line)}
+#disk-status{flex:1}
+#disk-status[data-error]{color:#8b341e}
+#disk-publish:disabled{cursor:default}
+@media(max-width:680px){
+  .disk-columns{grid-template-columns:1fr}
+  #disk-preview canvas{height:145px}
+  .disk-pair,.disk-colors{gap:8px}
+  .disk-contents{grid-template-rows:auto auto min(36dvh,310px) auto}
+  .disk-footer{flex-wrap:wrap}
+  #disk-status:not(:empty){flex-basis:100%}
+  #disk-publish{flex:auto;font-size:.86rem}
+}

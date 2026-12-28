@@ -45,7 +45,7 @@
     seen.add(src);queue.push(src);pump();
   }
   function archiveURL(src) {
-    if(/^(?:archive-(?:map|mosaic)|world-0[2-8])\.webp$/.test(src))
+    if(/^(?:archive-(?:map|mosaic)|world-0[2-8]|frau-dert)\.webp$/.test(src))
       return window.PPK_TERMINAL_ASSETS?.[src] || here('media/'+src);
     try {
       const url=new URL(src);
@@ -59,7 +59,7 @@
     if(!enabled || !Array.isArray(records))return;
     for(const record of records) {
       if(!Array.isArray(record?.blocks) || hidden.includes(record.id))continue;
-      for(const block of record.blocks)if(block?.type==='image')enqueue(archiveURL(block.src));
+      for(const block of record.blocks)if(block?.type==='image'&&(record.id!=='map'||block.src!=='archive-map.webp'))enqueue(archiveURL(block.src));
     }
   }
   async function published() {
@@ -115,7 +115,7 @@
     }
     if(device!=='evo')archive(window.PPK_ARCHIVE);
     // Standalone terminals already refresh this feed as they start.
-    if(!device && window.PPK_COLLECTION_API)published();
+    if(!device && window.PPK_COLLECTION_API && !window.PPKDiskDrive)published();
   }
   function stop() {
     enabled=false;queue.length=0;pixels=0;

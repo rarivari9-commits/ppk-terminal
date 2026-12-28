@@ -60,6 +60,12 @@
     const fallback = icon(block.type === 'person' ? 'portrait' : 'folder');
     if (src) {
       const img = photo(block, src, false);
+      // Frame the two sitters independently. Opening either dossier
+      // always shows the complete, unmodified family illustration.
+      if(block.src==='frau-dert.webp'){
+        const left=block.subject==='violet';
+        img.style.cssText='width:270%;height:auto;max-width:none;inset:auto;top:'+(left?'-27%':'-25%')+';left:'+(left?'-8%':'-98%');
+      }
       img.onerror = () => frame.replaceChildren(fallback);
       frame.append(img);
     } else frame.append(fallback);

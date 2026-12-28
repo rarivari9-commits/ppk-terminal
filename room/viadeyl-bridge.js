@@ -3,15 +3,15 @@
 (() => {
   'use strict';
   let glass, frame, flight, active=false, progress=0, disk='atlas', origin;
-  const labels=new Map([['atlas','#8dcfba'],['industry','#e3b56c'],['bestiary','#a3b8df']]);
+  window.PPKRecords.restore();
   let activityTimer=0, warming=false;
   const validDisk=id=>typeof id==='string' && Object.hasOwn(window.PPKRecords.disks,id);
   try {
     const saved=localStorage.getItem('ppk.viadeyl.disk.v1');
     if(validDisk(saved))disk=saved;
   } catch {}
-  const last=new Float64Array(8), quad=new Float64Array(8);
-  let lastWidth=0,lastHeight=0,lastBlend=-1,lastOpacity=-1;
+  const last=new Float64Array(8);
+  let lastWidth=0,lastHeight=0,lastOpacity=-1,lastMask=-1;
   function post(message){
     frame?.contentWindow?.postMessage(message,origin==='null'?'*':origin);
   }
@@ -43,7 +43,7 @@
       frame.src=url.href;
       glass.append(wait,frame);
       document.body.append(glass);
-      lastBlend=-1;
+      lastMask=lastOpacity=-1;
     }
     glass.classList.toggle('still',!effects);
     return frame;
@@ -67,12 +67,11 @@
   function settle(open){
     if(!frame)return;
     active=open;flight=null;warming=false;progress=Number(open);
-    lastBlend=-1;
+    lastOpacity=-1;
     glass.dataset.mode=open?'open':'desk';
     if(open){
       glass.style.visibility='visible';
       glass.style.removeProperty('transform');
-      glass.style.removeProperty('border-radius');
       glass.style.removeProperty('opacity');
     }else{
       frame.id='room-viadeyl-idle';
@@ -104,18 +103,15 @@
       const p=flight.duration?Math.min(1,Math.max(0,(now-flight.start)/flight.duration)):1;
       progress=flight.from+(flight.to-flight.from)*p;
     }
-    const t=Math.max(0,Math.min(1,(progress-.115)/.885));
-    const k=t*t*(3-2*t);
-    // Blend the projected corners over most of the dolly to avoid a late surge.
+    // The projected raster stays on the tube. Only the camera moves;
+    // its end pose already maps this rectangle to the whole viewport.
+    const [x0,y0,x1,y1,x2,y2,x3,y3]=corners;
+    const coverage=Math.min(1,Math.hypot(x1-x0,y1-y0)/w);
     const warm=warming?Math.min(1,progress*5):1;
-    const opacity=(.79+.21*k)*visibility*warm*warm*(3-2*warm);
-    let dirty=lastWidth!==w||lastHeight!==h||lastBlend!==k||lastOpacity!==opacity;
-    for(let i=0;i<8;i++){
-      const target=i%2?(i>3?h:0):(i===2||i===4?w:0);
-      quad[i]=corners[i]+(target-corners[i])*k;
-      if(Math.abs(quad[i]-last[i])>.035)dirty=true;
-    }
-    const [x0,y0,x1,y1,x2,y2,x3,y3]=quad;
+    const glow=.88+.12*coverage*coverage*(3-2*coverage);
+    const opacity=Math.round(1000*glow*visibility*warm*warm*(3-2*warm))*.001;
+    let dirty=lastWidth!==w||lastHeight!==h||lastOpacity!==opacity;
+    for(let i=0;i<8&&!dirty;i++)dirty=Math.abs(corners[i]-last[i])>.035;
     if(!active && (Math.max(x0,x1,x2,x3)<0||Math.min(x0,x1,x2,x3)>w||
        Math.max(y0,y1,y2,y3)<0||Math.min(y0,y1,y2,y3)>h)){hide();return;}
     if(!dirty&&glass.style.visibility!=='hidden')return;
@@ -127,12 +123,15 @@
     const matrix=[(x1-x0+g*x1)/w,(y1-y0+g*y1)/w,0,g/w,
       (x3-x0+l*x3)/h,(y3-y0+l*y3)/h,0,l/h,0,0,1,0,x0,y0,0,1];
     glass.style.transform='matrix3d('+matrix.join(',')+')';
-    if(lastBlend!==k){
-      glass.style.borderRadius=(5.4*(1-k))+'% / '+(8*(1-k))+'%';
+    // Fade the edge treatment out as the glass fills the field of view.
+    const mask=Math.max(0,Math.round((coverage-.72)*360)/10);
+    if(lastMask!==mask){
+      glass.style.maskSize=(100+mask)+'% '+(100+mask)+'%';
+      lastMask=mask;
     }
-    if(lastOpacity!==opacity||lastBlend!==k)glass.style.opacity=String(opacity);
+    if(lastOpacity!==opacity)glass.style.opacity=String(opacity);
     if(glass.style.visibility!=='visible')glass.style.visibility='visible';
-    last.set(quad);lastBlend=k;lastWidth=w;lastHeight=h;lastOpacity=opacity;
+    last.set(corners);lastWidth=w;lastHeight=h;lastOpacity=opacity;
   }
   window.addEventListener('ppk:disk-change',event=>{
     const id=event.detail?.id;
@@ -150,6 +149,6 @@
     connect,travel,settle,ready,project,hide,release,
     get frame(){return frame;},get active(){return active;},
     get progress(){return progress;},get disk(){return disk;},
-    get diskColor(){return labels.get(disk)||'#bdb499';},get reading(){return !!activityTimer;}
+    get diskColor(){return window.PPKRecords.volumes.find(v=>v.id===disk)?.foil||'#bdb499';},get reading(){return !!activityTimer;}
   });
 })();

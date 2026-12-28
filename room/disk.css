@@ -1,11 +1,8 @@
-.drive-shortcut{position:fixed;left:50%;bottom:16px;z-index:5;transform:translateX(-50%);background:#10241f;color:#bcf3dc;padding:10px 15px}
-.drive-shortcut:not(:focus-visible){width:1px;height:1px;padding:0;pointer-events:none;opacity:0}
-body.disk-focus #scene-container .room-touch-nav,body.disk-focus .drive-shortcut{display:none!important}
+/* The drawer itself is the control. Mobile tutorial shortcuts disappear
+   while the camera is inside a device, and outside training altogether. */
+body.disk-focus #scene-container .room-touch-nav,
+body:not(.room-training) #scene-container .room-touch-nav{display:none!important}
 body.disk-focus #evo-projection,body.disk-focus #hud-tablet{pointer-events:none}
-.rack-caption:not([hidden]){position:absolute;bottom:max(3vh,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:7;display:flex;align-items:center;width:max-content;max-width:96vw;color:#e3ddc9;background:#140f0bdf;border:1px solid #dcb98745;border-radius:4px;box-shadow:0 6px 24px #0005;font:clamp(11px,1.05vw,15px)/1.3 monospace;pointer-events:none}
-.rack-caption button{font:inherit;white-space:nowrap;pointer-events:auto;background:none;border:0;border-right:1px solid #dcb98745;min-height:44px;color:#f2c88a;cursor:pointer}
-.rack-caption button,.rack-caption span{padding:8px clamp(8px,1.2vw,20px)}
-.rack-caption button:is(:hover,:focus-visible){background:#e2af7022}
 @media(pointer:coarse) and (hover:none) and (max-width:470px){
  .room-touch-nav .disk-touch{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:#0b211eee;min-height:40px;flex-direction:row;padding:7px 12px;border:1px solid #8ce2ca52;border-radius:5px}
 }

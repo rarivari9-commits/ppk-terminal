@@ -482,6 +482,10 @@ window.PPK_ARCHIVE = [
       },
       {
         "type": "text",
+        "text": "@viadeyl/1 {\"type\":\"link\",\"target\":\"504fce6e-ca92-45f1-b7ae-2582f775d91e\",\"label\":\"\"}"
+      },
+      {
+        "type": "text",
         "text": "@viadeyl/1 {\"type\":\"heading\",\"text\":\"Остров Забытой Надежды\"}"
       },
       {
@@ -941,6 +945,54 @@ window.PPK_ARCHIVE = [
       {
         "type": "text",
         "text": "@viadeyl/1 {\"type\":\"link\",\"target\":\"5842ece7-3e7a-4cba-ad5a-a6a3f24c5d81\",\"label\":\"\"}"
+      },
+      {
+        "type": "text",
+        "text": "@viadeyl/1 {\"type\":\"link\",\"target\":\"map\",\"label\":\"\"}"
+      }
+    ]
+  },
+  {
+    "id": "504fce6e-ca92-45f1-b7ae-2582f775d91e",
+    "command": "фрау дэрт",
+    "title": "Фрау Дэрт",
+    "description": "Перевалочный пункт на пересечении трёх дорог",
+    "blocks": [
+      {
+        "type": "text",
+        "text": "@viadeyl/1 {\"type\":\"meta\",\"disks\":[\"atlas\"],\"revision\":0,\"aliases\":[\"фд\",\"фрау\",\"фрау дерт\"],\"theme\":\"default\",\"section\":\"Перевалочные пункты\"}"
+      },
+      {
+        "type": "text",
+        "text": "Здесь сходятся три дороги. Если ехать от завода «Ульм», на развилке у Фрау Дэрт можно свернуть к Метеорологам или продолжить путь в Чайнотаун."
+      },
+      {
+        "type": "text",
+        "text": "Перевалочным пунктом управляют Ричард Хиггинс и его дочь Вайолет."
+      },
+      {
+        "type": "text",
+        "text": "@viadeyl/1 {\"type\":\"person\",\"name\":\"Ричард Хиггинс\",\"role\":\"Глава Фрау Дэрт\",\"text\":\"Руководит перевалочным пунктом вместе с дочерью Вайолет.\",\"lead\":true,\"photo\":\"frau-dert.webp\",\"subject\":\"richard\"}"
+      },
+      {
+        "type": "text",
+        "text": "@viadeyl/1 {\"type\":\"person\",\"name\":\"Вайолет\",\"role\":\"Руководство Фрау Дэрт\",\"text\":\"Дочь Ричарда Хиггинса. Вместе с отцом управляет Фрау Дэрт.\",\"lead\":true,\"photo\":\"frau-dert.webp\",\"subject\":\"violet\"}"
+      },
+      {
+        "type": "text",
+        "text": "@viadeyl/1 {\"type\":\"heading\",\"text\":\"От развилки\"}"
+      },
+      {
+        "type": "text",
+        "text": "@viadeyl/1 {\"type\":\"link\",\"target\":\"65ca4fd4-f396-49fd-8a50-c570e2d09e44\",\"label\":\"\"}"
+      },
+      {
+        "type": "text",
+        "text": "@viadeyl/1 {\"type\":\"link\",\"target\":\"8dd30480-91eb-4bae-b97b-a241c89d76c6\",\"label\":\"\"}"
+      },
+      {
+        "type": "text",
+        "text": "@viadeyl/1 {\"type\":\"link\",\"target\":\"89c064f8-e60a-432a-a66d-1a314671e86c\",\"label\":\"\"}"
       },
       {
         "type": "text",

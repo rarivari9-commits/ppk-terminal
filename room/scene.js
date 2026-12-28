@@ -608,12 +608,13 @@ function makeEnvironment(T, scene) {
     f.receiveShadow=heart.receiveShadow=false;
     const light=new T.PointLight(0xffa34c,2.95*s*s,range,2);
     light.position.set(x,base+.23*s,z+.025);scene.add(light);
-    if(id==='cabinetLamp'){
-      // The lantern is stationary. Bake its six small depth faces once,
-      // outside the glass chimney, then only modulate the wick intensity.
+    if(id==='cabinetLamp'||id==='lampRight'){
+      // Cache the stationary wick's shadow outside the glass chimney.
+      // Moving media invalidate the desk lamp separately from its flicker.
       light.castShadow=true;
       const shadow=light.shadow;
-      shadow.mapSize.set(192,192);
+      const size=id==='lampRight'?256:192;
+      shadow.mapSize.set(size,size);
       shadow.camera.near=.17;shadow.camera.far=range;shadow.camera.updateProjectionMatrix();
       shadow.bias=-.0006;shadow.normalBias=.003;
       shadow.autoUpdate=false;shadow.needsUpdate=true;
@@ -834,6 +835,7 @@ function makeEnvironment(T, scene) {
   // Public environment controls are shared by the live renderer and offline baker.
   const drapes=window.makeRoomCurtains?.(T,scene);
   if(drapes)roomControls.curtains=drapes.object;
+  update.deskShadow=lamps.find(lamp=>lamp.id==='lampRight').light.shadow;
   update.objects=roomControls;
   update.shelfPower={value:ceilingLevel};
   update.moving=()=>!!ceiling.motion||!!drapes?.moving||lamps.some(lamp=>!!lamp.motion);
@@ -1740,6 +1742,7 @@ function startInteractiveRoom() {
   let changed=true;
   let pendingPresentation=null;
   let effects=true, hovered=null, inserted=null, video=null, videoMat=null, videoMap=null;
+  let diskShadowStep=-1,diskShadowPage=-1;
   let down=null, yaw=0, prev=0, time=0, started=false, antennaShadowAt=0;
   const pan = new T.Vector2(), target = new T.Vector3();
   for(const [id, group] of subjects) {
@@ -1811,6 +1814,12 @@ function startInteractiveRoom() {
     changed=true;
     camera.updateProjectionMatrix();
     if(!started) {camera.position.set(framing.eyeX,framing.eyeY,framing.eyeZ);target.copy(homeAim);camera.lookAt(target);}
+    else if(shot?.id==='terminal'&&!shot.finish){
+      // A phone can rotate while the room render loop is suspended.
+      // Rebase the return rail on the new glass aperture before leaving.
+      updateView(performance.now(),0,true);
+      camera.updateMatrixWorld(true);
+    }
   }
   resize();
   const observer=new ResizeObserver(resize);observer.observe(canvas);
@@ -1829,7 +1838,7 @@ function startInteractiveRoom() {
   // The narrow phase is still the actual surface, including its buttons.
   // Cache a conservative local envelope, transform only its eight corners
   // per pointer sample. Articulated parts extend beyond their initial pose.
-  const cells=Object.keys(window.PPKRecords.disks).map(id=>'disk-'+id);
+  const cells=['disk-prev','disk-next','disk-0','disk-1','disk-2'];
   const enclosures=new Map(), pickBox=new T.Box3(), candidates=[], hits=[];
   for(const root of new Set([...pickRoots,...bayPickRoots,...cabinetRoots])){
 
@@ -1857,8 +1866,10 @@ function startInteractiveRoom() {
       let nearest='disk-close',distance=Infinity;
       const pad=pointerType==='touch'?7:2;
       for(const id of cells){
-        const [l,t,r,b]=bounds(id);
+        const rect=bounds(id);if(!rect)continue;
+        const [l,t,r,b]=rect;
         if(x<l-pad||x>r+pad||y<t-pad||y>b+pad)continue;
+        if(id==='disk-prev'||id==='disk-next')return id;
         const d=Math.abs(2*x-l-r);
         if(d<distance){nearest=id;distance=d;}
       }
@@ -2058,12 +2069,16 @@ function startInteractiveRoom() {
   }
   const anchorPoint=new T.Vector3();
   const tubeCorner=new T.Vector3(), tubeQuad=new Float64Array(8);
+  // Largest viewport-shaped raster within the curved corners. Fit the
+  // camera to this same physical aperture, including portrait screens.
+  const crtHalfHeight=()=>Math.min(.267,.404/camera.aspect);
   function projectTerminal(now){
     const bridge=window.PPKViadeylBridge;
     if(!bridge?.frame)return;
     const glass=props.terminalScreen;
+    const h=crtHalfHeight(),w=h*camera.aspect;
     for(let i=0;i<4;i++){
-      tubeCorner.set(i===0||i===3?-.43:.43,i<2?.286:-.286,0)
+      tubeCorner.set(i===0||i===3?-w:w,i<2?h:-h,0)
         .applyMatrix4(glass.matrixWorld).project(camera);
       if(tubeCorner.z < -1 || tubeCorner.z > 1){bridge.hide();return;}
       tubeQuad[2*i]=(tubeCorner.x+1)*innerWidth*.5;
@@ -2364,9 +2379,9 @@ function startInteractiveRoom() {
     // The projected panel faces the viewer. Keep approaching it on this
     // bearing even if the click came from the desk, or between two stations.
     const facing=shot.bearing;
-    const halfHeight=id==='tv'?.40:id==='evoScreen'?Math.max(.395,.73/camera.aspect):.31;
+    const halfHeight=id==='terminal'?crtHalfHeight():1.13*(id==='tv'?.40:Math.max(.395,.73/camera.aspect));
     const distance=halfHeight/Math.tan(T.MathUtils.degToRad(camera.fov/2));
-    goalEye.copy(goalAim).addScaledVector(facing,distance*1.13);
+    goalEye.copy(goalAim).addScaledVector(facing,distance);
   }
   function setShot(id,duration=0) {
     if(!id&&(shot?.id==='terminal'||shot?.id==='disks')&&camera.aspect<.92&&!bayOpen&&!cabinetOpen){
@@ -2610,7 +2625,15 @@ function startInteractiveRoom() {
       if(portable.includes(id)&&!travel[id]&&id!==inserted)
         o.position.y=homes[id].y+(effects?levels[id]*.032:0);
     }
-    props.disk.update(drive.state(now));
+    const media=drive.state(now);
+    props.disk.update(media);
+    // Keep resting shadows cached. Sample the mechanical travel, not the
+    // pointer or flame animation. Force a clean final pose after seating.
+    const step=media.next?1+Math.round(media.progress*24):media.flip?30+Math.round(media.flip*3):0;
+    if(step!==diskShadowStep||media.page!==diskShadowPage){
+      diskShadowPage=media.page;diskShadowStep=step;
+      updateRoom.deskShadow.needsUpdate=renderer.shadowMap.needsUpdate=true;
+    }
     updateDeck(now);
     advanceEvo(now);
     if(video){updateTitle();updateCaptions();}

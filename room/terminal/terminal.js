@@ -16,8 +16,11 @@
   const root=document.documentElement;
   const params=new URLSearchParams(location.search);
   const embedded=parent!==window;
+  if(embedded && params.has('docked'))root.dataset.console='';
   let docked=embedded && params.get('docked')==='1';
-  let disk=Object.hasOwn(R.disks,params.get('disk'))?params.get('disk'):'atlas';
+  R.restore();
+  let selectedDisk=params.get('disk')||'atlas';
+  let disk=Object.hasOwn(R.disks,selectedDisk)?selectedDisk:'atlas';
   let all=window.PPK_ARCHIVE.filter(r=>!withdrawn.includes(r.id)).map(R.decode);
   let records, byId, byCommand, pins=[];
   const mounted=record=>record.meta.disks.includes(disk);
@@ -77,8 +80,8 @@
     $('operator').textContent=p.guest?'гость':p.name;
     document.body.classList.toggle('quiet',reduced());
     document.body.classList.toggle('reduced-effects',reduced());
-    stepAway.classList.toggle('compact',!p.training && embedded);
-    stepAway.hidden=false;
+    stepAway.hidden=embedded&&!p.training;
+    document.querySelector('.statusline .keys').hidden=stepAway.hidden;
     if (!sound) sound=window.PPKTerminalSound.mount({enabled:p.sound&&!docked,volume:p.volume,assetURL:media});
     else {sound.setVolume(p.volume);sound.setEnabled(p.sound&&!docked);}
     updateOrb();
@@ -102,7 +105,7 @@
     byCommand=new Map(all.map(r=>[R.norm(r.command),r]));
     for(const r of all)for(const alt of r.meta.aliases)if(!byCommand.has(R.norm(alt)))byCommand.set(R.norm(alt),r);
     const number=Object.keys(R.disks).indexOf(disk)+1;
-    $('disk-label').textContent='0'+number+' / '+R.disks[disk];
+    $('disk-label').textContent=String(number).padStart(2,'0')+' / '+R.disks[disk];
     pins=[];
     try{
       const data=JSON.parse(localStorage.getItem(pinKey()));
@@ -170,7 +173,7 @@
     if(example&&mounted(example)&&R.norm(example.command)==='чайнотаун'){
       entry.append(element('p','media-note','Для перехода к месту введите его название или сокращение, например «Чайнотаун» или «ЧТ».'));
     }
-    entry.append(element('p','media-note','Другие дискеты лежат в картотеке справа от терминала.'));
+    if(profile?.training)entry.append(element('p','media-note','Другие дискеты лежат в картотеке справа от терминала.'));
   }
   function showPicture(entry, block, record, first) {
     const src = window.PPKPictures.archiveURL(block.src);
@@ -183,8 +186,7 @@
     const warm=window.PPKPictures.ready(src);
     image.decoding=warm?'sync':'async';
     image.loading=first||warm?'eager':'lazy';
-    if (isMap) { image.width=948; image.height=1600; }
-    else if (block.src==='archive-mosaic.webp') { image.width=2048; image.height=824; }
+    if (block.src==='archive-mosaic.webp') { image.width=2048; image.height=824; }
     else if (/^world-0[2-8]\.webp$/.test(block.src)) {
       image.width=block.src==='world-06.webp'?1280:2048;
       image.height=block.src==='world-06.webp'?720:915;
@@ -196,8 +198,13 @@
       frame.type='button';
       frame.classList.add('read-image');
       frame.setAttribute('aria-label','Развернуть маршрутную карту');
-      frame.addEventListener('click',()=>openMap(src,image.alt));
+      frame.setAttribute('aria-haspopup','dialog');
+      frame.addEventListener('click',island.open);
+      island.preview(frame);
       caption.append(element('span','','Развернуть ↗'));
+      figure.append(frame,caption);
+      entry.append(figure);
+      return;
     }
     image.addEventListener('error',()=>{
       frame.hidden=true;
@@ -243,10 +250,10 @@
     }
     const tone=page.entry.dataset.theme||'default';
     if(root.dataset.tone!==tone)root.dataset.tone=tone;
-    back.hidden=!previous;
-    $('reader-source').hidden=!!previous;
+    back.hidden=!previous&&!page.fromMap;
+    $('reader-source').hidden=!back.hidden;
     $('reader-source').textContent=page.id==='@help'?R.disks[disk]:'> '+(r?.command||'');
-    $('reader-parent').textContent=previous?.entry?.querySelector('h2')?.textContent||'Назад';
+    $('reader-parent').textContent=page.fromMap?'Маршрутная карта':previous?.entry?.querySelector('h2')?.textContent||'Назад';
     pages.replaceChildren(page.entry);
     for(const pin of pages.querySelectorAll('[data-pin]'))markPin(pin);
     if(!reader.open)reader.showModal();
@@ -254,18 +261,18 @@
     focus.focus({preventScroll:true});
     pages.scrollTop=page.scroll;
   }
-  function navigate(id){
+  function navigate(id,fromMap=false){
     if(!ready||leaving||docked||modal.open||dossiers.isOpen()||(id!=='@help'&&!byId.has(id)))return;
     if(trail.length){
       const current=trail.at(-1);
       current.scroll=pages.scrollTop;
       current.focus=pages.contains(document.activeElement)?document.activeElement:null;
     }
-    const index=trail.findIndex(p=>p.id===id);
+    const index=fromMap?-1:trail.findIndex(p=>p.id===id);
     if(index>=0)trail.length=index+1;
     else{
       if(trail.length>=16)trail.shift();
-      trail.push({id,scroll:0});
+      trail.push({id,scroll:0,fromMap});
       const record=byId.get(id);
       if(record&&mounted(record))session.record(record.id,record.title);
     }
@@ -279,8 +286,10 @@
     queueColor();
   }
   function goBack(){
-    if(trail.length<=1){closeReader();return;}
-    trail.pop();showPage();sound?.confirm();
+    const restoreMap=trail.at(-1)?.fromMap&&selected('map');
+    if(trail.length<=1)closeReader();
+    else{trail.pop();showPage();if(!restoreMap)sound?.confirm();}
+    if(restoreMap)island.open();
   }
   back.addEventListener('click',goBack);
   $('reader-close').addEventListener('click',closeReader);
@@ -311,15 +320,24 @@
   output.addEventListener('load',queueColor,true);
   output.addEventListener('error',queueColor,true);
   new ResizeObserver(queueColor).observe(output);
-  function openMap(src,alt) {
-    const image=$('map-image'); image.src=src; image.alt=alt;
-    modal.querySelector('.map-pan').classList.remove('full');$('map-scale').textContent='1:1';
-    modal.showModal();$('map-close').focus({preventScroll:true});
-    sound?.confirm();
-  }
+  const island=window.PPKIslandMap({
+    find(id,name){
+      const record=byId.get(id)||byCommand.get(R.norm(name));
+      return record&&mounted(record)?record:null;
+    },
+    read(id){
+      if(!byId.has(id)||!mounted(byId.get(id)))return;
+      modal.close();
+      navigate(id,true);
+    },
+    confirm:()=>sound?.confirm()
+  });
   function updateCatalog(incoming,hiddenIds=[]) {
     if (!incoming.every(r=>typeof r?.command==='string' && typeof r.id==='string' &&
         typeof r.title==='string' && typeof r.description==='string' && Array.isArray(r.blocks))) return;
+    const prior=R.volumes, was=disk;
+    incoming=R.prepare(incoming);
+    disk=Object.hasOwn(R.disks,selectedDisk)?selectedDisk:'atlas';
     const hidden=new Set(hiddenIds);
     const next=incoming.filter(r=>!hidden.has(r.id)).map(R.decode);
     const missing=window.PPK_ARCHIVE.filter(r=>!next.some(v=>v.id===r.id)).map(r=>r.id);
@@ -327,7 +345,7 @@
     // The full published list is authoritative, even after a deletion.
     const rank=new Map(window.PPK_ARCHIVE.map((r,i)=>[r.id,i]));
     next.sort((a,b)=>(rank.get(a.id)??10000)-(rank.get(b.id)??10000));
-    if(JSON.stringify(next)===JSON.stringify(all))return;
+    if(prior===R.volumes&&disk===was&&JSON.stringify(next)===JSON.stringify(all))return;
     const previous=byId;
     all=next;index();
     const changed=new Set();
@@ -341,6 +359,7 @@
       return id==='@help'||changed.has(id)||byId.get(id)?.blocks.some(b=>b.type==='link'&&changed.has(b.target));
     }
     if(!selected('map')&&modal.open)modal.close();
+    else island.refresh();
     if(reader.open){
       // A publication can remove a page while its attachment is open.
       // Keep scroll position but never retain data from a withdrawn page.
@@ -372,12 +391,19 @@
     output.scrollTop=offset;queueColor();
   }
   index();
-  let feed=window.PPKArchiveFeed.connect(updateCatalog);
+  function connectArchive(){
+    if(embedded)try{
+      if(parent.PPKDiskDrive?.subscribe)return parent.PPKDiskDrive.subscribe(updateCatalog);
+    }catch{}
+    return window.PPKArchiveFeed.connect(updateCatalog);
+  }
+  let feed=connectArchive();
+  window.addEventListener('pagehide',e=>{if(!e.persisted)feed?.close();});
   function setReaderIdle(idle){
     if(idle){
       feed?.close();feed=null;
     }else if(!feed){
-      feed=window.PPKArchiveFeed.connect(updateCatalog);
+      feed=connectArchive();
       if(requested)feed?.refresh().then(readRequest);
     }
   }
@@ -490,13 +516,6 @@
     const item=event.target.closest('[data-page]');
     if(item)navigate(item.dataset.page);
   });
-  $('map-close').addEventListener('click',()=>modal.close());
-  $('map-scale').addEventListener('click',()=>{
-    const pan=modal.querySelector('.map-pan'),full=pan.classList.toggle('full');
-    $('map-scale').textContent=full?'Вписать':'1:1';
-    if(!full)pan.scrollTo(0,0);
-  });
-  modal.addEventListener('click',event=>{if(event.target===modal)modal.close();});
   document.addEventListener('visibilitychange',updateOrb);
   motion.addEventListener('change',()=>{document.body.classList.toggle('quiet',reduced());updateOrb();});
   window.addEventListener('ppk:terminal-profile',e=>updateProfile(e.detail));
@@ -517,8 +536,10 @@
       sound?.setEnabled(!docked && profile?.sound);
       if(docked)input.blur();else{readRequest();focusInput();}
       updateOrb();
-    }else if(data?.type==='ppk:viadeyl:disk' && docked && Object.hasOwn(R.disks,data.id) && data.id!==disk){
-      disk=data.id;requested='';
+    }else if(data?.type==='ppk:viadeyl:disk' && docked && typeof data.id==='string' && data.id!==selectedDisk){
+      R.restore();
+      selectedDisk=data.id;
+      disk=Object.hasOwn(R.disks,data.id)?data.id:'atlas';requested='';
       history.length=historyIndex=0;draft=input.value='';
       clear();index();
     }else if(data?.type==='ppk:viadeyl:open' && typeof data.id==='string'){

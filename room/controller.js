@@ -285,7 +285,7 @@
     tape1:[tapes.tape1,'Нажмите','Вставить видеокассету в приёмник'],
     tape2:[tapes.tape2,'Нажмите','Вставить видеокассету в приёмник']
   };
-  const labelFor=id=>id?.startsWith('disk-')?[window.PPKRecords.disks[id.slice(5)]||'К столу']:Object.hasOwn(labels,id)?labels[id]:window.PPKCabinet?.label(id);
+  const labelFor=id=>id?.startsWith('disk-')?[drive.label(id.slice(5))||'']:Object.hasOwn(labels,id)?labels[id]:window.PPKCabinet?.label(id);
   const isCabinetPart=id=>typeof id==='string' && id.startsWith('cabinet');
   // Anchor the readout beyond the object's silhouette. Keep the volume dial
   // clear even when a different piece of equipment is under the pointer.
@@ -600,6 +600,7 @@
   function drawSettings() {
     syncFullscreen();
     $('set-training').checked=state.training;
+    document.body.classList.toggle('room-training',state.training);
     $('set-sound').checked=state.sound;
     $('set-effects').checked=state.effects;
     const quick=$('sound-toggle');
@@ -832,7 +833,7 @@
         .then(s=>{if(serial===journeySerial)terminalUser=s.user;})
         .catch(()=>{}).finally(()=>clearTimeout(timer));
     }
-    const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=45',location.href);
+    const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=46',location.href);
     if(archiveId(id))target.hash=id;
     const resumedLocal=local&&!!viadeyl.frame;
     if(local){

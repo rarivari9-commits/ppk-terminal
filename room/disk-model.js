@@ -45,6 +45,21 @@
       for(let j=0;j<2;j++){
         c.beginPath();c.moveTo(-24,-8);c.lineTo(24,-8);c.lineTo(10,-22);c.stroke();c.rotate(pi);
       }
+    }else if(id==='star'){
+      c.beginPath();
+      for(let j=0;j<10;j++){
+        const r=j%2?14:32,a=j*pi/5;
+        c.lineTo(r*Math.sin(a),-r*Math.cos(a));
+      }
+      c.closePath();c.fill();
+    }else if(id==='archive'){
+      c.strokeRect(-22,-7,44,28);c.strokeRect(-26,-20,52,13);
+      c.beginPath();c.moveTo(-6,2);c.lineTo(6,2);c.stroke();
+    }else if(id==='signal'){
+      c.beginPath();c.arc(0,0,6,0,2*pi);c.fill();
+      for(const side of [0,pi])for(const r of [17,30]){
+        c.beginPath();c.arc(0,0,r,side-.85,side+.85);c.stroke();
+      }
     }else{
       for(let j=-3;j<=3;j+=2){
         c.beginPath();c.ellipse(j*8,-23+Math.abs(j)*4,6,9,j*.2,0,2*pi);c.fill();
@@ -53,7 +68,15 @@
     }
     c.restore();
   }
-  function diskFace(v,index){
+  function foilInk(foil){
+    const n=parseInt(foil.slice(1),16);
+    return (n>>16)*.21+(n>>8&255)*.72+(n&255)*.07<132?'#fff9e0':'#192627';
+  }
+  function diskFace(v){
+    // Reuse the grain plates across volumes instead of replaying thousands
+    // of tiny paint commands in the middle of a magazine change.
+    brushed??=paint(294,225,c=>grain(c,57032,1350,294,225));
+    specks??=paint(atlasW,atlasH,c=>grain(c,98268,4900,atlasW,atlasH));
     return paint(atlasW,atlasH,c=>{
       c.beginPath();c.moveTo(12,0);c.lineTo(510,0);c.lineTo(568,58);c.lineTo(568,597);
       c.quadraticCurveTo(568,608,557,608);c.lineTo(11,608);c.quadraticCurveTo(0,608,0,597);
@@ -66,7 +89,7 @@
       rect(c,55,-18,426,258,10,'#121b1c');rect(c,60,-15,417,252,9,'#263134');
       rect(c,62,-8,403,240,6,'#161f21');rect(c,173,-8,303,244,10,'#0f1414');
       rect(c,176,-8,300,239,9,ramp(c,['#777e80','#e3e3da','#a7aaa6','#858c89','#c9ccbf','#999d9c'],184,0,472,120));
-      grain(c,57032,1350,294,225,179);
+      c.drawImage(brushed,179,0);
       rect(c,179,0,294,3,1,'#eeeae8');rect(c,181,224,288,4,1,'#d7d4ca');
       rect(c,376,18,70,192,6,'#f3ede0');rect(c,375,16,70,192,5,'#464845');
       rect(c,378,18,65,188,4,ramp(c,['#121920','#292b30','#12181c'],378,20,440,20));
@@ -84,56 +107,102 @@
       rect(c,66,249,436,378,11,'#152020');
       rect(c,73,256,422,365,6,ramp(c,['#e7e5cd','#d8d5be','#c9c4aa'],100,273,350,582));
       rect(c,73,256,422,57,[6,6,0,0],v.foil);
-      letters(c,'ВИАДЕИЛ',91,286,30,ink,205);
-      letters(c,'3.5″  1.44 МБ',475,286,21,ink,159,'right');
-      emblem(c,v.id,135,388,48,ink);
-      letters(c,v.name,202,372,48,ink,277,'left','sans-serif');
-      letters(c,v.note,204,417,27,'#525e53',258);
+      letters(c,'ВИАДЕИЛ',91,286,30,foilInk(v.foil),205);
+      letters(c,'3.5″  1.44 МБ',475,286,21,foilInk(v.foil),159,'right');
+      // The short phosphor inlays and the paper have different afterglow.
+      for(const x of [36,523]){
+        rect(c,x-4,274,17,177,7,'#162322');
+        rect(c,x,279,9,167,4,v.foil);
+        rect(c,x+2,281,4,162,2,'#fffddf88');
+      }
+      emblem(c,v.icon||v.id,135,388,48,ink);
+      const split=v.name.length>=11&&v.name.match(/^(.{4,9}) (.{3,10})$/);
+      if(split){
+        letters(c,split[1],202,344,36,ink,278,'left','sans-serif');
+        letters(c,split[2],202,383,36,ink,278,'left','sans-serif');
+      }else letters(c,v.name,202,v.note?370:386,48,ink,277,'left','sans-serif');
+      letters(c,v.note||'',204,425,28,'#374439',274);
       for(let i=0;i<4;i++)rect(c,87,461+i*31,391,1.8,0,'#2e525757');
       rect(c,90,469,69,46,3,ink);
       letters(c,v.serial,124,493,38,'#f4efd8',56,'center');
       for(let x=177;x<325;x+=7)rect(c,x,477,1+(x*x%5),32,0,'#303a3c');
       letters(c,'А / '+v.serial,478,493,24,ink,117,'right');
       rect(c,73,563,422,45,0,v.foil);
-      grain(c,index+98268,4900,568,608);
+      c.drawImage(specks,0,0);
     });
   }
-  let cached;
-  function faces(){
-    if(!cached)cached=Object.fromEntries(volumes.map((v,i)=>[v.id,diskFace(v,i)]));
-    return cached;
+  // Keep at most two trays of prints. A cross-tray swap visits both
+  // in quick succession while the old disk is returned to its pocket.
+  const prints=new Map();
+  let brushed,specks;
+  function faces(page=volumes){
+    return Object.fromEntries(page.map(v=>{
+      const key=JSON.stringify([v.id,v.name,v.note,v.serial,v.foil,v.plastic,v.icon]);
+      const face=prints.get(key)||diskFace(v);
+      prints.delete(key);prints.set(key,face);
+      if(prints.size>6)prints.delete(prints.keys().next().value);
+      return [v.id,face];
+    }));
   }
   const W=1792,H=1280, stride=592;
-  function sheet(T){
-    const labels=faces();
-    const tex=new T.CanvasTexture(paint(W,H,c=>{
-      c.fillStyle='#192020';c.fillRect(0,0,W,H);
-      volumes.forEach((v,i)=>{
-        c.save();c.translate(i*stride,0);
-        c.drawImage(labels[v.id],8,8);
-        // Engraving on the dark spring plate is visible only in an empty slot.
-        rect(c,8,632,568,576,16,ramp(c,['#1f2624','#434941','#1d2525'],8,632,8,1208));
-        for(let k=0;k<8;k++){
-          for(let n=0;n<2;n++){
-            rect(c,54+k*62,665+n*415,26,94,12,'#666960');
-            rect(c,54+k*62,662+n*415,26,94,12,'#101819');
-          }
+  function printStock(T){
+    const map=new T.CanvasTexture(paint(W,H,()=>{}));
+    const emissiveMap=new T.CanvasTexture(paint(W/2,H/2,()=>{}));
+    for(const tex of [map,emissiveMap]){
+      tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+    }
+    const c=map.image.getContext('2d'),glow=emissiveMap.image.getContext('2d');
+    glow.scale(.5,.5);
+    function expose(x,y,w,h,alpha){
+      glow.globalAlpha=alpha;
+      glow.drawImage(map.image,x,y,w,h,x,y,w,h);
+    }
+    c.fillStyle='#192020';c.fillRect(0,0,W,H);
+    for(let i=0;i<3;i++){
+      c.save();c.translate(i*stride,0);
+      // A bare stamped steel pocket, identical when empty or unassigned.
+      rect(c,8,632,568,576,16,ramp(c,['#1f2624','#434941','#1d2525'],8,632,8,1208));
+      for(let k=0;k<8;k++){
+        for(let n=0;n<2;n++){
+          rect(c,54+k*62,665+n*415,26,94,12,'#666960');
+          rect(c,54+k*62,662+n*415,26,94,12,'#101819');
         }
-        rect(c,39,791,506,255,12,'#161c1a');
-        rect(c,44,796,496,245,8,'#2d3533');
-        rect(c,62,816,460,12,0,v.foil);
-        letters(c,'В ДИСКОВОДЕ',292,906,48,v.foil,421,'center');
-        letters(c,v.name+(i===0?' ОСТРОВА':''),292,985,38,'#d7daca',430,'center');
-        grain(c,829+i,1400,568,576,8,632);
-        rect(c,8,1216,568,52,2,v.foil);
-        letters(c,v.serial,292,1245,48,'#182729',160,'center');
-        for(const x of [44,400])for(let n=0;n<8;n++)
-          rect(c,x+18*n,1234,3,16,0,'#1c2a2777');
-        c.restore();
-      });
-    }));
-    tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
-    return tex;
+      }
+      rect(c,39,791,506,255,12,'#161c1a');
+      rect(c,44,796,496,245,8,'#2d3533');
+      for(const x of [97,456]){
+        rect(c,x,827,32,188,12,'#586059');
+        rect(c,x,823,32,188,12,'#1b2423');
+      }
+      rect(c,236,801,112,178,11,'#181f1e');
+      rect(c,246,798,92,168,9,ramp(c,['#333b38','#73796e','#3d4846','#828679'],246,798,246,966));
+      grain(c,829+i,1400,568,576,8,632);
+      c.restore();
+    }
+    function refill(page){
+      const labels=faces(page);
+      c.fillStyle='#192020';c.fillRect(0,0,W,625);c.fillRect(0,1210,W,H-1210);
+      glow.globalAlpha=1;glow.fillStyle='#000';glow.fillRect(0,0,W,H);
+      for(let i=0;i<page.length;i++){
+        const v=page[i],dx=i*stride+8;
+        c.drawImage(labels[v.id],dx,8);
+        rect(c,dx,1216,568,52,2,v.foil);
+        letters(c,v.serial,dx+284,1245,48,foilInk(v.foil),160,'center');
+        for(const x of [36,392])for(let n=0;n<8;n++)
+          rect(c,dx+x+18*n,1234,3,16,0,'#1c2a2777');
+      }
+      // Finish the atlas before sampling it to avoid a full canvas copy
+      // between every pair of exposures on GPU-backed 2D contexts.
+      for(let i=0;i<page.length;i++){
+        const dx=i*stride+8;
+        expose(dx+73,264,422,56,.56);
+        expose(dx+73,320,422,212,.51);
+        expose(dx+34,285,13,170,1);expose(dx+521,285,13,170,1);
+        expose(dx,1216,568,52,.35);
+      }
+      map.needsUpdate=emissiveMap.needsUpdate=true;
+    }
+    return {map,emissiveMap,refill};
   }
 
   function build({T,scene,terminal,register,mesh}){
@@ -145,10 +214,12 @@
     const drive=register('floppy',0,0,0,terminal.rotation.y);
     drive.position.copy(terminal.localToWorld(V(-.125,.183,.394)));
     const paintMat=new T.MeshStandardMaterial({roughness:.72,metalness:.1,vertexColors:true});
-    const printMat=new T.MeshStandardMaterial({map:sheet(T),roughness:.71,metalness:.035});
+    const {map,emissiveMap,refill}=printStock(T);
+    const printMat=new T.MeshStandardMaterial({map,emissiveMap,emissive:0xffffff,
+      emissiveIntensity:.75,roughness:.71,metalness:.035});
     printMat.color.setScalar(1.34);
     // A single draw for each rigid assembly. No moving part is folded
-    // into the static room batch, and no mesh uses self-lit label ink.
+    // into the static room batch. Only the phosphor is emissive.
     function parts(parent,mat=paintMat){
       const pos=[],normal=[],data=[],indices=[];
       let tilted=false;
@@ -199,7 +270,7 @@
         geo.setAttribute(mat===paintMat?'color':'uv',new T.Float32BufferAttribute(data,mat===paintMat?3:2));
         geo.setIndex(indices);
         const out=mesh(parent,geo,mat,0,0,0);
-        out.userData.articulated=true;out.castShadow=shadows;
+        out.userData.articulated=true;out.castShadow=shadows;out.receiveShadow=true;
         return out;
       }
       return {box,screw,bevel,put,print,finish,slope(){tilted=true;}};
@@ -277,14 +348,56 @@
     // Enlarge the pick area around the faces, not the feet: the tablet
     // immediately in front must stay fully tappable from a low seat.
     rack.userData.pickBounds={min:[-.498,-.117,-.121],max:[.498,.159,.128]};
-    const places=volumes.map((volume,i)=>{
+    const places=volumes.map((_,i)=>{
       const x=pivot.x+(i-1)*.31;
-      const slot=register('disk-'+volume.id,x,pivot.y,pivot.z);
+      const slot=register('disk-'+i,x,pivot.y,pivot.z);
       slot.rotation.x=pitch;
       slot.userData.pickBounds={min:[-.149,-.166,-.016],max:[.149,.173,.027]};
       const proxy=mesh(slot,new T.BoxGeometry(.298,.338,.043),new T.MeshBasicMaterial({visible:false}),0,.003,.005);
       proxy.userData.articulated=true;proxy.castShadow=proxy.receiveShadow=false;
       return slot;
+    });
+
+    // A spring-loaded key on either cheek operates the three-place magazine.
+    const keys=[-1,1].map(side=>{
+      const id=side<0?'prev':'next';
+      const slot=register('disk-'+id,pivot.x+side*.519,pivot.y,pivot.z);
+      slot.rotation.x=pitch;
+      slot.userData.pickBounds={min:[-.05,-.101,-.035],max:[.05,.101,.049]};
+      const frame=parts(slot),cap=new T.Group();
+      slot.add(cap);
+      frame.bevel(0,0,-.013,.071,.177,.056,.01,enamel);
+      frame.bevel(0,0,.013,.067,.138,.016,.006,liner);
+      for(const y of [-.076,.076])frame.screw(0,y,.017,.005,y*12);
+      frame.finish(false);
+      const button=parts(cap);
+      button.bevel(0,0,.024,.054,.124,.026,.008,0x897857);
+      button.bevel(0,0,.036,.049,.119,.007,.006,0x364339);
+      for(const y of [-.049,-.043,.043,.049])button.box(0,y,.041,.028,.002,.001,trim);
+      button.finish(false);
+      const glyph=new T.Shape();
+      glyph.moveTo(-.015,-.026);glyph.lineTo(.013,0);glyph.lineTo(-.015,.026);
+      glyph.lineTo(-.015,.012);glyph.lineTo(-.002,0);glyph.lineTo(-.015,-.012);glyph.closePath();
+      const arrow=mesh(cap,new T.ShapeGeometry(glyph),new T.MeshBasicMaterial({toneMapped:false}),0,0,.042);
+      arrow.rotation.z=side<0?pi:0;
+      arrow.userData.articulated=true;arrow.castShadow=arrow.receiveShadow=false;
+      return {id,slot,cap,arrow};
+    });
+    // The roller screens cover the pockets during a magazine change. Their
+    // lower edges stay inside the retaining lip, clear of the drive path.
+    const shutters=places.map((_,i)=>{
+      const roller=new T.Group();rack.add(roller);
+      roller.position.set((i-1)*.31,-.129,.018).applyAxisAngle(axis,pitch);
+      roller.rotation.x=pitch;
+      const slats=parts(roller);
+      slats.box(0,.15,0,.298,.3,.006,edge);
+      for(let j=0;j<20;j++){
+        slats.box(0,.014+j*.015,.003,.297,.002,.002,liner);
+        slats.box(0,.011+j*.015,.003,.297,.001,.002,enamel);
+      }
+      slats.bevel(0,.299,.004,.296,.014,.006,.003,trim);
+      slats.finish(false);
+      return roller;
     });
 
     // The slot is a real gap. A shallow recessed black stop hides the
@@ -318,7 +431,10 @@
     key.finish(false);
     const led=mesh(drive,new T.BoxGeometry(.031,.01,.003),new T.MeshBasicMaterial({toneMapped:false}),-.248,-.007,.026);
     led.userData.articulated=true;led.castShadow=led.receiveShadow=false;
-    // A seeded physical pose, not a second disk image on the drive.
+    // When paging away from the loaded disk, only its exposed edge is visible.
+    const tail=mesh(drive,new T.BoxGeometry(.278,.009,.012),
+      new T.MeshStandardMaterial({roughness:.71}),-.049,0,.020);
+    tail.userData.articulated=true;tail.castShadow=false;tail.receiveShadow=true;
     const diskForm=new T.Shape();
     diskForm.moveTo(-.137,-.152);diskForm.lineTo(.137,-.152);
     diskForm.lineTo(.142,-.147);diskForm.lineTo(.142,.123);diskForm.lineTo(.113,.152);
@@ -339,7 +455,9 @@
         else uv.setXY(j,(u+24)/W,1-157/H);
       }
       const disk=mesh(scene,geo,printMat,0,0,0);
-      disk.castShadow=false;disk.userData.articulated=true;
+      // The room refreshes the desk and ceiling shadows at key stages
+      // of the transport, including when a disk leaves the steel pocket.
+      disk.castShadow=disk.receiveShadow=true;disk.userData.articulated=true;
       return {disk,id:v.id,slot:places[i].position,lift:0};
     });
     diskGeo.dispose();
@@ -366,13 +484,35 @@
       o.rotateOnAxis(tilt,-.101*lift);
     }
 
-    let last;
+    let last,page;
     function update(state){
-      const {id,next,progress:p=0,time=0,focus,hover,powered,reading}=state;
+      const {id,next,current,incoming,progress:p=0,time=0,focus,hover,powered,reading,
+        volumes:shown=volumes,flip=0,pages=1}=state;
       const dt=last===undefined?.1:Math.max(0,Math.min(.2,time-last));last=time;
       const changing=!!next&&next!==id;
+      if(page!==shown){
+        page=shown;refill(page);
+        items.forEach((item,i)=>{
+          item.id=page[i]?.id;item.lift=0;item.disk.visible=!!page[i];
+        });
+      }
+      for(const {id,slot,cap,arrow} of keys){
+        slot.visible=pages>1;
+        const hot=hover===id;
+        cap.position.z=.003*hot-.009*Math.abs(flip);
+        arrow.material.color.setHex(hot?0xffefb5:0xb6b185);
+      }
+      for(let i=0;i<3;i++){
+        const roller=shutters[i];
+        roller.visible=!!flip;
+        if(flip)roller.scale.y=Math.max(.001,smooth(Math.abs(flip)*1.26-.13*(1+(flip>0?i-1:1-i))));
+      }
+      const inserted=!changing||p<.127?current:p>=.9?incoming:null;
+      tail.visible=!!inserted&&!page.some(v=>v.id===inserted.id);
+      if(tail.visible)tail.material.color.set(inserted.foil);
       for(const item of items){
-        const raised=hover===item.id&&!changing&&item.id!==id&&focus>.75;
+        if(!item.disk.visible)continue;
+        const raised=hover===item.id&&!changing&&!flip&&item.id!==id&&focus>.75;
         item.lift+=(Number(raised)-item.lift)*(time?1-Math.exp(-dt*21):1);
         if(item.lift<.0005)item.lift=0;
         if(!changing&&item.id===id)move(item,0,0,0);
@@ -399,13 +539,13 @@
       // to the rack here would introduce a second zoom after insertion.
       const k=progress==null?0:smooth(progress/.135);
       const x=2.41-.56*k,y=1.233+.121*k,z=.218+.037*k;
-      const half=Math.max(.31,.595/aspect)*(1-k)+Math.max(.55,1.255/aspect)*k;
+      const half=Math.max(.31,.638/aspect)*(1-k)+Math.max(.55,1.255/aspect)*k;
       const len=Math.min(3.77,half/Math.tan(pi*15/180));
       const yaw=-.11-.1*k,rise=.67+.11*k,d=len/Math.hypot(yaw,rise,1);
       return {x,y,z,eyeX:x+d*yaw,eyeY:y+d*rise,eyeZ:z+d,fov:360/pi*Math.atan(half/len)};
     }
-    update({id:window.PPKViadeylBridge?.disk||'atlas',time:0});
+    update(window.PPKDiskDrive?.state?.()||{id:window.PPKViadeylBridge?.disk||'atlas',time:0});
     return {update,view};
   }
-  window.PPKDiskModel=Object.assign(build,{faces,volumes});
+  window.PPKDiskModel=Object.assign(build,{faces,volumes,foilInk});
 })();

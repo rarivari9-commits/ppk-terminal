@@ -272,6 +272,9 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   // The lens is measured in each plate, not inferred from the old LCD hitbox.
   const deskLens=[13.56,447.07];
   const bayLens=bayLayout.lens.at(-1);
+  // Axis-aligned phosphor area just inside the photographed tube.
+  const crt={x:1040.5,y:496.5,w:160,h:104};
+  const crtScale=()=>Math.max(vw/crt.w,vh/crt.h);
   function targetView(id){
     if(id==='evoScreen'){
       const framing=inBay?bayFraming:overview;
@@ -290,7 +293,11 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       const scale=Math.min(vw/201,vh/138,8.5);
       return {x:vw/2-1269*scale,y:vh/2-613*scale,scale};
     }
-    const r=id==='tv'?layout.screen:id==='terminal'?layout.terminalScreen:null;
+    if(id==='terminal'){
+      const scale=crtScale();
+      return {x:vw/2-crt.x*scale,y:vh/2-crt.y*scale,scale};
+    }
+    const r=id==='tv'?layout.screen:null;
     if(!r)return {...overview};
     const scale=Math.max(overview.scale*1.22,Math.min(vw*.91/r[2],vh*.80/r[3],overview.scale*4.2));
     return {x:vw/2-(r[0]+r[2]/2)*scale,y:vh/2-(r[1]+r[3]/2)*scale,scale};
@@ -304,6 +311,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   }
   function setShot(id,duration=0){
     if(id && id!=='evoScreen' && requestedBay)setBay(false,true);
+    const tubeRide=id==='terminal'||shot==='terminal'||shotMove?.tubeRide;
     const from=inBay&&!shot&&!shotMove?bayFraming:view;
     if(shotMove){const old=shotMove;clearTimeout(old.timer);shotMove=null;old.resolve();}
     // The phone shortcut works even when the terminal was off camera. Land
@@ -322,7 +330,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
       refresh();return Promise.resolve();
     }
     return new Promise(resolve=>{
-      shotMove={from:{...from},to:targetView(id),start:performance.now(),duration,resolve,
+      shotMove={tubeRide,from:{...from},to:targetView(id),start:performance.now(),duration,resolve,
         // Watchdog for a stopped RAF only. A late frame is still a frame:
         // the glass should stay attached until the last pose is painted.
         timer:setTimeout(finishShot,duration+2500,true)};
@@ -330,6 +338,16 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
     });
   }
   function glideView(from,to,k){
+    if(shotMove?.tubeRide){
+      // Logarithmic magnification about the tube; pan independently so a
+      // phone starting off-axis centres the glass early in the approach.
+      const scale=from.scale*(to.scale/from.scale)**k;
+      const pan=shot==='terminal'?k*(2-k):k*k;
+      const x=lerp(from.x+crt.x*from.scale,to.x+crt.x*to.scale,pan)-crt.x*scale;
+      const y=lerp(from.y+crt.y*from.scale,to.y+crt.y*to.scale,pan)-crt.y*scale;
+      view={x,y,scale};
+      return;
+    }
     // Share one focal point among both plates. A mostly logarithmic
     // dolly keeps apparent velocity even on long approaches.
     const ds=to.scale-from.scale;
@@ -1587,15 +1605,15 @@ window.buildRoomFallback = function buildRoomFallback(canvas) {
   const rack=window.makeDiskCanvas(ctx);
   const floppyBox=rack.box('floppy');
   let diskState=window.PPKDiskDrive.state();
-  const glassPoints=[[955,436],[1127,442],[1126,561],[955,551]];
   const tubeQuad=new Float64Array(8);
   function drawDrive(t,visibility){
     const bridge=window.PPKViadeylBridge;
     if(bridge?.frame){
       // Include the additional camera translation in the station sweep.
-      const m=ctx.getTransform();
+      const m=ctx.getTransform(),scale=crtScale();
+      const w=vw*.5/scale,h=vh*.5/scale;
       for(let i=0;i<4;i++){
-        const [x,y]=glassPoints[i];
+        const x=crt.x+(i===0||i===3?-w:w),y=crt.y+(i<2?-h:h);
         tubeQuad[2*i]=currentBounds.left+(m.a*x+m.c*y+m.e)/dpr;
         tubeQuad[2*i+1]=currentBounds.top+(m.b*x+m.d*y+m.f)/dpr;
       }

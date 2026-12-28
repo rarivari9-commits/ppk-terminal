@@ -21,6 +21,7 @@
     const builtInIds = new Set(['world','convoys','outposts','map']);
     const statusLabels = {hidden:'Скрыта',deleted:'В корзине',draft:'Черновик',published:'В эфире',changes:'Есть черновик'};
     let records = [], article = null, bin = false;
+    const sourceRows = new Map();
     const binToggle=byId('record-bin'), hide=byId('record-hide'), deleteRecord=byId('record-delete');
     let active = false, loading = false, saving = false, dirty = false, generation = 0;
 
@@ -52,8 +53,10 @@
     }
     function reset() {
       generation++;
+      closeDisk(); diskOpen.disabled = true;
       releaseArticle();
       records = []; article = null; bin=false;
+      sourceRows.clear();
       active = false; loading = false; saving = false; dirty = false;
       fields.disabled = false;
       form.reset(); form.hidden = true; byId('record-empty').hidden = false;
@@ -88,32 +91,55 @@
       }
       if (!list.childElementCount) list.append(node('p', query || diskFilter.value ? 'Совпадений нет.' : 'Записей пока нет.', 'empty'));
     }
-    async function load(target) {
+    async function load(target, preserveDraft = false, committed = null) {
       if (loading) return;
       const current = generation;
       loading = true;
       fields.disabled = true;
-      byId('record-new').disabled = true;
+      diskOpen.disabled = byId('record-new').disabled = true;
       list.setAttribute('aria-busy','true');
       try {
-        const response = await request('/api/admin/archive');
+        // A failed follow-up read must not make a successful publication
+        // look unsaved. Replay the server-confirmed row over our last snapshot.
+        let rows, delayed = false;
+        try {
+          const response = await request('/api/admin/archive');
+          rows = response.records;
+        } catch (error) {
+          if (!committed) throw error;
+          rows = Array.from(sourceRows.values());
+          delayed = true;
+        }
         if (generation !== current) return;
-        records = response.records.map(record => codec.decode(record));
+        if (committed && !(rows.find(r => r.id === codec.catalogId)?.version >= committed.version)) {
+          rows = rows.filter(r => r.id !== codec.catalogId).concat(committed);
+        }
+        const entries = codec.prepare(rows,true);
+        sourceRows.clear();
+        for (const row of entries) sourceRows.set(row.id,row);
+        records = entries.map(codec.decode);
+        refreshDiskInputs();
         active = true;
         report();
         drawList();
-        if (target) {
+        if (target && !(preserveDraft && (dirty || !article?.version))) {
           const latest = records.find(record => record.id === target);
           if (latest) edit(latest);
           else report('Этой записи больше нет в архиве.', true);
         }
+        if (delayed) {
+          report('Дискета опубликована. Список других записей пока не удалось обновить.');
+          reload.textContent = 'Обновить список'; reload.hidden = false;
+          return false;
+        }
+        return true;
       } catch (error) {
         if (generation !== current) return;
         report(error.message, true);
         reload.textContent = 'Повторить загрузку'; reload.hidden = false;
       } finally {
         if (generation === current) {
-          loading = false; fields.disabled = false; byId('record-new').disabled = !active;
+          loading = false; fields.disabled = false; diskOpen.disabled = byId('record-new').disabled = !active;
           list.removeAttribute('aria-busy');
         }
       }
@@ -302,14 +328,190 @@
         container.append(row);
       });
     }
-    const diskInputs = Object.entries(codec.disks).map(([id,name]) => {
-      diskFilter.add(new Option(name,id));
-      const check = node('input');
-      check.type = 'checkbox'; check.value = id; check.name = 'disk';
-      const label = labeled(name,check);
-      label.className = 'record-check';
-      byId('record-disks').append(label);
-      return check;
+    let diskInputs = [];
+    function refreshDiskInputs() {
+      const current = diskFilter.value;
+      const selected = new Set(diskInputs.filter(check => check.checked).map(check => check.value));
+      const group = byId('record-disks');
+      group.replaceChildren(group.querySelector('legend'));
+      diskFilter.replaceChildren(new Option('Все дискеты',''));
+      diskInputs = codec.volumes.map(({id,title}) => {
+        diskFilter.add(new Option(title,id));
+        const check = node('input');
+        check.type = 'checkbox'; check.value = id; check.name = 'disk';
+        check.checked = selected.has(id);
+        const label = labeled(title,check);
+        label.className = 'record-check';
+        group.append(label);
+        return check;
+      });
+      if (Object.hasOwn(codec.disks,current)) diskFilter.value = current;
+      if (article) validateMetadata();
+    }
+    byId('record-disks').addEventListener('input', () => { markChanged(); validateMetadata(); });
+
+    // A disk edit publishes one versioned directory entry; article content,
+    // draft versions and unsaved controls stay in the manuscript editor.
+    const diskDialog = byId('disk-editor'), diskForm = byId('disk-form');
+    const diskOpen = byId('disk-open'), diskPick = byId('disk-select'), diskNew = byId('disk-new');
+    const diskStatus = byId('disk-status'), publishDisk = byId('disk-publish');
+    const diskReload = byId('disk-reload'), diskSearch = byId('disk-search');
+    const diskNames = ['title','name','note','plastic','foil','icon'];
+    let volume, eligible, chosen, autoLabel, diskDirty = false, drawJob = 0;
+    function announce() {
+      try { const channel = new BroadcastChannel('ppk-archive'); channel.postMessage('published'); channel.close(); } catch {}
+    }
+    function diskMessage(text = '', error = false) {
+      diskStatus.textContent = text;
+      diskStatus.toggleAttribute('data-error',error);
+    }
+    function readDisk() {
+      const item = {...volume};
+      for (const key of diskNames) item[key] = byId('disk-'+key).value.trim();
+      return item;
+    }
+    function previewDisk() {
+      drawJob = 0;
+      const item = readDisk();
+      byId('disk-preview').replaceChildren(window.PPKDiskModel.faces([item])[item.id]);
+    }
+    function assigned(record) { return record.meta.disks.includes(volume.id); }
+    function changedBinding(record) { return assigned(record) !== chosen.has(record.id); }
+    function updateDisk() {
+      const item = readDisk();
+      diskDirty = diskNames.some(key => item[key] !== volume[key]) || eligible.some(changedBinding);
+      byId('disk-count').textContent = 'Выбрано ' + chosen.size + ' из ' + eligible.length;
+      publishDisk.disabled = saving || !diskDirty || !diskReload.hidden;
+      if (!diskReload.hidden) return;
+      const orphan = eligible.find(r => changedBinding(r) && !chosen.has(r.id) && r.meta.disks.length === 1);
+      if (orphan) {
+        diskMessage('Сначала добавьте «'+orphan.title+'» на другую дискету.',true);
+        publishDisk.disabled = true;
+      } else diskMessage(diskDirty ? 'Изменения появятся в картотеке сразу после публикации.' : '');
+    }
+    function filterContents() {
+      const box = byId('disk-records');
+      const query = normalize(diskSearch.value);
+      box.replaceChildren();
+      for (const record of eligible) {
+        if (![record.command,record.title,record.meta.section,...record.meta.aliases].some(s => normalize(s).includes(query))) continue;
+        const label = node('label'), check = node('input'), name = node('span',record.title);
+        check.type = 'checkbox'; check.checked = chosen.has(record.id); check.value = record.id;
+        name.append(node('small',[record.command,...record.meta.aliases].join(' · ')));
+        label.append(check,name); box.append(label);
+      }
+      if (!box.childElementCount) box.append(node('p',query?'Совпадений нет.':'Нет опубликованных записей без черновиков.','empty'));
+      box.scrollTop = 0;
+    }
+    function selectDisk(id) {
+      const existing = codec.volumes.find(v => v.id === id);
+      autoLabel = !existing;
+      volume = existing || {
+        id:'disk-'+crypto.randomUUID(), serial:String(codec.volumes.length+1).padStart(2,'0'),
+        title:'',name:'',note:'',plastic:'#443238',foil:'#efaa7f',icon:'star'
+      };
+      diskPick.replaceChildren(...codec.volumes.map(v => new Option(v.serial+' · '+v.title,v.id)));
+      if (!existing) diskPick.add(new Option(volume.serial+' · Новая дискета',volume.id));
+      diskPick.value = volume.id;
+      diskNew.disabled = !existing || codec.volumes.length >= 99;
+      diskReload.hidden = true;
+      for (const key of diskNames) byId('disk-'+key).value = volume[key];
+      // A locally modified record can be attached in its own form after
+      // creation of the disk, without silently publishing that form here.
+      eligible = records.filter(r => r.status === 'published' && !(dirty && article?.id === r.id));
+      eligible.sort((a,b) => Number(assigned(b))-Number(assigned(a)) || a.title.localeCompare(b.title,'ru'));
+      chosen = new Set(eligible.filter(assigned).map(r => r.id));
+      byId('disk-fields').disabled = false;
+      diskSearch.value = '';
+      filterContents(); updateDisk(); previewDisk();
+      diskDialog.scrollTop = 0;
+    }
+    function discardDisk() {
+      return !saving && (!diskDirty || confirm('Отбросить несохранённые изменения дискеты?'));
+    }
+    function closeDisk() {
+      cancelAnimationFrame(drawJob); drawJob = 0;
+      diskDialog.close();
+      diskDirty = false; eligible = chosen = volume = null;
+      diskForm.reset();
+      for (const key of ['records','preview','select']) byId('disk-'+key).replaceChildren();
+    }
+    diskOpen.onclick = () => {
+      if (!active || saving || loading) return;
+      selectDisk(diskFilter.value || codec.volumes[0].id);
+      diskDialog.showModal();
+    };
+    byId('disk-close').onclick = () => { if (discardDisk()) closeDisk(); };
+    diskDialog.oncancel = event => { event.preventDefault(); if (discardDisk()) closeDisk(); };
+    diskPick.onchange = () => {
+      if (discardDisk()) selectDisk(diskPick.value);
+      else diskPick.value = volume.id;
+    };
+    diskNew.onclick = () => {
+      if (!discardDisk()) return;
+      selectDisk(null);
+      byId('disk-title').focus();
+    };
+    diskSearch.oninput = filterContents;
+    byId('disk-records').onchange = event => {
+      const check = event.target;
+      if (check.checked) chosen.add(check.value); else chosen.delete(check.value);
+      updateDisk();
+    };
+    for (const key of diskNames) byId('disk-'+key).oninput = () => {
+      if (key === 'name') autoLabel = false;
+      if (key === 'title' && autoLabel) {
+        const name = byId('disk-title').value.trim().toLocaleUpperCase('ru').slice(0,16);
+        byId('disk-name').value = name;
+      }
+      updateDisk();
+      if (!drawJob) drawJob = requestAnimationFrame(previewDisk);
+    };
+    diskReload.onclick = async () => {
+      if (!discardDisk()) return;
+      const id = volume.id;
+      closeDisk();
+      if (await load(article?.id,true)) {
+        selectDisk(Object.hasOwn(codec.disks,id) ? id : codec.volumes[0].id);
+        diskDialog.showModal();
+      }
+    };
+    diskForm.addEventListener('submit',async event => {
+      event.preventDefault();
+      if (!diskDirty || loading || saving || publishDisk.disabled) return;
+      const current = generation, item = readDisk();
+      if (!item.name || !item.title) return diskMessage('Укажите название и текст этикетки.',true);
+      saving = true; byId('disk-fields').disabled = publishDisk.disabled = true;
+      diskMessage('Публикация…');
+      try {
+        const payload = codec.catalogChange(item,eligible,chosen);
+        const changed = eligible.filter(changedBinding);
+        if (changed.length) {
+          // The server locks the catalog version. Also catch article edits
+          // made elsewhere since this list was loaded, especially new drafts.
+          const latest = await request('/api/admin/archive');
+          if (current !== generation) return;
+          const rows = new Map(latest.records.map(r => [r.id,r]));
+          if (changed.some(r => rows.get(r.id)?.version !== r.version || rows.get(r.id)?.status !== 'published')) {
+            throw Object.assign(Error('Состав записей изменился. Обновите список перед публикацией.'),{status:409});
+          }
+        }
+        const published = await request('/api/admin/archive',payload);
+        if (current !== generation) return;
+        announce();
+        closeDisk();
+        if (await load(article?.id,true,published.record)) report('Дискета «'+item.title+'» опубликована в картотеке.');
+      } catch (error) {
+        if (current !== generation) return;
+        diskMessage(error.message,true);
+        diskReload.hidden = error.status !== 409;
+      } finally {
+        if (current === generation) {
+          saving = false;
+          byId('disk-fields').disabled = false;
+          publishDisk.disabled = !diskDirty || !diskReload.hidden;
+        }
+      }
     });
     for (const [id,label] of Object.entries(codec.themes)) controls.theme.add(new Option(label,id));
     for (const label of codec.sections) controls.section.add(new Option(label,label));
@@ -467,6 +669,7 @@
         if (generation !== current) return;
         const response = await request('/api/admin/archive',data);
         if (generation !== current) return;
+        sourceRows.set(response.record.id,response.record);
         const record = codec.decode(response.record);
         const index = records.findIndex(item => item.id === record.id);
         if (index === -1) records.push(record); else records[index] = record;
@@ -477,7 +680,7 @@
           link.href = '../terminal/?disk=' + encodeURIComponent(record.meta.disks[0]) + '#' + encodeURIComponent(record.id);
           link.target = '_blank'; link.rel = 'noopener';
           notice.append(link);
-          try { const channel = new BroadcastChannel('ppk-archive'); channel.postMessage('published'); channel.close(); } catch {}
+          announce();
         }
       } catch (error) {
         if (generation !== current) return;
@@ -506,11 +709,12 @@
       try {
         const response=await request('/api/admin/archive',{action,id:article.id,version:article.version});
         if(current!==generation)return;
+        sourceRows.set(response.record.id,response.record);
         const record=codec.decode(response.record);
         records=records.map(r=>r.id===record.id?record:r);
         edit(record);
         report(action==='delete'?'Запись в корзине.':action==='hide'?'Запись скрыта.':'Запись восстановлена. '+statusLabels[record.status]+'.');
-        try { const channel=new BroadcastChannel('ppk-archive'); channel.postMessage('published'); channel.close(); } catch {}
+        announce();
       } catch(error) {
         if(current!==generation)return;
         report(error.message,true);
@@ -522,7 +726,7 @@
     hide.addEventListener('click',()=>changeStatus(['deleted','hidden'].includes(article.status)?'restore':'hide'));
     deleteRecord.addEventListener('click',()=>changeStatus('delete'));
     form.addEventListener('submit',save);
-    for (const input of [controls.command,controls.title,controls.description,controls.aliases,controls.section,controls.theme,...diskInputs]) {
+    for (const input of [controls.command,controls.title,controls.description,controls.aliases,controls.section,controls.theme]) {
       input.addEventListener('input', () => { markChanged(); validateMetadata(); });
     }
     byId('record-search').addEventListener('input',drawList);
@@ -540,8 +744,8 @@
     byId('record-preview-close').addEventListener('click', () => preview.close());
     reload.addEventListener('click', () => { if (canReplace()) load(article?.id); });
     window.addEventListener('beforeunload',event => {
-      if (dirty) { event.preventDefault(); event.returnValue = ''; }
+      if (dirty || diskDirty || saving) { event.preventDefault(); event.returnValue = ''; }
     });
-    return {open() { if (!active && !loading) load(); }, reset,busy:()=>dirty||saving||loading};
+    return {open() { if (!active && !loading) load(); }, reset,busy:()=>dirty||diskDirty||diskDialog.open||saving||loading};
   };
 })();

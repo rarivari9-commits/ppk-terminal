@@ -1,0 +1,70 @@
+/* Лист атласа. All map graphics stay inside the terminal's reading surface. */
+.is-map .print-frame {padding:0;background:#071e1c}
+.is-map .map-preview {width:100%;height:min(38vh,330px);display:block;overflow:visible}
+.map-preview text {fill:var(--bright);font:bold 31px var(--mono);stroke:#0a211d;stroke-width:9px;paint-order:stroke}
+.map-preview .road-base,#map-svg .road-base {stroke:#071713;stroke-width:5px}
+.map-preview .road,#map-svg .road {stroke:#95d8b8;stroke-width:1.55px}
+.map-preview polyline,#map-svg polyline {fill:none;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+#map-dialog {background:var(--screen-bg);border-color:var(--dim);width:min(96vw,1160px);height:min(94dvh,1000px);max-width:98vw}
+#map-dialog header {padding:.37rem .85rem}
+#map-dialog h2 {margin:0;color:var(--bright);font-size:.92rem;line-height:1.2;font-weight:600}
+#map-dialog header div {align-items:center;gap:2px}
+#map-dialog header button {font-size:1.12rem;border:none;min-width:36px;height:36px;line-height:1}
+#map-dialog #map-scale {font-size:.78rem;min-width:7ch}
+#map-dialog #map-close {border-left:1px solid var(--line);font-size:1.42rem;margin-left:.4rem;padding-left:.8rem}
+#map-dialog button:disabled {opacity:.33;cursor:default}
+#map-dialog header button:enabled:hover,#map-info button:hover {color:var(--bright);background:#83b79b1a}
+.chart-body {display:grid;grid-template-columns:1fr clamp(16rem,31vw,21rem);min-height:0;flex:1}
+#map-pan {position:relative;cursor:grab;overflow:clip;touch-action:none;user-select:none;outline-offset:-2px;isolation:isolate;background:radial-gradient(ellipse at center,#0d3029,#051817 75%)}
+#map-pan::after {position:absolute;inset:0;pointer-events:none;content:"";background:repeating-linear-gradient(0deg,#020b0d13 0 1px,transparent 1px 3px);box-shadow:inset 0 0 42px #050f1080}
+#map-pan:active {cursor:grabbing}
+.map-ruler {position:absolute;bottom:15px;left:15px;min-width:0;font:11px/1.6 var(--mono);pointer-events:none;white-space:nowrap;color:#a6d4ba}
+.map-ruler::after {display:block;content:"";height:4px;border:1px solid currentColor;border-top:0;background:linear-gradient(to right,transparent 49%,currentColor 49% 51%,transparent 51%)}
+#map-svg {width:100%;height:100%;display:block}
+#map-svg>g,#map-svg rect,#map-svg .road,#map-svg .road-base {pointer-events:none}
+#map-svg .road-hit {stroke:transparent;stroke-width:17px;pointer-events:stroke;cursor:pointer;outline:none}
+#map-svg .road.related {stroke:#f6dfa3;stroke-width:2.4px}
+#map-svg .road.aim,#map-svg .road.on {stroke:#ffd184;stroke-width:3.2px}
+#map-pan button.chart-site {position:absolute;left:-13px;top:-13px;width:26px;height:26px;background:none;border:0;padding:0;touch-action:none;outline-offset:0}
+#map-pan.compact button.chart-site {width:18px;height:18px;left:-9px;top:-9px}
+.chart-site::before {content:"";display:block;width:9px;height:9px;border:1.5px solid #bcf5d2;background:#08241b;transform:rotate(45deg);box-shadow:0 0 0 2px #0e211e,0 0 8px #2ce6975c;margin:auto}
+.chart-site.station::before {width:12px;height:12px;background:#a4f6c1;box-shadow:inset 0 0 0 3px #0f332b,0 0 0 2px #09241a,0 0 10px #2ce69780;transform:none}
+.chart-site span {position:absolute;top:50%;left:50%;white-space:nowrap;letter-spacing:-.03em;color:#d0f9dc;font:500 clamp(11px,1.15vw,14px)/1.2 var(--mono);background:#071d19db;padding:1px 4px;touch-action:none}
+.chart-site.station span {font-weight:bold;letter-spacing:0;color:#ebffea}
+.chart-site:is(.on,:focus-visible,:hover) {z-index:2}
+.chart-site:is(.on,.related,:focus-visible,:hover)::before {box-shadow:0 0 0 2px #322616,0 0 14px #ffcb7390;border-color:#fff7ce;background:#ffd184}
+.chart-site:is(.on,.related,:focus-visible,:hover) span {color:#ffd184;background:#151e17}
+.chart-site.on::after {content:"";position:absolute;inset:1px;border:1px solid #ffd184;border-radius:50%}
+#map-info {overflow:auto;overscroll-behavior:contain;border-left:1px solid var(--line);padding:clamp(.65rem,1.6vw,1.4rem);text-align:left;outline:none;scrollbar-color:var(--dim) transparent}
+#map-info h3 {margin:.3rem 0 .7rem;font-size:1.12rem;color:var(--bright);line-height:1.3}
+#map-info h3.chart-legend {font-size:1rem}
+#map-info h4,#map-info .chart-kind {margin:1rem 0 .35rem;letter-spacing:.065em;font-size:.73rem;text-transform:uppercase;font-weight:500;color:var(--muted)}
+#map-info p {margin:0 0 .75rem;line-height:1.5;font-size:.93rem}
+#map-info p.chart-total {margin:.8rem 0 0;font-size:1.5rem;color:#ffd184}
+#map-info button {border:none;padding:.25rem 0;text-align:left;font-size:.9rem;line-height:1.45}
+#map-info button.chart-row {width:100%;display:flex;align-items:center;justify-content:space-between;gap:.45rem;color:var(--ink);border-bottom:1px dotted var(--line);min-height:2.3rem}
+#map-info button.chart-row span {color:var(--muted);white-space:nowrap;font-size:.79rem}
+#map-info button.chart-row:is(.station,.point) {justify-content:start;gap:.75rem}
+#map-info .chart-row:is(.station,.point)::before {content:"";width:6px;height:6px;border:1px solid var(--muted);transform:rotate(45deg);margin:0 .2rem}
+#map-info .chart-row.station::before {background:var(--bright);transform:none}
+#map-info button.chart-back {font-size:.82rem;color:var(--muted);margin-bottom:.55rem}
+#map-info button.chart-ref {color:var(--bright);text-decoration:underline;text-underline-offset:.24em;text-decoration-color:var(--dim);font-size:.96rem}
+#map-info .chart-route button {font:inherit}
+@media (max-width:690px) and (orientation:portrait) {
+  #map-dialog {max-height:97dvh;height:97dvh;width:97vw}
+  #map-dialog header {padding:4px 6px;gap:4px}
+  #map-dialog header button {min-width:32px}
+  #map-dialog #map-close {margin-left:2px;padding:4px}
+  #map-dialog h2 {font-size:.85rem}
+  .chart-body {grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) clamp(145px,29dvh,230px)}
+  #map-info {border-left:0;border-top:1px solid var(--line);padding:.55rem .85rem}
+  #map-info p,#map-info h3 {font-size:.9rem;margin:.25rem 0}
+  #map-info button.chart-back {float:right;margin:0 0 .2rem .5rem}
+  #map-info h3.chart-route {clear:both}
+  #map-info h4,#map-info .chart-kind {margin:.4rem 0 .28rem;font-size:.69rem}
+}
+@media (max-height:475px) and (orientation:landscape) {
+  #map-dialog header {padding:0 .65rem}
+  .chart-body {grid-template-columns:1fr min(40vw,17rem)}
+  #map-info {padding:.5rem .85rem}
+}
