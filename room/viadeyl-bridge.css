@@ -31,8 +31,8 @@ body.watching .viadeyl-glass {visibility:hidden}
   position:absolute;inset:0;
   display:grid;place-content:center;justify-items:center;
   font:700 clamp(13px,1.35vw,25px) var(--mono);
-  letter-spacing:.12em;color:#a6e3c9;
-  background:radial-gradient(ellipse,#0c2921,transparent 71%);
+  letter-spacing:.12em;color:var(--ink,#a6e3c9);
+  background:radial-gradient(ellipse,var(--screen-bg,#0c2921),transparent 71%);
 }
 .viadeyl-read:after {
   content:"";width:100%;height:.18em;margin-top:1.2em;

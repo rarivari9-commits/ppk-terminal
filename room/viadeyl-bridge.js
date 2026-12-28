@@ -24,6 +24,7 @@
       glass=document.createElement('div');
       glass.className='viadeyl-glass';
       glass.dataset.mode='desk';
+      glass.dataset.tone=window.PPKRecords.toneFor(disk);
       glass.style.visibility='hidden';
       const wait=document.createElement('div');
       wait.className='viadeyl-read';
@@ -137,6 +138,7 @@
     const id=event.detail?.id;
     if(active||!validDisk(id)||id===disk)return;
     disk=id;
+    if(glass)glass.dataset.tone=window.PPKRecords.toneFor(disk);
     post({type:'ppk:viadeyl:disk',id});
     clearTimeout(activityTimer);
     activityTimer=setTimeout(()=>{

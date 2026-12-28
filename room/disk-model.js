@@ -2,10 +2,10 @@
 // Each disk is 90 × 96 mm. The small corner chamfer keys the shutter end.
 (() => {
   'use strict';
-  const volumes=[
+  const volumes=window.PPKRecords?.volumes.slice(0,3)||[
     {id:'atlas',name:'АТЛАС',note:'ОСТРОВА',serial:'01',foil:'#8dcfba',plastic:'#203e43'},
-    {id:'industry',name:'ЭКОНОМИКА',note:'ТОРГОВЛЯ',serial:'02',foil:'#e3b56c',plastic:'#53322a'},
-    {id:'bestiary',name:'БЕСТИАРИЙ',note:'ВИДЫ',serial:'03',foil:'#a3b8df',plastic:'#333954'}
+    {id:'industry',name:'ТОРГОВЛЯ',note:'РАСЧЁТЫ',serial:'02',foil:'#ffd15f',plastic:'#bd8725'},
+    {id:'bestiary',name:'БЕСТИАРИЙ',note:'ФЛОРА И ФАУНА',serial:'03',foil:'#80d8ff',plastic:'#347fa6'}
   ];
   const atlasW=568,atlasH=608, pi=Math.PI;
   const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x);

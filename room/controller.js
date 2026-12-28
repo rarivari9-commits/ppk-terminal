@@ -833,7 +833,7 @@
         .then(s=>{if(serial===journeySerial)terminalUser=s.user;})
         .catch(()=>{}).finally(()=>clearTimeout(timer));
     }
-    const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=46',location.href);
+    const target=evo?sourceURL():new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=47',location.href);
     if(archiveId(id))target.hash=id;
     const resumedLocal=local&&!!viadeyl.frame;
     if(local){

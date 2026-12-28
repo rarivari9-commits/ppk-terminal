@@ -96,6 +96,8 @@ form{display:grid;gap:17px}.primary{background:var(--ink);color:#f9f7e9;border-c
 .preview-toolbar{padding:9px 16px;position:sticky;top:0;z-index:2;background:var(--screen-bg,#101d17);font:.78rem var(--mono);border-bottom:1px solid var(--line)}
 .preview-toolbar button{min-height:30px;color:inherit;border-color:var(--dim)}
 .preview-toolbar button:hover{background:var(--line)}
+#record-preview-disk{flex:1;min-width:5rem;max-width:18rem;min-height:32px;padding:4px 6px;font:inherit}
+#record-preview-disk,#disk-tone,#disk-tone option{color-scheme:dark;background-color:var(--screen-bg);color:var(--bright);border-color:var(--dim)}
 #record-preview-body{padding:clamp(14px,4vw,36px);font:1rem/1.6 var(--mono);overflow-wrap:anywhere}
 #record-preview-body h2{color:var(--bright);font:bold 1.65rem/1.25 var(--mono);margin:0 0 1.2rem}
 #record-preview-body p{margin:0 0 .85rem;white-space:pre-wrap}
@@ -211,6 +213,8 @@ button:disabled{cursor:default}
 #disk-fields label{min-width:0;gap:5px}
 .disk-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
 .disk-colors{grid-template-columns:1fr 1fr 1.65fr}
+.disk-tone{grid-template-columns:auto minmax(0,1fr);align-items:center}
+#disk-tone{font:600 .9rem var(--mono);cursor:pointer}
 #disk-fields input[type=color]{padding:3px;cursor:pointer}
 #disk-fields input[type=color]::-webkit-color-swatch-wrapper{padding:0}
 #disk-fields input[type=color]::-webkit-color-swatch{border:0;border-radius:2px}
@@ -236,4 +240,7 @@ button:disabled{cursor:default}
   .disk-footer{flex-wrap:wrap}
   #disk-status:not(:empty){flex-basis:100%}
   #disk-publish{flex:auto;font-size:.86rem}
+}
+@media(max-width:350px){
+  .disk-pair,.disk-tone{grid-template-columns:1fr}
 }

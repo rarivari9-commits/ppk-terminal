@@ -8,6 +8,7 @@
     const container = byId('record-blocks');
     const jump = byId('record-jump');
     const preview = byId('record-preview-dialog');
+    const previewPick = byId('record-preview-disk');
     const back = byId('record-preview-back');
     const codec = window.PPKRecords;
     const diskFilter = byId('record-filter');
@@ -356,7 +357,8 @@
     const diskOpen = byId('disk-open'), diskPick = byId('disk-select'), diskNew = byId('disk-new');
     const diskStatus = byId('disk-status'), publishDisk = byId('disk-publish');
     const diskReload = byId('disk-reload'), diskSearch = byId('disk-search');
-    const diskNames = ['title','name','note','plastic','foil','icon'];
+    const diskTone = byId('disk-tone');
+    const diskNames = ['title','name','note','plastic','foil','icon','tone'];
     let volume, eligible, chosen, autoLabel, diskDirty = false, drawJob = 0;
     function announce() {
       try { const channel = new BroadcastChannel('ppk-archive'); channel.postMessage('published'); channel.close(); } catch {}
@@ -379,6 +381,7 @@
     function changedBinding(record) { return assigned(record) !== chosen.has(record.id); }
     function updateDisk() {
       const item = readDisk();
+      diskTone.dataset.tone = item.tone;
       diskDirty = diskNames.some(key => item[key] !== volume[key]) || eligible.some(changedBinding);
       byId('disk-count').textContent = 'Выбрано ' + chosen.size + ' из ' + eligible.length;
       publishDisk.disabled = saving || !diskDirty || !diskReload.hidden;
@@ -408,7 +411,7 @@
       autoLabel = !existing;
       volume = existing || {
         id:'disk-'+crypto.randomUUID(), serial:String(codec.volumes.length+1).padStart(2,'0'),
-        title:'',name:'',note:'',plastic:'#443238',foil:'#efaa7f',icon:'star'
+        title:'',name:'',note:'',plastic:'#443238',foil:'#efaa7f',icon:'star',tone:'default'
       };
       diskPick.replaceChildren(...codec.volumes.map(v => new Option(v.serial+' · '+v.title,v.id)));
       if (!existing) diskPick.add(new Option(volume.serial+' · Новая дискета',volume.id));
@@ -465,7 +468,7 @@
         byId('disk-name').value = name;
       }
       updateDisk();
-      if (!drawJob) drawJob = requestAnimationFrame(previewDisk);
+      if (key !== 'tone' && !drawJob) drawJob = requestAnimationFrame(previewDisk);
     };
     diskReload.onclick = async () => {
       if (!discardDisk()) return;
@@ -513,7 +516,12 @@
         }
       }
     });
-    for (const [id,label] of Object.entries(codec.themes)) controls.theme.add(new Option(label,id));
+    for (const [id,label] of Object.entries(codec.themes)) {
+      controls.theme.add(new Option(label,id));
+      const option = new Option(id === 'default' ? 'Стандартный' : label,id);
+      option.dataset.tone = id;
+      diskTone.add(option);
+    }
     for (const label of codec.sections) controls.section.add(new Option(label,label));
     function metadata() {
       return {
@@ -600,10 +608,17 @@
       const draft = {...article,title:controls.title.value || 'Новая запись',command:controls.command.value,meta:metadata()};
       const history = [];
       const lookup = id => id === draft.id ? draft : records.find(r => r.id === id && r.status !== 'deleted');
-      function show(record,scrollTop = 0) {
+      function show(record,scrollTop = 0,preferred = diskFilter.value,focus = history.length ? back : close) {
         const title = node('h2', record.title);
         title.id = 'record-preview-title'; body.replaceChildren(title);
-        preview.dataset.tone = record.meta.theme;
+        const {disks,theme} = record.meta;
+        const disk = disks.includes(preferred) ? preferred : disks[0];
+        preview.dataset.tone = codec.toneFor(disk,theme);
+        previewPick.hidden = disks.length < 2;
+        byId('record-preview-label').hidden = !previewPick.hidden;
+        previewPick.replaceChildren(...disks.map(id => new Option(codec.disks[id],id)));
+        previewPick.value = disk;
+        previewPick.onchange = () => show(record,preview.scrollTop,previewPick.value,previewPick);
         back.hidden = !history.length;
         window.PPKDossiers.render(body,record.blocks,{
           record, print:previewImage, source:safeSource,
@@ -611,23 +626,25 @@
             const target = lookup(id);
             if (!target) return null;
             return {title:target.title,command:target.command,...target.meta,
-              accessible:target.meta.disks.some(d => record.meta.disks.includes(d))};
+              accessible:target.meta.disks.includes(disk)};
           },
           navigate(id) {
             const target = lookup(id);
             if (!target) return;
-            history.push([record,preview.scrollTop]);
-            show(target);
+            history.push([record,preview.scrollTop,disk]);
+            show(target,0,disk);
           }
         });
         preview.scrollTop = scrollTop;
-        (back.hidden ? close : back).focus({preventScroll:true});
+        focus.focus({preventScroll:true});
       }
       back.onclick = () => { if (history.length) show(...history.pop()); };
       preview.showModal(); show(draft);
     }
     preview.addEventListener('close', () => {
       back.onclick = null;
+      previewPick.onchange = null;
+      previewPick.replaceChildren();
       byId('record-preview-body').replaceChildren();
     });
     async function payload(action, current) {

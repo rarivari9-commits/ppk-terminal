@@ -21,6 +21,13 @@
   R.restore();
   let selectedDisk=params.get('disk')||'atlas';
   let disk=Object.hasOwn(R.disks,selectedDisk)?selectedDisk:'atlas';
+  // Keep the author's theme on each entry. Resolve its actual phosphor
+  // against the mounted disk only while the entry is being read.
+  function applyTone(theme){
+    const tone=R.toneFor(disk,theme);
+    if(root.dataset.tone!==tone)root.dataset.tone=tone;
+  }
+  applyTone();
   let all=window.PPK_ARCHIVE.filter(r=>!withdrawn.includes(r.id)).map(R.decode);
   let records, byId, byCommand, pins=[];
   const mounted=record=>record.meta.disks.includes(disk);
@@ -220,6 +227,7 @@
     return r?{title:r.title,command:r.command,theme:r.meta.theme,accessible:mounted(r),disks:r.meta.disks}:null;
   }
   function showRecord(entry, record, logVisit=true) {
+    delete entry.dataset.locked;
     entry.dataset.record=record.id;
     entry.dataset.theme=record.meta.theme;
     heading(entry,record.title,record.id);
@@ -248,8 +256,7 @@
       }
       entry.querySelector('h2').id='reader-title';
     }
-    const tone=page.entry.dataset.theme||'default';
-    if(root.dataset.tone!==tone)root.dataset.tone=tone;
+    applyTone(page.entry.dataset.theme);
     back.hidden=!previous&&!page.fromMap;
     $('reader-source').hidden=!back.hidden;
     $('reader-source').textContent=page.id==='@help'?R.disks[disk]:'> '+(r?.command||'');
@@ -304,14 +311,15 @@
   let sample=0;
   function colorAtCursor(){
     sample=0;
-    if(reader.open)return;
+    const overlay=dossiers.isOpen()?document.querySelector('.vld-dialog[open]'):pages.firstElementChild;
+    if(overlay){applyTone(overlay.dataset.theme);return;}
     const rect=output.getBoundingClientRect();
     const y=rect.top+rect.height*.33;
     let tone='default';
     for(let i=output.lastElementChild;i;i=i.previousElementSibling){
       if(i.getBoundingClientRect().top<=y){tone=i.dataset.theme||'default';break;}
     }
-    if(root.dataset.tone!==tone)root.dataset.tone=tone;
+    applyTone(tone);
   }
   function queueColor(){
     if(!sample)sample=requestAnimationFrame(colorAtCursor);
@@ -349,14 +357,19 @@
     const previous=byId;
     all=next;index();
     const changed=new Set();
+    // A palette-only publication must not tear down the page or its
+    // open dossier. Only references to renamed media need new labels.
+    const renamed=new Set(R.volumes.filter((v,i)=>prior[i]?.title!==v.title).map(v=>v.id));
     for(const [id,r] of previous){
       const current=byId.get(id);
-      if(!current||current.version!==r.version||current.title!==r.title||
+      if(!current||current.version!==r.version||current.title!==r.title||current.command!==r.command||
+         (!mounted(current)&&current.meta.disks.some(id=>renamed.has(id)))||
          JSON.stringify(current.meta)!==JSON.stringify(r.meta)||JSON.stringify(current.blocks)!==JSON.stringify(r.blocks))changed.add(id);
     }
     for(const id of byId.keys())if(!previous.has(id))changed.add(id);
     function refresh(id){
-      return id==='@help'||changed.has(id)||byId.get(id)?.blocks.some(b=>b.type==='link'&&changed.has(b.target));
+      return id==='@help'||was!==disk||changed.has(id)||
+        byId.get(id)?.blocks.some(b=>b.type==='link'&&changed.has(b.target));
     }
     if(!selected('map')&&modal.open)modal.close();
     else island.refresh();
@@ -375,14 +388,16 @@
     const offset=output.scrollTop;
     for(const entry of output.children){
       const log=entry.querySelector('.logline');
-      const id=entry.dataset.record;
+      const id=entry.dataset.record||entry.dataset.locked;
       if(entry.dataset.help){entry.replaceChildren(log);showHelp(entry);}
       if(!id)continue;
       const record=byId.get(id);
       if(!record||!mounted(record)){
         if(id==='map'&&modal.open)modal.close();
         dossiers.close(id);
-        entry.replaceChildren(element('p','','Запись недоступна на этой дискете.'));
+        entry.replaceChildren(log);
+        if(record)unavailable(entry,record);
+        else entry.append(element('p','','Запись недоступна.'));
         delete entry.dataset.record;delete entry.dataset.theme;
       }else if(refresh(id)){
         dossiers.close(id);entry.replaceChildren(log);showRecord(entry,record,false);
@@ -419,11 +434,12 @@
   function clear(){
     dossiers.close();if(modal.open)modal.close();closeReader();
     output.replaceChildren();output.hidden=true;welcome.hidden=false;
-    root.dataset.tone='default';updateOrb();
+    applyTone();updateOrb();
   }
   function unavailable(entry,record){
+    entry.dataset.locked=record.id;
     const media=record.meta.disks.map(id=>'«'+R.disks[id]+'»').join(' или ');
-    entry.append(element('p','','Для этой записи нужна дискета '+media+'. Отодвиньтесь и выберите её в картотеке справа от терминала.'));
+    entry.append(element('p','','Для этой записи нужна дискета '+media+'.'));
   }
   function run(raw) {
     if(!ready || leaving || docked || reader.open || modal.open || dossiers.isOpen())return;
@@ -437,7 +453,7 @@
     if(command==='выход'){leave();return;}
     if(command==='очистить'){
       sound?.confirm();clear();
-      $('response-status').textContent='Экран очищен.';updateOrb();focusInput();return;
+      $('response-status').textContent='Экран очищен.';focusInput();return;
     }
     const record=byCommand.get(command), known=command==='справка'||record;
     const entry=element('section','entry');
@@ -515,6 +531,15 @@
   document.addEventListener('click',event=>{
     const item=event.target.closest('[data-page]');
     if(item)navigate(item.dataset.page);
+    // A dossier can be opened from another entry in the same viewport.
+    // Keep its source colour until the native dialog closes.
+    if(event.target.closest('.vld-person,.vld-file')){
+      const dialog=document.querySelector('.vld-dialog[open]');
+      if(!dialog)return;
+      dialog.dataset.theme=event.target.closest('.entry').dataset.theme;
+      dialog.addEventListener('close',queueColor,{once:true});
+      applyTone(dialog.dataset.theme);
+    }
   });
   document.addEventListener('visibilitychange',updateOrb);
   motion.addEventListener('change',()=>{document.body.classList.toggle('quiet',reduced());updateOrb();});

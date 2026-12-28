@@ -5,14 +5,14 @@
   'use strict';
   const catalogId='47d4d299-b573-4c57-86bf-c4dd9df4240e';
   const base=[
-    {id:'atlas',title:'Атлас острова',name:'АТЛАС',note:'ОСТРОВА',foil:'#8dcfba',plastic:'#203e43',icon:'atlas'},
-    {id:'industry',title:'Экономика',name:'ЭКОНОМИКА',note:'ТОРГОВЛЯ',foil:'#e3b56c',plastic:'#53322a',icon:'industry'},
-    {id:'bestiary',title:'Бестиарий',name:'БЕСТИАРИЙ',note:'ВИДЫ',foil:'#a3b8df',plastic:'#333954',icon:'bestiary'}
+    {id:'atlas',title:'Атлас острова',name:'АТЛАС',note:'ОСТРОВА',foil:'#8dcfba',plastic:'#203e43',icon:'atlas',tone:'default'},
+    {id:'industry',title:'Торговля',name:'ТОРГОВЛЯ',note:'РАСЧЁТЫ',foil:'#ffd15f',plastic:'#bd8725',icon:'industry',tone:'gold'},
+    {id:'bestiary',title:'Бестиарий',name:'БЕСТИАРИЙ',note:'ФЛОРА И ФАУНА',foil:'#80d8ff',plastic:'#347fa6',icon:'bestiary',tone:'ice'}
   ];
   const disks=Object.create(null), icons=['atlas','industry','bestiary','star','archive','signal'];
   let volumes, version=0, bindings=new Map();
-  const themes=Object.freeze({default:'Основной',blue:'Голубой',green:'Изумрудный',grey:'Серый',red:'Красный'});
-  const sections=Object.freeze(['Общее','Аванпосты','Перевалочные пункты','Организации','Исследования']);
+  const themes=Object.freeze({default:'Цвет дискеты',gold:'Золотой',ice:'Светло-голубой',blue:'Голубой',green:'Изумрудный',grey:'Серый',red:'Красный'});
+  const sections=Object.freeze(['Общее','Аванпосты','Перевалочные пункты','Организации','Исследования','Торговля','Бестиарий']);
   const reserved=Object.freeze(['картотека','справка','помощь','команды','help','очистить','clear','выход','выйти','выйти из терминала','выход из терминала','exit','конвоиры','фракции','локации']);
   const magic='@viadeyl/1 ';
   const clean=s=>typeof s==='string'?s.trim():'';
@@ -26,7 +26,8 @@
        !clean(v.title)||!clean(v.name)||!icons.includes(v.icon)||
        ![v.foil,v.plastic].every(c=>/^#[\da-f]{6}$/i.test(c)))throw Error('Проверьте оформление дискеты.');
     return {id:v.id,title:clean(v.title).slice(0,40),name:clean(v.name).slice(0,16),note:clean(v.note).slice(0,16),
-      serial:String(i+1).padStart(2,'0'),foil:v.foil,plastic:v.plastic,icon:v.icon};
+      serial:String(i+1).padStart(2,'0'),foil:v.foil,plastic:v.plastic,icon:v.icon,
+      tone:Object.hasOwn(themes,v.tone)?v.tone:base[i]?.tone||'default'};
   }
   function install(items,revision,changes){
     if(!Array.isArray(items)||items.length<3||items.length>99||!Number.isSafeInteger(revision)||revision<0)throw Error('Повреждён каталог дискет.');
@@ -96,8 +97,12 @@
       throw Error('Каталог превышает размер одной записи архива.');
     return {id:catalogId,version,action:'publish',command:'картотека',title:'Дискеты Виадеила',description:'',blocks};
   }
+  function toneFor(id,theme){
+    if(theme!=='default'&&Object.hasOwn(themes,theme))return theme;
+    return volumes.find(v=>v.id===id)?.tone||'default';
+  }
   function metadata(data={},command=''){
-    const common={талоны:['industry'],монстры:['bestiary'],айсум:['bestiary'],мир:base.map(v=>v.id),конвои:['atlas','industry']};
+    const common={талоны:['industry'],монстры:['bestiary']};
     const ids=list(data.disks).filter(d=>Object.hasOwn(disks,d));
     return {
       disks:[...new Set(ids.length?ids:Object.hasOwn(common,command)?common[command]:['atlas'])],
@@ -160,5 +165,5 @@
     return {...record,blocks,meta};
   }
   window.PPKRecords=Object.freeze({disks,themes,sections,reserved,decode,encode,norm,
-    prepare,catalogChange,restore,catalogId,get volumes(){return volumes;},get version(){return version;}});
+    prepare,toneFor,catalogChange,restore,catalogId,get volumes(){return volumes;},get version(){return version;}});
 })();
