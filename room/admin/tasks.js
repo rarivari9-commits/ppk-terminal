@@ -2,7 +2,9 @@
 // The public room never receives the address book or locked task details.
 (() => {
   'use strict';
-  const stages={locked:'Ожидает кода',new:'Входящие',active:'Выполнение',done:'Завершено'};
+  const outcomes={done:'Выполнено',failed:'Провалено'};
+  const resolved=stage=>Object.hasOwn(outcomes,stage);
+  const stages={locked:'Ожидает кода',new:'Входящие',active:'В работе',...outcomes};
   const payments={talon:'Талоны',credits:'Кредиты',barter:'Бартер',other:'Другое'};
   const outposts=['Завод «Ульм»','Чайнотаун','Отщепенцы','Бункер Большой Мамочки'];
   const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
@@ -12,6 +14,9 @@
   const norm=s=>s.trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
   const join=items=>items.filter(Boolean).join(' · ');
   const name=user=>join([user.login,user.display_name!==user.login&&user.display_name]);
+  function activity(stats){
+    return join(['В работе '+(stats?.active||0),'Выполнено '+(stats?.done||0),'Провалено '+(stats?.failed||0)]);
+  }
   function reputation(value){
     const count=value?.count;
     if(!count||!Number.isFinite(value.average))return 'Репутация пока не оценена';
@@ -50,7 +55,7 @@
     const create=btn('Выдать задание',()=>edit(),'small primary');
     const count=el('small','','muted');
     count.setAttribute('role','status');
-    let revision=0,rows=[],people=new Map(),reputations={},wanted=null;
+    let revision=0,rows=[],people=new Map(),reputations={},stats={},wanted=null;
     header.append(el('h2','Задания'),create);
     filters.append(field('Поиск',query),field('Этап',stage),field('Аванпост',location),field('Оплата',payment),
       btn('Сбросить',()=>{resetFilters();render();}));
@@ -83,11 +88,12 @@
         details.append(el('small',join(dates.filter(([,v])=>v).map(([k,v])=>k+' '+date.format(new Date(v)))),'hint'));
         if(row.imageCount)details.append(btn('Изображения · '+row.imageCount,()=>artwork(row)));
         main.append(details,el('small',pay(row),'dispatch-pay'));
-        owner.append(el('strong',name(user)),el('small',reputation(reputations[row.uid]),'muted'));
+        owner.append(el('strong',name(user)),el('small',reputation(reputations[row.uid]),'muted'),
+          el('small',activity(stats[row.uid]),'dispatch-stats'));
         const progress=div('dispatch-progress');
         progress.append(status(row));
-        if(row.stage==='done')progress.append(el('small',row.rating?'Оценка '+row.rating+' из 5':'Без оценки'));
-        if(row.stage==='active'||row.stage==='done'){
+        if(resolved(row.stage))progress.append(el('small',row.rating?'Оценка '+row.rating+' из 5':'Без оценки'));
+        if(row.stage==='active'||resolved(row.stage)){
           actions.append(btn(row.stage==='active'?'Завершить':row.rating?'Изменить оценку':'Оценить',()=>evaluate(row),'small sheet-link'));
         }
         actions.append(btn('Изменить',()=>edit(row)),btn('Удалить',()=>remove('task',row,row.title,
@@ -109,6 +115,7 @@
         people=new Map(state.users.map(x=>[x.id,x]));
         rows=data.tasks.filter(row=>people.has(row.uid));
         reputations=data.reputations||{};
+        stats=data.stats||{};
         const value=location.value,options=[...new Set(rows.map(r=>r.outpost).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
         location.replaceChildren(new Option('Все аванпосты',''),...options.map(item=>new Option(item,item)));
         if(options.includes(value))location.value=value;
@@ -156,7 +163,8 @@
           if(!norm(name(user)).includes(q))continue;
           const box=input('uids',{type:'checkbox',value:String(id),checked:chosen.has(id)});
           const label=el('label'),who=el('span',name(user));
-          who.append(el('small',join([!user.active&&'Вход отключён',reputation(reputations[id])])));
+          who.append(el('small',join([!user.active&&'Вход отключён',reputation(reputations[id])])),
+            el('small',activity(stats[id]),'dispatch-stats'));
           label.append(box,who);
           options.append(label);
           box.onchange=()=>{if(box.checked)chosen.add(id);else chosen.delete(id);update();};
@@ -176,17 +184,20 @@
       rating.value=String(row.rating||'');
       const review=text('review',1500,4,row.review);
       group.append(field('Оценка заказчика',rating),field('Отзыв заказчика',review),
-        note('Репутация равна среднему баллу за все оценённые задания. Игрок увидит ваш отзыв.'));
+        note('В репутацию входят все выставленные оценки, в том числе за провалы. Отзыв увидит только сам конвоир.'));
       return {group,value:()=>({rating:Number(rating.value)||null,review:review.value.trim()})};
     }
     function evaluate(row){
-      open(row.stage==='done'?'Оценка заказчика':'Завершить задание',join([row.title,name(people.get(row.uid))]));
+      const closed=resolved(row.stage);
+      open(closed?'Оценка заказчика':'Завершить задание',join([row.title,name(people.get(row.uid))]));
+      const result=select('stage',outcomes,closed?row.stage:'done');
       const panel=assessment(row);
-      form([panel.group],row.stage==='done'?'Сохранить оценку':'Завершить',async()=>{
+      panel.group.prepend(field('Результат задания',result));
+      form([panel.group],closed?'Сохранить оценку':'Завершить',async()=>{
         const {id,uid,version,title,body,outpost,client,category,delivery,payment,amount,reward,color}=row;
         await request('/api/admin/tasks',{id,uid,version,title,body,outpost,client,category,delivery,payment,
-          amount,reward,color,stage:'done',...panel.value()});
-        close();success(row.stage==='done'?'Оценка обновлена.':'Задание завершено.');
+          amount,reward,color,stage:result.value,...panel.value()});
+        close();success(closed?'Итог задания обновлён.':result.value==='failed'?'Задание провалено.':'Задание выполнено.');
       });
     }
     function edit(row,uid){
@@ -201,8 +212,8 @@
       const delivery=select('delivery',{direct:'Напрямую в EVO-5',code:'По коду'},row?.delivery||'direct');
       const fixed=!!row&&(row.stage!=='new'||(row.delivery==='code'&&row.unlocked));
       delivery.disabled=fixed;
-      const stageBox=select('stage',!row||row.stage==='new'?{new:'Входящие',active:'Выполнение'}:
-        {active:'Выполнение',done:'Завершено'},row?.stage||'new');
+      const stageBox=select('stage',!row||row.stage==='new'?{new:stages.new,active:stages.active}:
+        {active:stages.active,...outcomes},row?.stage||'new');
       const method=div('dispatch-grid');
       method.append(field('Доставка',delivery));
       if(row)method.append(field('Этап',stageBox));
@@ -299,13 +310,12 @@
       if(row?.imageCount)loadArt();else showArt();
 
       function values(){
-        const done=stageBox.value==='done';
         return {
           title:title.value.trim(),body:body.value.trim(),category:category.value.trim(),outpost:outpost.value.trim(),
           client:client.value.trim(),color:color.value,delivery:delivery.value,stage:stageBox.value,
           payment:paymentBox.value==='free'?'other':paymentBox.value,
           amount:cash(paymentBox.value)?Number(amount.value):0,reward:paymentBox.value==='free'?'':reward.value.trim(),
-          ...done?appraise.value():{review:'',rating:null}
+          ...resolved(stageBox.value)?appraise.value():{review:'',rating:null}
         };
       }
       function preview(){
@@ -314,7 +324,7 @@
         previewHeading.textContent=record.title||'Новое задание';
         description.textContent=record.body||'Описание задания';
         price.textContent=pay(record);
-        outcome.textContent=join([record.rating&&'Оценка '+record.rating+' из 5',record.review]);
+        outcome.textContent=join([outcomes[record.stage],record.rating&&'Оценка '+record.rating+' из 5',record.review]);
         outcome.hidden=!outcome.textContent;
         proof.style.setProperty('--task-color',record.color);
       }
@@ -327,8 +337,8 @@
         rewardLabel.hidden=reward.disabled=paymentBox.value==='free';
         reward.required=!reward.disabled&&amount.disabled;
         rewardLabel.firstChild.textContent=amount.disabled?'Вознаграждение':'Доплата или условия';
-        appraise.group.hidden=stageBox.value!=='done';
-        reopen.hidden=!(row?.stage==='done'&&appraise.group.hidden&&(row.rating||row.review));
+        appraise.group.hidden=!resolved(stageBox.value);
+        reopen.hidden=!(resolved(row?.stage)&&appraise.group.hidden&&(row.rating||row.review));
         preview();
       }
       delivery.onchange=stageBox.onchange=paymentBox.onchange=controls;
@@ -355,7 +365,7 @@
         if(modified)value.images=pictures;
         if(!value.title||!value.body)throw new Error('Укажите название и описание задания.');
         if(reward.required&&!value.reward)throw new Error('Укажите вознаграждение или выберите «Без оплаты».');
-        if(!reopen.hidden&&!confirm('Вернуть задание в работу и снять оценку заказчика?'))throw new Error('Задание осталось завершённым.');
+        if(!reopen.hidden&&!confirm('Вернуть задание в работу и убрать оценку и отзыв?'))throw new Error('Результат задания не изменён.');
         sheet.inert=side.inert=true;
         try{await request('/api/admin/tasks',value);}
         finally{sheet.inert=side.inert=false;}
@@ -368,11 +378,12 @@
       open:load,
       issue(uid){wanted=uid;navigate('tasks');},
       reset(){
-        revision++;rows=[];people.clear();reputations={};wanted=null;
+        revision++;rows=[];people.clear();reputations={};stats={};wanted=null;
         resetFilters();location.replaceChildren(new Option('Все аванпосты',''));
         count.textContent='';list.replaceChildren();
       }
     };
   };
   window.PPKDispatchDesk.reputation=reputation;
+  window.PPKDispatchDesk.activity=activity;
 })();

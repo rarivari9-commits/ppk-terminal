@@ -19,7 +19,8 @@
   let query='', season='', formPending=false, sample=false, bioScreen=null, registration=null;
   const selfLabel=document.querySelector('[data-go=self] strong');
   const notice=document.querySelector('[data-go=tasks] .job-count');
-  let orders=null,scanPending=false;
+  const crewFilter={role:'',work:'',query:''};
+  let orders=null,scanPending=false,crew=null;
   // A standalone sheet may be opened from the admin panel in its own tab.
   const logout=button('Сменить аккаунт',async()=>{
     if(!discard())return;
@@ -73,9 +74,6 @@
     $('status').textContent=offline?'Автономно':connected?'В сети':connected===null?'Приём…':'Нет связи';
     $('status').classList.toggle('online',connected);
   }
-  function identity(p) {
-    return [p.name,p.callSign?'«'+p.callSign+'»':''].filter(Boolean).join(' ');
-  }
   async function send(payload,signal) {
     if(sample&&payload)return {character:{...data.character,inventory:payload.inventory,version:payload.version+1}};
     if(room)return room.evo(payload,signal);
@@ -98,6 +96,9 @@
       const personal=['self','tasks','trade'].includes(section);
       const sameOwner=!!next.character&&!!data.character&&next.operatorId===data.operatorId&&
         next.character.accountId===data.character.accountId;
+      const scoreChanged=section==='self'&&sameOwner&&(
+        JSON.stringify(next.character.stats)!==JSON.stringify(data.character.stats)||
+        JSON.stringify(next.character.reputation)!==JSON.stringify(data.character.reputation));
       const changed=personal?
         (page.querySelector('.pending-link')||next.operator!==data.operator||next.operatorId!==data.operatorId||
          next.character?.version!==data.character?.version||next.character?.accountId!==data.character?.accountId||
@@ -110,29 +111,33 @@
       if(Object.hasOwn(data,'operator'))operator=data.operator||'';
       setStatus();
       if($('alert').dataset.network){delete $('alert').dataset.network;inform('');}
-      if(sameOwner&&orders){
+      if(crew){
+        if(changed)crew.update(data.roster,connected);
+      }else if(sameOwner&&orders){
         // Keep input, selection, zoom and scroll when another dispatch arrives.
         if(changed)orders.update(data.tasks||[],data.character.reputation);
       }else if(changed){
-        // Keep the search caret and expanded dossiers through a roster refresh.
+        // Keep the reading position through health and archive updates.
+        const offsets=section==='self'&&sameOwner?
+          ['.medical','.person','.bio5-panel'].map(key=>[key,page.querySelector(key)?.scrollTop]):[];
         const open=[...page.querySelectorAll('details[open] summary')].map(n=>n.textContent);
         const pos=page.scrollTop,search=page.querySelector('input[type=search]');
         const caret=document.activeElement===search?search.selectionStart:null;
         draw();
         page.querySelectorAll('details').forEach(n=>{n.open=open.includes(n.firstChild.textContent);});
         page.scrollTop=pos;
+        for(const [key,top] of offsets)if(top)page.querySelector(key)?.scrollTo(0,top);
         if(caret!==null){const field=page.querySelector('input[type=search]');field?.focus({preventScroll:true});field?.setSelectionRange(caret,caret);}
       }
-      else if(section==='self'&&sameOwner){
-        page.querySelector('.job-reputation')?.replaceWith(window.PPKOrders.reputation(data.character.reputation));
-      }
+      else if(scoreChanged)refreshService();
       if(lost)inform('Личное дело недоступно. Проверьте вход и статус анкеты.');
     } catch(e) {
       if(seq!==rev)return;
       connected=false;
       if(e.status===401){data.character=null;data.tasks=[];data.operator=null;data.operatorId=null;operator='';if(['self','trade','tasks'].includes(section))draw();}
       setStatus();updateDisplay();
-      if(page.querySelector('.pending-link')||section==='team'||section==='files')draw();
+      if(crew)crew.update(data.roster,false);
+      else if(page.querySelector('.pending-link')||section==='files')draw();
       if(force){
         inform(e.name==='AbortError'?'Станция не отвечает.':e.message,()=>refresh(true));
         $('alert').dataset.network='1';
@@ -187,6 +192,7 @@
   }
   window.addEventListener('evo:layout',updateDisplay);
   function draw() {
+    crew=null;
     orders?.destroy();orders=null;
     registration?.destroy();registration=null;delete document.body.dataset.species;
     inv?.destroy(); inv=null; bioScreen?.destroy?.();bioScreen=null;flip=null;
@@ -216,7 +222,10 @@
       bay.append(el('h1','',section==='garage'?'Кастомизация транспорта':'Кастомизация оружия'),
         el('p','','Мастерская ещё не открыта.'));
       page.append(bay);
-    } else directory(section==='files');
+    } else if(section==='team'){
+      crew=window.PPKCrew.mount(page,crewFilter,{archive:()=>go('files'),retry:()=>refresh(true),offline});
+      crew.update(data.roster,connected);
+    }else directory();
   }
   function enrollmentApi(){
     if(offline)return null;
@@ -278,12 +287,11 @@
       finally {clearTimeout(time);submit.disabled=false;formPending=false;}
     });
   }
-  function directory(files) {
+  function directory() {
     const paper=el('section','plate paper');
-    const head=title(files?'Прошлые сезоны':'Другие конвоиры','','h1');
-    if(!files)head.append(button('Архив сезонов →',()=>go('files')));
+    const head=title('Прошлые сезоны','','h1');
     const search=el('input');search.type='search';
-    search.placeholder=files?'Название или текст документа':'Имя, позывной или специальность';
+    search.placeholder='Название или текст документа';
     search.setAttribute('aria-label',search.placeholder);
     search.value=query;
     const filter=el('select');filter.setAttribute('aria-label','Сезон');
@@ -294,31 +302,21 @@
     filter.value=season;
     const list=el('div');
     paper.append(head);
-    if(files&&filter.options.length>2)paper.append(filter);
-    if((files?data.documents:data.roster).length)paper.append(search);
+    if(filter.options.length>2)paper.append(filter);
+    if(data.documents.length)paper.append(search);
     paper.append(list);
     function show() {
       list.replaceChildren();
       const lowered=query.toLocaleLowerCase('ru').trim();
       const matches=str=>str.toLocaleLowerCase('ru').includes(lowered);
-      if(files) {
-        for(const doc of data.documents) {
-          if((season&&doc.season!==season)||!matches(doc.title+' '+doc.text))continue;
-          const file=el('details'),caption=el('summary');
-          caption.append(el('span','',doc.season),doc.title);
-          file.append(caption,el('div','field-note',doc.text));list.append(file);
-        }
-      } else {
-        for(const member of data.roster) {
-          const label=identity(member);
-          if(!matches(label+' '+member.role))continue;
-          const row=el('div','item-row'),intro=el('div');
-          intro.append(el('strong','',label),el('small','',member.role||'Конвоир'));
-          row.append(intro,el('span','muted-text',member.race));list.append(row);
-        }
+      for(const doc of data.documents) {
+        if((season&&doc.season!==season)||!matches(doc.title+' '+doc.text))continue;
+        const file=el('details'),caption=el('summary');
+        caption.append(el('span','',doc.season),doc.title);
+        file.append(caption,el('div','field-note',doc.text));list.append(file);
       }
       if(!list.childElementCount)list.append(el('p','muted-text',offline?'Для просмотра записей откройте сетевую версию комнаты.':
-        connected===null?'Запрос реестра…':!connected?'Нет связи с реестром.':lowered?'Совпадений нет.':files?'Документов за прошлые сезоны пока нет.':'В реестре пока нет принятых конвоиров.'));
+        connected===null?'Запрос реестра…':!connected?'Нет связи с реестром.':lowered?'Совпадений нет.':'Документов за прошлые сезоны пока нет.'));
     }
     search.addEventListener('input',()=>{query=search.value;show();});
     filter.addEventListener('change',()=>{season=filter.value;show();});
@@ -328,6 +326,7 @@
 
   function locked(){
     const paper=el('section','paper');
+    paper.classList.add('orders-locked');paper.append(window.PPKOrders.lockMark());
     paper.append(title(titles[section],'','h1'));
     if(!offline&&connected===null)paper.append(el('p','pending-link','Проверка допуска…'));
     else paper.append(el('p','field-note','Доступ откроется после принятия анкеты конвоира.'),
@@ -351,6 +350,9 @@
       const {task}=await sendTask(payload,req.signal);
       if(!task||task.uid!==data.character.accountId)throw Error('Получатель изменился.');
       data.tasks=[task,...(data.tasks||[]).filter(row=>row.id!==task.id)];
+      if(payload.action==='accept'){
+        data.character.stats={...data.character.stats,active:data.tasks.filter(t=>t.stage==='active').length};
+      }
       updateDisplay();
       return {task,tasks:data.tasks,reputation:data.character.reputation};
     }catch(error){
@@ -417,7 +419,7 @@
         const item=inventory.offers.find(x=>x.id===id);
         try{
           const reply=await takeOffer(character,id,req.signal);
-          data.character={reputation:character.reputation,...reply.character};
+          data.character={...character,...reply.character};
           draw();inform((item?.price?'Куплено · ':'Получено · ')+(item?.name||'Предмет'));
         }catch(e){
           if(e.status===409||e.name==='AbortError')inform('Закройте окно и обновите список предложений.',()=>refresh(true));
@@ -426,6 +428,10 @@
       }});
   }
 
+  function refreshService(){
+    const unit=page.querySelector('.crew-service');
+    if(unit)unit.replaceWith(window.PPKCrew.service(data.character));
+  }
   function sheet(character) {
     const p=character.profile;
     document.body.dataset.species=p.race||'';
@@ -483,7 +489,8 @@
       row.append(el('dt','',key),el('dd','',value==null||value===''?'—':String(value)+(unit?' '+unit:'')));
       details.append(row);
     }
-    if(!sample)info.append(window.PPKOrders.reputation(character.reputation));
+    if(!sample)info.append(window.PPKCrew.service(character));
+    monitor.querySelector('.bio5-panel').prepend(window.PPKCrew.needs(character.needs));
     info.append(el('div','diagnostic',sample||character.neuro?'НейроЧД · Точная диагностика':'Самочувствие · По ощущениям'));
     if(!sample&&window.PPKRegistration)info.append(button('Анкета и оценка комиссии',()=>window.PPKRegistration.dossier(page,enrollmentApi()),'en-btn'));
     info.append(details);
@@ -523,7 +530,8 @@
       const req=new AbortController(),timeout=setTimeout(()=>req.abort(),14000);
       try {
         const response=await task(req.signal);
-        character=data.character={reputation:character.reputation,...response.character};
+        character=data.character={...character,...response.character};
+        refreshService();
         dirty=false;savebar.hidden=true;pack.classList.remove('changed');
       } finally {
         clearTimeout(timeout);saving=false;
@@ -555,7 +563,7 @@
     if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||modal()||paused)return;
     if(e.key==='Escape'){if(!orders?.toList())back();return;}
     if(e.target.closest('input,textarea,select,[contenteditable=true]'))return;
-    if(e.key==='ArrowDown'&&e.target.closest('.job-detail,.job-list'))return;
+    if(e.key==='ArrowDown'&&e.target.closest('.job-detail,.job-list,.crew,.person,.bio5-panel'))return;
     if(e.key==='ArrowDown'&&room&&!e.repeat){e.preventDefault();leanBack();}
     if(flip&&['ArrowLeft','ArrowRight'].includes(e.key)){
       e.preventDefault();flip(e.key==='ArrowRight'?1:0);

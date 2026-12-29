@@ -94,7 +94,7 @@
   // draft and history intact. A hidden preview must not poll, play, or focus.
   const ui=window.PPKEvoDisplay.panel,projector=window.PPKEvoProjection;
   let dockTimer=0,monitorTimer=0,dockUser=null,visibleDock=false;
-  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=49',location.href);
+  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=50',location.href);
   function releaseEvo(){
     projector.attach(null);dockedEvo?.remove();dockedEvo=null;
     visibleDock=false;ui.jobs=0;PPKEvoDisplay.show();

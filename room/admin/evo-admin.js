@@ -48,6 +48,62 @@
   const base='/api/admin/evo';
   const displayName=row=>row.profile.name || row.profile.callSign || row.login;
   const draftWarning='Несохранённые изменения будут потеряны. Продолжить?';
+  const needScales=[
+    ['satiety','Сытость','Сильный голод','Сытость'],
+    ['thirst','Жажда','Нет жажды','Сильная жажда'],
+    ['bladder','Позыв в туалет','Нет','Срочно'],
+    ['fatigue','Усталость','Полон сил','Истощение'],
+    ['sleepiness','Сонливость','Бодрость','Засыпает']
+  ];
+  function needsEditor(record,mark) {
+    const pane=el('section','ev-needs');
+    const fields=[];
+    pane.append(el('h3','','Нужды'),el('p','muted','Показатели видны только конвоиру и администратору. Задайте процент или оставьте поле пустым, если состояние неизвестно.'));
+    record.needs??={};
+    for (const [key,title,low,high] of needScales) {
+      const line=el('div','ev-need');
+      const number=Object.assign(el('input'),{type:'number',inputMode:'numeric',min:0,max:100,step:1,
+        name:key,id:'ev-need-'+key,placeholder:'—',autocomplete:'off'});
+      const name=el('label','',title);
+      name.htmlFor=number.id;
+      const slider=Object.assign(el('input'),{type:'range',min:0,max:100,step:1});
+      slider.setAttribute('aria-label',title+' в процентах');
+      const scale=el('div','ev-need-scale'),ends=el('div','ev-need-ends');
+      ends.id='ev-scale-'+key;
+      ends.append(el('span','',low),el('span','',high));
+      for (const field of [number,slider]) field.setAttribute('aria-describedby',ends.id);
+      const exact=el('div','ev-need-value');
+      exact.append(number,el('span','','%'));
+      const clear=button('Очистить',()=>{
+        number.value='';update();number.focus();
+      },'small ev-need-reset');
+      clear.setAttribute('aria-label','Очистить показатель «'+title+'»');
+      scale.append(slider,ends);
+      line.append(name,scale,exact,clear);
+      pane.append(line);
+      function update(change=true){
+        const valid=number.validity.valid;
+        const value=valid&&number.value!==''?number.valueAsNumber:null;
+        if(valid)record.needs[key]=value;
+        slider.value=value??0;
+        slider.setAttribute('aria-valuetext',value===null?'Не указано':value+'%');
+        clear.disabled=value===null&&valid;
+        line.classList.toggle('ev-unset',value===null);
+        const urgency=value===null?0:key==='satiety'?100-value:value;
+        line.classList.toggle('ev-low',urgency>=65);
+        line.classList.toggle('ev-critical',urgency>=85);
+        if(change)mark();
+      }
+      slider.oninput=()=>{number.value=slider.value;update();};
+      slider.onchange=slider.onclick=()=>{if(number.value!==slider.value){number.value=slider.value;update();}};
+      slider.onkeydown=e=>{if(e.key==='Home'&&number.value===''){number.value=0;update();}};
+      number.oninput=()=>update();
+      number.value=record.needs[key]??'';
+      fields.push(number);
+      update(false);
+    }
+    return {pane,fields};
+  }
   window.PPKEvoEditor=function(request,remove) {
     const root=document.getElementById('evo-tab');
     let session=null,revision=0,loading=false,wanted=null;
@@ -248,7 +304,7 @@
         });
         if(current.removedVersion)content.append(el('p','ev-warning','Предыдущий лист в корзине. Восстановите его через журнал или заполните новый лист.'));
         const inputFields=[];
-        let choosePane;
+        let choosePane,needs,refreshPublic;
         function bind(key,title,max,mode='text',rows=0) {
           const value=docs?current:current.profile;
           const field=el(rows?'textarea':mode==='race'?'select':'input');
@@ -292,17 +348,30 @@
           fields.append(bind('name','ФИО',128),bind('callSign','Позывной',96),bind('race','Раса',0,'race'),bind('role','Занятие',100));
           const sizes=el('div','ev-grid ev-sizes');
           sizes.append(bind('age','Возраст, лет',2000,'number'),bind('height','Рост, см',2000,'number'),bind('weight','Вес, кг',2000,'number'));
-          data.append(fields,sizes,bind('bio','Биография',20000,'text',5));
+          const preview=el('section','ev-public'),person=el('strong'),activity=el('small');
+          const markPublic=el('div','kicker');
+          preview.append(markPublic,person,activity);
+          refreshPublic=()=>{
+            markPublic.textContent='Другие конвоиры'+(current.accepted&&current.active?'':' · запись скрыта');
+            const p=current.profile;
+            person.textContent=[p.callSign?.trim()||p.name?.trim(),p.race,p.role].filter(Boolean).join(' · ');
+            activity.textContent=window.PPKDispatchDesk.activity(current.stats);
+          };
+          refreshPublic();
+          fields.addEventListener('input',refreshPublic);
+          visible.addEventListener('change',refreshPublic);
+          data.append(fields,preview,sizes,bind('bio','Биография',20000,'text',5));
+          needs=needsEditor(current,mark);
           const body=el('div','ev-body');
           inventory=el('div','ev-load');
-          const panes={profile:data,body,inventory};
-          const menu=tabs({profile:'Анкета',body:'Тело',inventory:'Инвентарь и торговля'},'profile',key=>{
+          const panes={profile:data,needs:needs.pane,body,inventory};
+          const menu=tabs({profile:'Анкета',needs:'Нужды',body:'Тело',inventory:'Инвентарь и торговля'},'profile',key=>{
             for (const [id,pane] of Object.entries(panes)) pane.hidden=key!==id;
           });
           choosePane=menu.activate;
-          content.append(menu.nav,data,body,inventory);
+          content.append(menu.nav,data,needs.pane,body,inventory);
           window.PPKSwipe.bind(content,{
-            enabled:()=>data.hidden&&!s.saving,
+            enabled:()=>data.hidden&&needs.pane.hidden&&!s.saving,
             read:()=>body.hidden?1:0,
             select:index=>menu.activate(index?'inventory':'body')
           });
@@ -367,6 +436,13 @@
               inputFields[0].focus();
               return notice.set('Укажите имя или позывной конвоира.',true);
             }
+            const invalidNeed=needs.fields.find(f=>!f.validity.valid);
+            if (invalidNeed) {
+              choosePane('needs');
+              invalidNeed.focus();
+              invalidNeed.reportValidity();
+              return notice.set('Укажите целое число от 0 до 100 или очистите поле.',true);
+            }
             if (inventory.querySelector('.load-fields')) {
               choosePane('inventory');
               return notice.set('Сначала примените или отмените правки в инвентаре.',true);
@@ -375,7 +451,7 @@
             if (error) {choosePane('inventory');return notice.set(error,true);}
           }
           const {accountId,version,accepted,profile,injuries,inventory:gear}=current;
-          const payload=docs?{...current}:{accountId,version,accepted,neuro:!!current.neuro,profile,injuries,inventory:gear,removedVersion:current.removedVersion};
+          const payload=docs?{...current}:{accountId,version,accepted,neuro:!!current.neuro,profile,injuries,needs:current.needs,inventory:gear,removedVersion:current.removedVersion};
           run(async()=>{
             notice.set('Сохранение…');
             const result=await request(base+(docs?'/document':'/character'),payload);
@@ -384,6 +460,9 @@
             if(!docs){
               saved.reputation??=current.reputation;
               current.reputation=saved.reputation;
+              saved.stats??=current.stats;
+              current.stats=saved.stats;
+              refreshPublic();
               meta.querySelector('.task-reputation').textContent=window.PPKDispatchDesk.reputation(current.reputation);
             }
             replaceRow(saved);
@@ -454,7 +533,7 @@
       }
       const links=el('div','ev-links');
       const url=el('a','primary','Открыть EVO-5 ↗');
-      Object.assign(url,{href:'../evo-net/?v=49',target:'_blank',rel:'noopener noreferrer'});
+      Object.assign(url,{href:'../evo-net/?v=50',target:'_blank',rel:'noopener noreferrer'});
       url.addEventListener('click',hide);
       links.append(url);
       const demo=()=>s.data.characters.find(row=>row.accountId===account.accountId);

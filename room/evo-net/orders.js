@@ -4,11 +4,21 @@
   'use strict';
   const narrow=matchMedia('(max-width:760px), (max-height:430px)');
   const payment={talon:'Талоны',credits:'Кредиты',barter:'Бартер',other:'Другое',free:'Без оплаты'};
-  const stage={new:'Входящие',active:'В работе',done:'Завершено'};
+  const stage={new:'Входящие',active:'В работе',done:'Выполнено',failed:'Провалено'};
   const path={
+    lock:'M6 10V7a6 6 0 0 1 12 0v3M5 10h14l2 2v8l-2 2H5l-2-2v-8zM13 15a1 1 0 1 1-2 0 1 1 0 1 1 2 0M12 16v2',
     key:'M14 5a5 5 0 1 1-1 8L9 17H6v3H2v-4l8-8a5 5 0 0 1 4-3m2 3h1v1h-1z',
     mark:'M12 2a7.5 7.5 0 0 1 7 10L12 22 5 12a7.5 7.5 0 0 1 7-10zm3 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0z',
-    signal:'M2 9V3h6m8 0h6v6m0 6v6h-6m-8 0H2v-6m4-7h12v8H6zM6 8l6 5 6-5',
+    new:'M2 5h20v14H2zM2 5l10 8L22 5M3 18l6-7m6 0 6 7',
+    active:'M3 14v-3a9 9 0 1 1 3 8M3 14l-2-4m2 4 4-2M12 7v5l4 2',
+    done:'M21 11v1a9 9 0 1 1-5-8M8 11l4 4L22 4',
+    failed:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0zM9 9l6 6M9 15l6-6',
+    file:'M6 2h9l4 4v16H6zM15 2v5h4M9 11h7M9 15h7M9 18h4',
+    cargo:'M2.5 7 12 2l9.5 5v10L12 22l-9.5-5zM2.5 7 12 12l9.5-5M12 12v10m-5-17 10 5v4',
+    shield:'M3.5 5.5 12 2l8.5 3.5v5Q20 18 12 22 4 18 3.5 10.5zM8 12l3 3 5-6',
+    search:'M18 10A7.5 7.5 0 1 1 3 10a7.5 7.5 0 0 1 15 0zM16 16l6 6M7 10a3.5 3.5 0 0 1 3-3.5',
+    compass:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0zM16 6l-2 7-6 5 2-7zM10 11l4 2',
+    evac:'M2 18V7h11v11H9m-6 0H2M13 18h3m5 0h1v-5l-3-4h-6M6 10v4m-2-2h4M8 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0zm12 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0z',
     check:'M2 12l6 6L22 4',
     back:'M10 5l-7 7 7 7M3 12h18',
     close:'M4 4l16 16M20 4 4 20',
@@ -19,6 +29,20 @@
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
     svg.setAttribute('class','job-icon');
     p.setAttribute('d',path[key]);svg.append(p);return svg;
+  }
+  const symbols=new Map([['доставка','cargo'],['сопровождение','shield'],['разведка','compass'],['поиск','search'],['эвакуация','evac']]);
+  function glyph(row){
+    return icon(symbols.get(row.category?.toLocaleLowerCase('ru'))||'file');
+  }
+  // The reticle follows the same broken rings as the network's station nodes.
+  function seal(mark){
+    const dial=el('div','job-seal');
+    dial.setAttribute('aria-hidden','true');
+    dial.append(mark);
+    return dial;
+  }
+  function lockMark(){
+    return seal(icon('lock'));
   }
   function el(tag,css,text){
     const node=document.createElement(tag);
@@ -75,6 +99,15 @@
     const root=el('section','paper orders'),header=el('div','job-head'),tabs=el('div','job-tabs');
     const inbox=btn('Входящие','',()=>chooseTab('new')),work=btn('Выполнение','',()=>chooseTab('work'));
     const form=el('form','job-code'),input=el('input'),submit=el('button','','Открыть');
+    const totals=el('dl','job-totals');
+    const counts=new Map();
+    for(const key of ['active','done','failed']){
+      const item=el('div'),label=el('dt','',stage[key]),value=el('dd');
+      label.prepend(icon(key));
+      item.dataset.stage=key;
+      item.append(label,value);totals.append(item);
+      counts.set(key,value);
+    }
     form.noValidate=true;input.type='text';input.placeholder='Код задания';input.setAttribute('aria-label','Код задания');
     Object.assign(input,{required:true,autocomplete:'off',spellcheck:false,maxLength:80,autocapitalize:'characters'});
     const feedback=el('div','job-error');feedback.setAttribute('role','alert');feedback.hidden=true;
@@ -90,7 +123,7 @@
     list.setAttribute('aria-label','Задания');list.setAttribute('role','group');
     tabs.append(inbox,work);
     form.append(icon('key'),input,submit);
-    header.append(tabs,form,reputation());
+    header.append(tabs,form,totals,reputation());
     rail.append(filters,list);panel.append(back,detail);
     body.append(rail,panel);root.append(header,feedback,body);
     page.append(root);
@@ -215,22 +248,29 @@
       if(!row){
         setReading(false);
         const empty=el('div','job-empty');
-        empty.append(icon('signal'),el('p','',choices().length?'Совпадений нет':tab==='new'?'Новых заданий нет':'Принятых заданий нет'));
+        detail.style.removeProperty('--job-color');
+        delete detail.dataset.stage;
+        empty.append(seal(icon(choices().length?'search':tab==='new'?'new':'file')),el('p','',choices().length?'Совпадений нет':tab==='new'?'Новых заданий нет':'Принятых заданий нет'));
         detail.append(empty);
         return;
       }
       tone(detail,row);
+      detail.dataset.stage=row.stage;
       const flag=el('div','job-flag');
       const status=row.stage==='new'?(row.delivery==='code'?'По коду':'По связи'):stage[row.stage];
-      flag.append(el('span','',status),el('span','',row.category));
+      const label=el('span','job-state',status);
+      label.prepend(icon(row.stage));
+      flag.append(label,el('span','',row.category));
       const info=el('section','job-text'),facts=el('dl','job-facts');
       const place=el('div','job-station',row.outpost);
       place.prepend(icon('mark'));place.hidden=!row.outpost;
       fact(facts,'Заказчик',row.client);
       const reward=[kind(row)==='other'?'':price(row),row.reward].filter(Boolean).join(' · ');
       fact(facts,'Оплата',reward);
-      info.append(flag,el('h2','',row.title),place,facts);
-      if(row.stage==='done'){
+      const heading=el('header','job-heading');
+      heading.append(el('h2','',row.title),place,seal(glyph(row)));
+      info.append(flag,heading,facts);
+      if(row.stage==='done'||row.stage==='failed'){
         const review=el('section','job-review');
         review.append(el('h3','','Оценка заказчика'));
         if(row.rating){
@@ -271,13 +311,17 @@
       const keyFocus=list.contains(document.activeElement)?document.activeElement?.dataset.id:null;
       const selected=visible.find(row=>row.id===(wanted||active?.id))||visible.find(row=>row.stage==='active')||visible[0];
       const content=document.createDocumentFragment();
-      for(const s of tab==='new'?['new']:['active','done']){
+      for(const s of tab==='new'?['new']:['active','done','failed']){
         const group=visible.filter(row=>row.stage===s);
         if(s!=='new'){
-          const key=s==='done'?'completedAt':'acceptedAt';
+          const key=s==='active'?'acceptedAt':'completedAt';
           group.sort((a,b)=>(b[key]||'').localeCompare(a[key]||''));
         }
-        if(tab!=='new'&&group.length)content.append(el('h3','job-group',stage[s]));
+        if(tab!=='new'&&group.length){
+          const caption=el('h3','job-group',stage[s]);
+          caption.dataset.stage=s;caption.prepend(icon(s));
+          content.append(caption);
+        }
         for(const row of group){
           const item=btn('','job-row',()=>{
             if(busy)return;
@@ -294,7 +338,7 @@
             const score=el('span','job-rating',row.rating+' / 5');
             score.prepend(icon('star'));meta.append(score);
           }
-          item.append(meta,el('strong','',row.title),el('span','job-pay',kind(row)==='other'?row.reward:price(row)));
+          item.append(glyph(row),meta,el('strong','',row.title),el('span','job-pay',kind(row)==='other'?row.reward:price(row)));
           content.append(item);
         }
       }
@@ -319,9 +363,11 @@
       if(tasks){
         rows=tasks;
         header.querySelector('.job-reputation').replaceWith(reputation(rep));
-        const count=rows.filter(r=>r.stage==='new').length;
-        inbox.textContent='Входящие '+count;
-        work.textContent='Выполнение '+(rows.length-count);
+        const n={new:0,active:0,done:0,failed:0};
+        for(const row of rows)n[row.stage]++;
+        for(const [key,value] of counts)value.textContent=n[key];
+        inbox.replaceChildren('Входящие ',el('span','',n.new));
+        work.replaceChildren('Выполнение ',el('span','',rows.length-n.new));
       }
       back.lastChild.textContent=tab==='new'?'Входящие':'Выполнение';
       inbox.setAttribute('aria-pressed',String(tab==='new'));
@@ -366,5 +412,5 @@
       narrow.removeEventListener('change',showView);input.value='';
     }};
   }
-  window.PPKOrders=Object.freeze({mount,reputation});
+  window.PPKOrders=Object.freeze({mount,reputation,lockMark});
 })();

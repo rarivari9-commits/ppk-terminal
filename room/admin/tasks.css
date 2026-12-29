@@ -22,7 +22,9 @@
 .task-reputation{margin-top:6px}
 .dispatch-owner{gap:2px;font-size:.94rem}
 .dispatch-progress{justify-items:start}
-.dispatch-progress .dispatch-done{background:#e8e7e0;color:#50564e}
+.dispatch-stats{color:var(--sub);font-size:.77rem;line-height:1.55;text-wrap:pretty}
+.dispatch-progress .dispatch-done{background:#deecdd;color:#20553d}
+.dispatch-progress .dispatch-failed{background:#f8e1d9;color:#89301d}
 .dispatch-progress .dispatch-active{background:#dfebf0;color:#204e5b}
 .dispatch-review{border-left:2px solid var(--line);padding-left:12px}
 #modal:has(.dispatch-compose){width:min(980px,calc(100vw - 24px));max-width:none;scroll-padding-block:60px 96px}
