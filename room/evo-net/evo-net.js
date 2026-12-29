@@ -212,14 +212,21 @@
       if(section==='trade')trading(data.character);
       else if(!data.character)locked();
       else tasks();
-    } else if(section==='garage'||section==='armory'){
+    } else if(section==='garage'){
+      const model=el('iframe','motorpool');
+      model.title='Осмотр вездехода МТ-07';
+      model.style.cssText='display:block;width:100%;height:100%;border:0';
+      model.allowFullscreen=true;
+      model.src='garage.html?v=mt07-1'+(training?'&training=1':'');
+      page.append(model);
+    } else if(section==='armory'){
       const bay=el('section','workshop');
       bay.append(el('span','bay-icon'));
       const icon=el('canvas');
       icon.width=icon.height=40;icon.setAttribute('aria-hidden','true');
       icon.getContext('2d').drawImage(document.querySelector('[data-go='+section+'] canvas'),0,0);
       bay.firstChild.append(icon);
-      bay.append(el('h1','',section==='garage'?'Кастомизация транспорта':'Кастомизация оружия'),
+      bay.append(el('h1','','Кастомизация оружия'),
         el('p','','Мастерская ещё не открыта.'));
       page.append(bay);
     } else if(section==='team'){
@@ -567,6 +574,11 @@
       session.leave();
     }
   }
+  window.addEventListener('message',e=>{
+    if(section!=='garage'||paused||e.origin!==location.origin||!e.source||
+        e.source!==page.querySelector('iframe.motorpool')?.contentWindow)return;
+    if(e.data==='ppk:garage:back')back();
+  });
   $('training').addEventListener('click',leanBack);
   document.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||modal()||paused)return;
