@@ -10,9 +10,9 @@
     let socket, timer, refreshTimer, request, requestController;
     let stopped = false, joined = false, requestAgain = false, lastRequest = 0, sequence = 1;
 
-    function refresh() {
+    function refresh(afterCurrent=false) {
       if (stopped) return Promise.resolve();
-      if (request) return request;
+      if (request) { if(afterCurrent===true)requestAgain=true; return request; }
       lastRequest = Date.now();
       requestController = new AbortController();
       const timeout = setTimeout(()=>requestController.abort(), 5200);
@@ -77,13 +77,15 @@
       }
       joined = false;
     }
-    function visibility() {
+    function visibility(event) {
       if (document.hidden) disconnect();
-      else { refresh(); listen(); }
+      else { refresh(event?.type==='online'); listen(); }
     }
     function tick() {
       if (document.hidden) return;
       if (joined && socket?.readyState===WebSocket.OPEN) {
+        // Reconcile missed broadcasts and retry interrupted media downloads.
+        if (Date.now()-lastRequest>=120000) refresh();
         socket.send(JSON.stringify({topic:'phoenix',event:'heartbeat',payload:{},ref:String(++sequence)}));
       } else {
         refresh();

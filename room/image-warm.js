@@ -128,6 +128,8 @@
   });
   // The room calls start() only after confirming its existing renderer runs
   // in hardware. A direct link has no room context, so check conservatively.
+  // The standalone reader downloads all public attachments via its offline worker.
+  if(device==='terminal' && parent===window && navigator.serviceWorker)return;
   if(device) {
     try {
       const gl=document.createElement('canvas').getContext('webgl',{failIfMajorPerformanceCaveat:true});

@@ -4,8 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0d211a">
+  <link rel="manifest" href="reader.webmanifest">
+  <link rel="icon" type="image/png" href="viadeyl-192.png">
+  <link rel="apple-touch-icon" href="viadeyl-192.png">
   <title>Терминал «Виадеил» · Путь после конца</title>
-  <link rel="stylesheet" href="terminal.css?v=53">
+  <link rel="stylesheet" href="terminal.css?v=54">
   <link rel="stylesheet" href="map.css?v=48">
   <link rel="stylesheet" href="tones.css?v=47">
   <link rel="stylesheet" href="dossiers.css?v=53">
@@ -17,12 +21,13 @@
   <script defer src="../viadeyl.js?v=21"></script>
   <script defer src="../public-room.js?v=25"></script>
   <script defer src="../archive.js?v=47"></script>
-  <script defer src="../image-warm.js?v=53" data-device="terminal"></script>
+  <script defer src="../image-warm.js?v=54" data-device="terminal"></script>
   <script defer src="../archive-caption.js?v=22"></script>
-  <script defer src="archive-feed.js?v=23"></script>
+  <script defer src="archive-feed.js?v=54"></script>
   <script defer src="sound.js?v=21"></script>
   <script defer src="map.js?v=48"></script>
-  <script defer src="terminal.js?v=53"></script>
+  <script defer src="offline.js?v=54"></script>
+  <script defer src="terminal.js?v=54"></script>
 </head>
 <body>
   <main class="case">
@@ -64,6 +69,35 @@
     </div>
     <div class="hardware" aria-hidden="true"><i class="vents"></i><i class="power"></i></div>
   </main>
+  <dialog id="offline-panel" aria-labelledby="offline-title">
+    <header>
+      <h2 id="offline-title">Локальная копия</h2>
+      <button type="button" id="offline-close" aria-label="Закрыть сведения о копии">×</button>
+    </header>
+    <div class="offline-info">
+      <strong id="offline-caption" role="status"></strong>
+      <progress id="offline-meter" aria-label="Сохранено изображений" hidden></progress>
+      <dl id="offline-totals" hidden>
+        <div><dt>Дискеты</dt><dd id="offline-volumes"></dd></div>
+        <div><dt>Статьи</dt><dd id="offline-records"></dd></div>
+        <div><dt>Изображения</dt><dd id="offline-pictures"></dd></div>
+      </dl>
+      <p id="offline-date" hidden></p>
+      <p id="offline-detail"></p>
+      <p id="offline-hint">Добавьте эту страницу в закладки или на главный экран. Копия хранится в этом браузере и обновляется при подключении к сети.</p>
+      <div class="offline-actions">
+        <button type="button" id="offline-refresh">Обновить</button>
+        <button type="button" id="offline-install" hidden>Установить Виадеил</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="disk-picker" aria-labelledby="disk-title">
+    <header>
+      <h2 id="disk-title">Дискеты Виадеила</h2>
+      <button type="button" id="disk-close" aria-label="Закрыть список дискет">×</button>
+    </header>
+    <div id="disk-list"></div>
+  </dialog>
   <dialog id="reader" aria-labelledby="reader-title">
     <header>
       <button type="button" id="reader-back" aria-label="Назад" hidden><span aria-hidden="true">←</span> <span id="reader-parent"></span></button>

@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "Виадеил · Путь После Конца",
+  "short_name": "Виадеил",
+  "description": "Справочный терминал Острова Забытой Надежды. Дискеты, карта, статьи и досье доступны без сети после первой синхронизации.",
+  "lang": "ru",
+  "scope": "./",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#071911",
+  "theme_color": "#0d211a",
+  "icons": [
+    {"src":"viadeyl-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"viadeyl-512.png","sizes":"512x512","type":"image/png"}
+  ]
+}
