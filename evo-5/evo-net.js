@@ -88,7 +88,12 @@
     if(sample||offline||room?.asGuest?.()||!data.character?.accepted)return null;
     const c=data.character;
     if(room?.stationUser&&room.stationUser()?.id!==c.accountId)return null;
-    return {accountId:c.accountId,version:c.version,garage:c.garage,inventory:{wallet:c.inventory?.wallet||[]}};
+    const inventory=c.inventory||{},items=inventory.items||[];
+    // Only the authenticated, same-origin garage receives these item records.
+    const all=[...items,...(c.garage?.vehicles||[]).flatMap(v=>(v.cargo||[]).map(lot=>lot.item))];
+    const split=all.filter(i=>i.qty>1&&window.PPKInventoryModel.stackable(i)).map(i=>i.id);
+    return {accountId:c.accountId,version:c.version,garage:c.garage,
+      inventory:{items,split,locked:!!inventory.locked,wallet:inventory.wallet||[]}};
   }
   function syncGarage(){
     if(!paused&&!window.evoProjecting)garageWindow()?.connect(garageOwner(),mutateGarage,training);
@@ -112,7 +117,7 @@
     }catch(error){
       if(error.status===401){data.character=null;syncGarage();}
       setTimeout(()=>refresh(true),0);
-      if(error.name==='AbortError')throw Error('Нет подтверждения от мастерской. Проверьте заявки перед повтором.');
+      if(error.name==='AbortError')throw Error('Нет подтверждения от мастерской. Проверьте данные перед повтором.');
       throw error;
     }finally{
       clearTimeout(timer);saving=false;
@@ -257,7 +262,7 @@
       model.addEventListener('load',syncGarage);
       model.style.cssText='display:block;width:100%;height:100%;border:0';
       model.allowFullscreen=true;
-      model.src='../hangar/index.html?v=h5'+(training?'&training=1':'');
+      model.src='../hangar/index.html?v=h6'+(training?'&training=1':'');
       page.append(model);
     } else if(section==='armory'){
       const bay=el('section','workshop');

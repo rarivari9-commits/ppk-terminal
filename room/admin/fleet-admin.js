@@ -159,7 +159,7 @@
           function modelLink(){
             inspect.hidden=!F.rendered(model.value);
             if(inspect.hidden)inspect.removeAttribute('href');
-            else inspect.href='../../hangar/?v=h5#'+model.value;
+            else inspect.href='../../hangar/?v=h6#'+model.value;
           }
           const setName=()=>{name.value=model.value==='custom'?'':F.models[model.value];};
           setName();
@@ -206,7 +206,7 @@
               const exact=F.exclusive[visual.value];
               const model=exact||g.vehicles.find(v=>F.rendered(v.model)&&F.fits(v.model,slot.value,visual.value))?.model||'crane';
               const param=slot.value==='paint'?'paint':'part';
-              sample.href='../../hangar/?v=h5'+(mt?'':'&'+param+'='+visual.value)+'#'+(mt?visual.value:model);
+              sample.href='../../hangar/?v=h6'+(mt?'':'&'+param+'='+visual.value)+'#'+(mt?visual.value:model);
               hint.append(exact?' Только для модели «'+F.models[exact]+'». ':visual.value==='terrain'?' Для колёсных машин. ':visual.value==='chains'?' Цепи для колёс или грунтозацепы для МТ-07. ':' ',sample);
             }
           }
@@ -281,7 +281,7 @@
         const inspect=previewLink(unit?'Осмотреть после ремонта':'Осмотреть с отметками');
         const spec=F.appearance(g,car);
         refresh=()=>{
-          const query=new URLSearchParams({v:'h5'});
+          const query=new URLSearchParams({v:'h6'});
           if(car.model==='mt07')query.set('kit',spec.kit);
           if(spec.paint)query.set('paint',spec.paint);
           for(const value of Object.values(spec.parts))query.append('part',value);
@@ -358,6 +358,60 @@
       return Object.assign(el('input'),{type:'number',inputMode:'numeric',name:k,min:0,max:F.cargo(k)?1000000000:100,
         step:1,placeholder:'Нет данных',value:initial??''});
     }
+    function cargoPanel(entry,{load,capacity}){
+      // The inventory is read-only here. Reuse its mass while editing the
+      // readings, so each keystroke neither repacks nor changes the cargo.
+      const lots=entry.cargo||[],grams=lots.length?F.cargoStats(entry).grams:0;
+      const bay=F.rendered(entry.model)||lots.length>0;
+      const box=el('section','fm-wide fm-cargo');
+      const fields=el('div','fm-grid');
+      fields.append(label(bay?'Прочая нагрузка, кг':'Груз, кг',load),label('Грузоподъёмность, кг',capacity));
+      box.append(fields);
+      if(bay){
+        box.append(help('Груз из инвентаря учитывается автоматически. Впишите только дополнительную массу.'));
+        if(!lots.length)box.append(el('span','fm-help','Грузовой отсек пуст.'));
+        else{
+          const manifest=details('cargo-'+entry.id,'Груз из инвентаря · '+F.kg(grams));
+          const list=el('ul','fm-manifest');
+          function line(lot){
+            const {item,inside}=lot,row=el('li'),head=el('div','fm-cargo-row');
+            head.append(el('span','',item.name+' × '+item.qty.toLocaleString('ru-RU')),el('span','',F.kg(F.lotMass(lot))));
+            row.append(head);
+            if(inside?.length){
+              const children=el('ul');
+              for(const child of inside)children.append(line({item:child}));
+              row.append(el('small','','В том числе'),children);
+            }
+            return row;
+          }
+          for(const lot of lots)list.append(line(lot));
+          manifest.append(list);
+          box.append(manifest);
+        }
+      }
+      const balance=el('div','fm-cargo-row fm-balance'),total=el('strong'),margin=el('span');
+      balance.setAttribute('role','status');
+      balance.append(total,margin);
+      const gauge=el('progress');
+      gauge.setAttribute('aria-label','Загрузка по массе');
+      box.append(balance,gauge);
+      function update(){
+        const valid=load.validity.valid&&capacity.validity.valid;
+        const mass=load.value===''&&!lots.length?null:grams+(load.valueAsNumber||0)*1000;
+        const limit=capacity.valueAsNumber*1000;
+        const known=valid&&mass!=null&&Number.isFinite(limit);
+        const left=known?Math.round((limit-mass)*100)/100:null;
+        total.textContent=valid?'Общая нагрузка · '+(mass==null?'нет данных':F.kg(mass)):'Проверьте массу и грузоподъёмность';
+        margin.textContent=!valid||mass==null?'':!known?'Лимит не задан':left<0?'Перегруз на '+F.kg(-left):
+          left===0?'Лимит достигнут':'Запас · '+F.kg(left);
+        balance.classList.toggle('fm-away',!valid||left<0);
+        gauge.hidden=!known||limit===0;
+        if(!gauge.hidden){gauge.max=limit;gauge.value=Math.min(mass,limit);}
+      }
+      fields.addEventListener('input',update);
+      fields.addEventListener('change',update);
+      return {box,update};
+    }
     function condition(entry){
       const key='condition-'+entry.id,panel=details(key,'Техкарта и обслуживание');
       const form=el('form','fm-grid'),before=entry.condition||{};
@@ -366,23 +420,15 @@
       panel.append(hint);
       for(const [id,title] of Object.entries(F.readings)){
         inputs[id]=readingInput(id,before[id]);
-        form.append(label(title+(F.cargo(id)?', кг':', %'),inputs[id]));
+        if(!F.cargo(id))form.append(label(title+', %',inputs[id],id==='fuel'));
       }
-      const balance=help();balance.classList.add('fm-wide');
-      const update=()=>{
-        const {load,capacity}=inputs;
-        const margin=capacity.valueAsNumber-load.valueAsNumber;
-        balance.hidden=!Number.isFinite(margin);
-        balance.classList.toggle('fm-away',margin<0);
-        balance.textContent=(margin<0?'Перегруз · ':'Можно загрузить ещё · ')+F.reading('load',Math.abs(margin));
-      };
+      const cargo=cargoPanel(entry,inputs);
       const record=note(500,2);
       record.placeholder='Что произошло, что осмотрели или заменили';
       const actions=el('div','fm-wide fm-actions');
       actions.append(button('Записать в техкарту',null,'small primary'),button('Сбросить',()=>{drafts.delete(key);sync();onChange();}));
       const inspection=marks(entry);
-      form.append(balance,inspection.wrap,label('Запись в журнал',record,true),actions);
-      form.addEventListener('input',update);
+      form.append(cargo.box,inspection.wrap,label('Запись в журнал',record,true),actions);
       wire(form,key,values=>{
         const data={};
         for(const [id,n] of Object.entries(inputs)){
@@ -397,7 +443,7 @@
         }
         commit(payload,'Техкарта сохранена.');
       });
-      inspection.refresh();update();panel.append(form);
+      inspection.refresh();cargo.update();panel.append(form);
       return panel;
     }
     function asset(entry,kind){

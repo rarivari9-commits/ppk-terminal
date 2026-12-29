@@ -191,3 +191,16 @@ body.docked main{width:calc(100% - var(--dock))}
   #conditions{gap:3px 6px}
   #conditions button{min-height:27px}
 }
+
+.studio #hold{display:none}
+main.hold #build{display:block;color:#ffdfa3}
+@container(max-width:650px){
+  main.hold .rail{bottom:calc(112px + var(--gap))}
+  .tools{width:100%}
+  .tools button{white-space:nowrap}
+  .tools #full{flex:0 0 37px}
+}
+@container(max-width:380px){
+  .tools :is(button,#full){font-size:12px;padding:5px}
+  .tools #full{display:none}
+}

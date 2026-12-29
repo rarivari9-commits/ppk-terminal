@@ -21,7 +21,8 @@
   };
   const id=location.hash.slice(1),query=new URLSearchParams(location.search);
   let current=Object.hasOwn(garage,id)?id:Object.hasOwn(variants,id)||id==='none'?'mt07':'crane';
-  let chosen=current,cut=query.get('view')==='cut',displayLabel='';
+  let cargoMode=query.get('cargo')==='demo',targetBox=null;
+  let chosen=current,cut=cargoMode||query.get('view')==='cut',displayLabel='';
   let selected=Object.hasOwn(variants,id)||id==='none'?id:'expedition',view=null,studio=false;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
@@ -37,12 +38,15 @@
   let previewKit=null,lastDemo=selected,sleeping=false;
   function preview(spec,label=''){
     const prev=previewKit?.parts,oldKit=previewKit?.kit;
+    const newBay=spec?.hold!==previewKit?.hold||spec?.vehicle!==previewKit?.vehicle;
+    if(newBay){targetBox=null;cargoMode=!!spec?.hold;cut=cargoMode;}
     previewKit=spec;
     main.classList.toggle('private-view',!!spec);
     displayLabel=label;
     const type=spec?.model||chosen;
     if(current!==type||spec?.parts.roof!==prev?.roof||spec?.parts.special!==prev?.special||
        type==='mt07'&&(spec?.parts.extra!==prev?.extra||spec?.kit!==oldKit))cut=false;
+    if(cargoMode)cut=true;
     current=type;
     select(spec?.kit||lastDemo);
   }
@@ -64,6 +68,13 @@
     else host.querySelector('.ws-preview')?.focus({preventScroll:true});
   }
   let requestedFocus='';
+  function inspectCargo(index){
+    if(studio&&view)mode(false);
+    if(studio)return false;
+    if(expanded&&compact.matches&&!inspecting)togglePreview();
+    targetBox=index;cargoMode=cut=true;select(selected);
+    return true;
+  }
   function inspectDamage(key){
     if(!key)return !studio||!!view;
     if(studio&&view)mode(false);
@@ -80,7 +91,7 @@
   }
   function createPanel(){
     const key=sessionKey;
-    panel=window.PPKWorkshop.mount({host,preview,close,togglePreview,inspectDamage,send:async intent=>{
+    panel=window.PPKWorkshop.mount({host,preview,close,togglePreview,inspectDamage,inspectCargo,send:async intent=>{
       if(!owner||sleeping||sessionKey!==key)throw Error('Сеанс изменился.');
       const result=await dispatch(intent,owner.accountId,owner.version);
       if(sessionKey!==key||!owner)throw Error('Сеанс изменился.');
@@ -94,7 +105,7 @@
     if(compact.matches)host.querySelector('.ws-exit')?.focus({preventScroll:true});
   }
   open.onclick=()=>{
-    if(!dispatch&&window===parent&&location.protocol!=='file:'){location.href='../evo-5/?v=h5#garage';return;}
+    if(!dispatch&&window===parent&&location.protocol!=='file:'){location.href='../evo-5/?v=h6#garage';return;}
     if(inspecting)togglePreview();else show();
   };
   if(parent===window&&location.protocol!=='file:'){
@@ -178,7 +189,8 @@
   $('share').onclick=async()=>{
     if(previewKit)return;
     const link=new URL(location.pathname,location.origin==='null'?location.href:location.origin);
-    link.hash=current;link.searchParams.set('v','h5');
+    link.hash=current;link.searchParams.set('v','h6');
+    if(cargoMode)link.searchParams.set('cargo','demo');
     if(cut)link.searchParams.set('view','cut');
     if(current==='mt07')link.searchParams.set('kit',selected);
     for(const k of Object.values(demo().parts))link.searchParams.append('part',k);
@@ -229,11 +241,38 @@
   $('next').onclick=()=>changeVehicle(list[(list.indexOf(current)+1)%list.length]);
   function changeVehicle(key){
     if(!Object.hasOwn(garage,key)||previewKit)return;
-    chosen=current=key;cut=false;
+    chosen=current=key;cut=cargoMode;
     try{history.replaceState(null,'',location.pathname+(query.has('training')?'?training=1':'')+'#'+key);}catch{}
     select(lastDemo);
   }
+  // Exhibits never borrow a player's manifest. Both use the same allocator.
+  const examples=new Map();
+  function sampleCargo(model){
+    if(examples.has(model))return examples.get(model);
+    const cargo=[],v={model,cargo};
+    const items=[
+      ['Запас провизии',33,11,4,5],['Инструменты',26,14,3,5],['Сухие пайки',39,9,4,5],
+      ['Канистра',12,10,2,3],['Канистра',12,10,2,3],['Аптечка',8,2,2,3],
+      ['Приборы',35,6,4,5],['Запчасти',52,32,5,6],['Спальный мешок',28,3,3,6],
+      ['Полевой ящик',62,25,5,6],['Мешок',24,8,4,4],['Рация',6,2,2,3],
+      ['Фляга',3,2,2,2],['Палатка',34,7,3,6],['Фильтры',42,17,4,5],
+      ['Груз',80,53,5,7],['Бочка',52,45,4,4],['Кейс',6,4,2,3]
+    ];
+    const list=model==='crane'?[...items,...items.slice(0,12)]:items;
+    for(const [name,l,kg,w,h] of list){
+      cargo.push({item:{name,w,h,ml:l*1000,qty:1,grams:kg*1000},inside:[]});
+      if(F.cargoStats(v).error)cargo.pop();
+    }
+    const stats=F.cargoStats(v);
+    stats.labels=cargo.map(({item})=>item.name+' · '+F.kg(item.grams));
+    examples.set(model,stats);return stats;
+  }
   function select(key){
+    if(!cut)cargoMode=false;
+    if(!cargoMode)targetBox=null;
+    main.classList.toggle('hold',cargoMode&&!studio);
+    $('hold').setAttribute('aria-pressed',String(cargoMode));
+    $('hold').title=cargoMode?'Закрыть отсек':previewKit?'Открыть грузовой отсек':'Показать пример укладки';
     selected=key;
     const title=garage[current],mt=current==='mt07',spec=previewKit||demo();
     menu(false);$('link').hidden=true;
@@ -257,7 +296,7 @@
     }
     const count=Object.keys(spec.parts).length+Number(!!spec.paint)+marks.length;
     $('count').textContent=count?String(count):'';
-    $('kits').hidden=!mt||!!previewKit;
+    $('kits').hidden=!mt||!!previewKit||cargoMode;
     document.querySelector('[data-look="roof"]').textContent=cut?'Мотор':'Крыша';
     document.querySelector('[data-look="cab"]').textContent=cut?'Салон':'Кабина';
     $('section').textContent=cut?'Собрать':'Разрез';
@@ -270,13 +309,26 @@
     const details=Object.entries(spec.parts).map(([s,k])=>F.visuals[s][k]);
     $('build').hidden=!previewKit||studio;
     $('build').textContent=[F.paints[spec.paint]||'Заводская окраска',mt&&F.kits[key],...details].filter(Boolean).join(' · ');
+    if(cargoMode&&!studio){
+      const stats=previewKit?spec.freight:sampleCargo(current);
+      $('build').hidden=false;
+      const n=stats.boxes.length;
+      const units=n%100>=11&&n%100<=14?'мест':n%10===1?'место':n%10>=2&&n%10<=4?'места':'мест';
+      $('build').textContent=(previewKit?'В отсеке':'Пример укладки')+' · '+n+' '+units+' · '+F.kg(stats.grams);
+    }
     $('caption').hidden=!studio;
     $('caption').textContent=marks.length?'Фото образца · '+marks.map(k=>F.damageName(current,k)).join(' · '):(previewKit||count)?'Фото образца · цвет и навесные детали не показаны':(cut?'Внутреннее устройство':mt?variants[key]?.[2]||'Свободная крыша':title[6]);
+    if(cargoMode||previewKit&&cut)$('caption').textContent='Фото образца · текущий груз на снимке не показан';
     photo.alt=title[5]+' · '+$('caption').textContent;
     if(studio)photo.src=stillURL();
     if(!studio&&!sleeping)view?.setKit();
   }
   for(const b of buttons('model'))b.onclick=()=>changeVehicle(b.dataset.model);
+  $('hold').onclick=()=>{
+    if(!cargoMode&&previewKit&&!previewKit.hold&&!previewKit.project&&panel?.cargo())return;
+    if(!cargoMode)fold(false);
+    cut=cargoMode=!cargoMode;select(selected);
+  };
   $('section').onclick=()=>{cut=!cut;select(selected);};
   function stillURL(){
     return (cut?current+'-cut':current==='mt07'?'mt07-'+selected:current)+'.webp?v=h4';
@@ -377,6 +429,7 @@
   }
   function finishes(T,tex,finish){
     const spec={
+      timber:[0x987044,.025,.78],birch:[0xbe9664,.02,.71],parcel:[0xa88858,.01,.9],
       paint:[0xea681b,.28,.416],ivory:[0xdfd4b8,.21,.433],stripe:[0xffb525,.17,.44],
       ink:[0x282f32,.44,.44],gasket:[0x151b1c,0,.62],rubber:[0x242728,0,.7],
       tread:[0x494848,.57,.51],steel:[0x414951,.68,.37],alloy:[0x797e80,.77,.415],
@@ -483,10 +536,11 @@
     // request with the latest selection instead of queueing obsolete models.
     let wanted=null,busy=false,body=null,loaded='',ready=false;
     const slots=new Map();
+    let placed=[],inHold=false,manifest='';
     function build(data){
       if(location.protocol==='file:'||!window.Worker)return window.PPKGeometry.request(data);
       return new Promise((resolve,reject)=>{
-        worker??=new Worker('geometry.js?v=h5');
+        worker??=new Worker('geometry.js?v=h6');
         worker.onmessage=e=>e.data.error?reject(Error(e.data.error)):resolve(e.data.result);
         worker.onerror=reject;worker.postMessage(data);
       }).catch(e=>{
@@ -498,6 +552,9 @@
     function add(key,batches){
       const group=new T.Group();
       group.rotation.x=-Math.PI*.5;group.name=key;
+      // Prime the depth buffer with the vehicle before shading hidden
+      // concrete, warehouse stock and wall panels. Opaque meshes only.
+      group.renderOrder=key==='cargo'?-2:-1;
       for(const {group:name,m,p,n,i,color,stock} of batches){
         const geo=new T.BufferGeometry();
         geo.setAttribute('position',new T.BufferAttribute(p,3));
@@ -507,10 +564,11 @@
         if(stock)geo.userData.removable={source:i.slice(),stock,mask:''};
         if(!mats[m])throw Error('Материал '+m);
         const mesh=new T.Mesh(geo,mats[m]);
-        mesh.name=name;mesh.castShadow=mesh.receiveShadow=key!=='low'&&!key.startsWith('proxy-');
+        mesh.name=name;mesh.castShadow=mesh.receiveShadow=true;
+        mesh.matrixAutoUpdate=false;
         group.add(mesh);
       }
-      group.visible=key!=='low'&&!key.startsWith('proxy-');primary.add(group);slots.set(key,group);
+      primary.add(group);slots.set(key,group);
     }
     function drop(key){
       const root=slots.get(key);
@@ -543,9 +601,9 @@
           const job=wanted;wanted=null;
           const {id,inside,keys,token,paintKey,kit,shape,marks}=job;
           const changed=body!==shape;
-          const mask=k=>window.PPKGeometry.shapeKey(k,marks);
+          const mask=k=>k==='cargo'?job.signature:window.PPKGeometry.shapeKey(k,marks);
           const addKeys=keys.filter(key=>changed||!slots.has(key)||slots.get(key).userData.mask!==mask(key));
-          const result=addKeys.length?await build({id,cut:inside,keys:addKeys,damage:marks}):{};
+          const result=addKeys.length?await build({id,cut:inside,keys:addKeys,damage:marks,cargo:job.boxes}):{};
           if(dead)return;
           if(wanted)continue;
           if(changed){
@@ -559,17 +617,21 @@
             drop(k);add(k,result[k]);slots.get(k).userData.mask=mask(k);shadows=true;
           }
           wear.apply(id,marks,inside,mats,slots,hall.beams);
-          for(const key of ['','low'])updateStock(slots.get(key),keys);
+          const openBed=id==='crane'&&keys.includes('cargo');
+          if(slots.has('canopy'))slots.get('canopy').visible=!openBed;
+          updateStock(slots.get(''),openBed?[...keys,'canopy']:keys);
+          const repacked=manifest!==job.signature;
+          placed=job.boxes;manifest=job.signature;
           for(const node of slots.values())node.position.y=window.PPKGeometry.groundOffset(id,keys.includes('chains'));
           const base=id==='mt07'?variants[kit]||palette.orange:garage[id].slice(3,5);
           const [paint,ivory]=palette[paintKey]||base;
           mats.paint.color.setHex(paint);mats.ivory.color.setHex(ivory);
           hall.lightScale.value=garage[id][0]/11.38;
           presets=cameras();
-          if(changed||id==='mt07'&&!marks.length&&buttons('look')[0].getAttribute('aria-pressed')==='true'){
-            v=presets[inside?'cut':'all'].slice();motion=null;pressed('look','all');
+          if(changed||inHold!==cargoMode||cargoMode&&repacked||!cargoMode&&id==='mt07'&&!marks.length&&buttons('look')[0].getAttribute('aria-pressed')==='true'){
+            v=presets[cargoMode?'hold':inside?'cut':'all'].slice();motion=null;pressed('look','all');
           }
-          loaded=token;body=shape;ready=true;
+          inHold=cargoMode;loaded=token;body=shape;ready=true;
           inspect();
           if(shadows)renderer.shadowMap.needsUpdate=true;
           draw();
@@ -582,15 +644,16 @@
       const spec=previewKit||demo(),shape=current+(cut?'-cut':'');
       const keys=['',...Object.values(spec.parts)];
       if(!cut&&current==='mt07'&&Object.hasOwn(variants,selected))keys.push(selected);
-      keys.push('low');
-      if(['terrain','snowtrack'].includes(spec.parts.drive))keys.push('proxy-'+spec.parts.drive);
-      if(spec.parts.engine==='power'&&(current!=='mt07'||cut))keys.push('proxy-power');
+      const showLoad=cut&&(!!previewKit||cargoMode);
+      const boxes=showLoad?(previewKit?spec.freight:sampleCargo(current)).boxes:[];
+      if(showLoad)keys.push('cargo');
+      const signature=JSON.stringify(boxes);
       const marks=F.damageList(spec);
       const token=[shape,...keys,spec.paint||'factory',...marks].join('/');
-      if(loaded===token&&!busy){inspect();if(!ready||canvas.style.visibility==='hidden'){ready=true;draw();}return;}
+      if(loaded===token&&manifest===signature&&inHold===cargoMode&&!busy){inspect();if(!ready||canvas.style.visibility==='hidden'){ready=true;draw();}return;}
       if(body!==shape){$('boot').hidden=false;canvas.style.visibility='hidden';}
       ready=false;
-      wanted={shape,marks,id:current,inside:cut,kit:selected,keys,token,paintKey:spec.paint};
+      wanted={shape,marks,boxes,signature,id:current,inside:cut,kit:selected,keys,token,paintKey:spec.paint};
       assemble();
     }
     function cameras(){
@@ -608,6 +671,13 @@
           rally:[-.915,1.246,0,1.143,1.203,2.95],
           mt07:[-2.536,1.151,0,2.893,-3.824,3.77]
         }[current]||[-2.374,1.106,0,2.027,-2.631,3.15]):[1.101,.656,0,isMT?5.01:t*.805,-l*.048,1.56],
+        hold:({
+          crane:[-2.68,1.10,0,2.24,-2.94,2.48],
+          rally:[-2.91,1.23,0,.98,-1.1,2.69],
+          apc:[-2.94,1.35,-.3,1.35,-.21,2.36],
+          scout:[-2.97,1.39,0,1.46,0,2.47],
+          mt07:[-2.91,1.35,-1.09,2.43,-.29,2.27]
+        })[current],
         cut:[-2.29,1.07,0,isMT?2.45:current==='crane'?1.86:mini?.98:1.074,0,isMT?1.09:current==='crane'?1.175:mini?1.12:1.22]
       };
     }
@@ -615,12 +685,7 @@
     let v=presets.all.slice(),motion=null,raf=0,w=1,h=1;
     // Do not queue camera flights behind an unfinished frame on a slow GPU.
     const gl=renderer.getContext();
-    let pending=null,slow=false,submitted=0,metres=.01,ratio=1,coast=0,settle=0;
-    function interactive(){
-      coast=performance.now()+155;
-      clearTimeout(settle);
-      settle=setTimeout(()=>{coast=0;draw();},165);
-    }
+    let pending=null,slow=false,submitted=0,metres=.01,ratio=1,top=0,bottom=0;
     const visible=()=>ready&&!document.hidden&&!studio&&!sleeping&&!dead&&!document.body.classList.contains('covered');
     const draw=()=>{if(!raf&&visible())raf=requestAnimationFrame(frame);};
     function frame(t){
@@ -637,18 +702,9 @@
         v=from.map((q,i)=>q+(to[i]-q)*s*s*(3-2*s));
         if(s<1)draw();else motion=null;
       }
-      const moving=!!motion||coast>performance.now();
-      const proxy=slots.get('low'),quick=moving&&!renderer.shadowMap.needsUpdate;
-      hall.detail(!quick);
-      if(proxy){
-        proxy.visible=quick;
-        slots.get('').visible=!quick;
-        for(const key of ['terrain','snowtrack','power']){
-          const part=slots.get(key),simple=slots.get('proxy-'+key);
-          if(part&&simple){part.visible=!quick;simple.visible=quick;}
-        }
-      }
-      const density=quick?Math.min(ratio,slow?.62:1,Math.sqrt(1000000/(w*h))):ratio;
+      // Preserve silhouettes, lights, shadows and pixel density while moving.
+      // Coalesce pointer events behind the GPU fence instead of queuing frames.
+      const density=ratio;
       if(canvas.width!==Math.floor(w*density)||canvas.height!==Math.floor(h*density))
         renderer.setSize(Math.floor(w*density),Math.floor(h*density),false);
       const [az,el,x,y,z,zoom]=v,a=Math.sin(az),b=Math.cos(az),c=Math.cos(el),d=Math.sin(el);
@@ -656,14 +712,12 @@
       const portrait=w/h<.82,front=Math.abs(b),side=Math.abs(a);
       const bodyH=isMT&&cut?3.88:isMT?(selected==='survey'?7.26:selected==='service'?6.62:selected==='none'?4.78:5.86):tall;
       const breadth=Math.max(len*.814,side*len+front*width);
-      const extraH=cut||zoom>1.17?0:slots.has('canopy')?.48:slots.has('optics')?.69:slots.has('rack')?.21:0;
+      const clearance=slots.has('canopy')?.48:slots.has('optics')?.69:slots.has('rack')?.21:0;
+      const extraH=cut?0:clearance*clamp((1.22-zoom)/.2,0,1);
       const span=((bodyH+extraH)*c+(front*len+side*width)*d)*1.066;
-      const footer=document.querySelector('footer').getBoundingClientRect();
-      const top=document.querySelector('header').getBoundingClientRect().bottom;
-      const bottom=footer.top-(w<=650&&$('attachments').hidden?51:0);
       const reserved=Math.min(.753,Math.max(.32,(bottom-top-14)/h));
       let height=Math.max(span/reserved,breadth/((portrait?.875:.743)*w/h),len*.873)/zoom;
-      if(!$('attachments').hidden&&!cut&&zoom<=1.05)height*=1.104;
+      if(!$('attachments').hidden&&!cut)height*=1+.104*clamp((1.16-zoom)/.16,0,1);
       const reach=Math.min(17.16,Math.max(7.7,len*1.516));
       let distance=Math.min(reach,(13.62-y)/Math.max(.001,d));
       const radius=Math.hypot(x+distance*c*a,z+distance*c*b);
@@ -680,7 +734,7 @@
       renderer.render(scene,camera);
       canvas.style.visibility='visible';
       canvas.dataset.rendered=loaded;
-      canvas.dataset.detail=quick?'motion':'full';
+      canvas.dataset.detail='full';
       if(performance.now()-submitted>160)slow=true;
       if(gl.fenceSync){pending=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();}
       $('boot').hidden=true;
@@ -689,11 +743,22 @@
       if(dead||studio)return;
       const r=main.getBoundingClientRect();
       w=Math.max(1,r.width);h=Math.max(1,r.height);
+      top=document.querySelector('header').getBoundingClientRect().bottom;
+      bottom=document.querySelector('footer').getBoundingClientRect().top-(w<=650&&$('attachments').hidden?51:0);
       ratio=Math.min(window.devicePixelRatio||1,2,Math.sqrt(3200000/(w*h)));
       draw();
     }
     function inspect(){
-      if(!requestedFocus||!ready||busy&&wanted)return;
+      if(!ready||busy&&wanted)return;
+      if(targetBox!=null){
+        const box=placed.find(b=>b.index===targetBox);targetBox=null;
+        if(box){
+          const end=presets.hold.slice();
+          end.splice(2,4,box.x,box.z+box.h*.55,-box.y,5.75);
+          focus('box',end);return;
+        }
+      }
+      if(!requestedFocus)return;
       const k=requestedFocus;requestedFocus='';
       if(k==='ice'||k==='dirt'){focus('all');return;}
       const target=wear.aim(current,k);
@@ -701,7 +766,8 @@
     }
     function focus(key,target){
       requestedFocus='';
-      const end=target||presets[key==='all'&&cut?'cut':key].slice();
+      if(key==='all'&&cargoMode&&!previewKit)select(selected);
+      const end=target||presets[key==='all'&&cut?(cargoMode?'hold':'cut'):key].slice();
       end[0]+=2*Math.PI*Math.round((v[0]-end[0])/(2*Math.PI));
       motion=(reduced||slow)?null:{from:v,to:end,started:performance.now()};
       if(!motion)v=end;
@@ -736,12 +802,25 @@
     function inspectHit(e){
       const start=tap;tap=null;
       if(!start||e.type!=='pointerup'||start.pointerId!==e.pointerId||Math.hypot(e.x-start.x,e.y-start.y)>6||sleeping)return;
-      if(!ready||!expanded||!previewKit||!panel)return;
+      const example=cargoMode&&!previewKit;
+      if(!ready||!example&&(!expanded||!previewKit||!panel))return;
       const box=canvas.getBoundingClientRect();
       ray.setFromCamera({x:2*(e.x-box.left)/box.width-1,y:1-2*(e.y-box.top)/box.height},camera);
       const hit=ray.intersectObjects([...slots.values()].filter(root=>root.visible),true)[0];
       if(!hit)return;
-      const block=hit.object.name,part=hit.object.parent.name.replace(/^proxy-/,'');
+      const block=hit.object.name,part=hit.object.parent.name;
+      if(part==='cargo'){
+        const point=hit.object.worldToLocal(hit.point.clone());
+        const b=placed.find(o=>Math.abs(point.x-o.x)<=o.w/2+.001&&Math.abs(point.y-o.y)<=o.d/2+.001&&
+          point.z>=o.z-.001&&point.z<=o.z+o.h+.001);
+        if(!b)return;
+        if(example){
+          targetBox=b.index;inspect();
+          $('build').textContent='Пример · '+sampleCargo(current).labels[b.index];
+        }else if(panel.cargo(b.index)&&compact.matches&&inspecting)togglePreview();
+        return;
+      }
+      if(cargoMode)return;
       const [length,,height]=garage[current],{y,z}=hit.point;
       const motor=cut&&Math.abs(hit.point.x)<(current==='rally'?.712:current==='crane'?.396:1.42)&&
         Math.abs(z-presets.roof[4])<(current==='rally'?.451:current==='crane'?.667:1.01)&&y>presets.roof[3]-.46;
@@ -764,7 +843,6 @@
       if(tap&&Math.hypot(tap.x-e.x,tap.y-e.y)>6)tap=null;
       const [x,y,size]=touch();pointers.set(e.pointerId,e);
       const [u,l,span]=touch(),rate=4/Math.max(355,Math.min(w,h));
-      interactive();
       if(pointers.size===2||e.shiftKey){
         const delta=new T.Vector3((x-u)*metres,(l-y)*metres,0).applyQuaternion(camera.quaternion);
         v[2]=clamp(v[2]+delta.x,-2.62,2.62);
@@ -780,13 +858,12 @@
     canvas.addEventListener('wheel',e=>{
       if(e.ctrlKey||e.metaKey)return;
       e.preventDefault();
-      interactive();
       orbit(0,0,Math.exp(-clamp(e.deltaY*(e.deltaMode===1?20:1),-225,225)*.00146));
     },{passive:false});
     const ro=new ResizeObserver(resize);ro.observe(main);ro.observe(document.querySelector('footer'));ro.observe(document.querySelector('header'));
     document.addEventListener('visibilitychange',draw);
     function destroy(){
-      dead=true;worker?.terminate();clearTimeout(settle);cancelAnimationFrame(raf);ro.disconnect();
+      dead=true;worker?.terminate();cancelAnimationFrame(raf);ro.disconnect();
       if(pending&&!gl.isContextLost())gl.deleteSync(pending);
       document.removeEventListener('visibilitychange',draw);
       const pool=new Set([tex,scene.environment,hall.key.shadow,...Object.values(mats)]);
@@ -819,7 +896,7 @@
     try{
       context=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'high-performance'});
       if(!context){fallback();return;}
-      const files=['../room/three.min.js','stage.js?v=h5','wear.js?v=h5','geometry.js?v=h5'];
+      const files=['../room/three.min.js','stage.js?v=h6','wear.js?v=h6','geometry.js?v=h6'];
       await Promise.all(files.map(src=>new Promise((resolve,reject)=>{
         const script=document.createElement('script');
         script.onload=resolve;script.onerror=reject;script.src=src;document.head.appendChild(script);

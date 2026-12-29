@@ -130,10 +130,13 @@ const builders={},maps={},pending=new Map();
 const file=id=>id==='apc'||id==='scout'?'armor':id;
 const aoKey=(id,cut,key)=>key?(['expedition','survey','service'].includes(key)?key:''):id+(cut?'Cut':'');
 const raw=(id,cut,key='',low=false)=>makeVehicle((g,run)=>builders[file(id)](g,run,id,key,cut,low));
-function bake(id,cut,key,low=false){
+function bake(id,cut,key,low=false,cargo=[]){
   const packed=atob(low?'':maps[aoKey(id,cut,key)]||'');
   let k=0;
-  const mesh=raw(id,cut,key,low);
+  // One bucket per finish for the whole manifest, not per package.
+  const mesh=key==='cargo'?makeVehicle(g=>{
+    for(const box of cargo)globalThis.PPKParcels.build(g,box);
+  }):raw(id,cut,key,low);
   for(const b of mesh){
     b.stock?.sort((a,b)=>a[1]-b[1]);
     b.p=new Float32Array(b.p);
@@ -151,7 +154,8 @@ function bake(id,cut,key,low=false){
 }
 function script(name){
   if(!pending.has(name))pending.set(name,new Promise((resolve,reject)=>{
-    const src=name==='running'||name==='dents'?name+'.js?v=h5':'models/'+name+'.js?v=h4';
+    const root=['running','dents','parcels'].includes(name);
+    const src=(root?'':'models/')+name+'.js?v='+(name.endsWith('.ao')?'h4':'h6');
     if(typeof importScripts==='function'){importScripts(src);resolve();return;}
     const tag=document.createElement('script');
     tag.onload=resolve;tag.onerror=reject;tag.src=src;document.head.appendChild(tag);
@@ -165,9 +169,10 @@ function shapeKey(key,flags){
   const wheels=base||['terrain','snowtrack','proxy-terrain','proxy-snowtrack','chains'].includes(key);
   return flags.filter(k=>wheels&&k.startsWith('flat')||(base||key==='panels')&&k.startsWith('dent')).join(',');
 }
-async function request({id,cut,keys,damage=[]}){
+async function request({id,cut,keys,damage=[],cargo=[]}){
   if(!['apc','scout','crane','rally','mt07'].includes(id))throw Error('Модель недоступна');
-  const files=[file(id)];
+  const files=keys.some(k=>k!=='cargo')?[file(id)]:[];
+  if(keys.includes('cargo')&&cargo.length)files.push('parcels');
   const flat=damage.includes('flatL')||damage.includes('flatR');
   const dent=damage.includes('dentL')||damage.includes('dentR');
   if(flat)files.push('running');
@@ -180,7 +185,7 @@ async function request({id,cut,keys,damage=[]}){
   const result={};
   for(const key of keys){
     const small=key==='low'||key.startsWith('proxy-');
-    const batches=result[key]=bake(id,cut,key==='low'?'':key.replace(/^proxy-/,''),small);
+    const batches=result[key]=bake(id,cut,key==='low'?'':key.replace(/^proxy-/,''),small,cargo);
     const mask=shapeKey(key,damage);
     if(flat&&mask.includes('flat'))globalThis.PPKRunning.damage(id,key,batches,damage);
     if(dent&&mask.includes('dent'))globalThis.PPKDents.damage(id,key,batches,damage,cut);

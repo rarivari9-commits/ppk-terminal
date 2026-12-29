@@ -58,7 +58,7 @@
     if(!iso||!Number.isFinite(Date.parse(iso)))return '';
     return new Date(iso).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
   }
-  function mount({host,send,preview,close,togglePreview,inspectDamage}){
+  function mount({host,send,preview,close,togglePreview,inspectDamage,inspectCargo}){
     const fleet=window.PPKFleet;
     let owner=null,garage=fleet.empty(),page='garage',vehicleId='',partId='',cancelId='',project=null;
     let busy=false,epoch=0,displayed=false,filter='';
@@ -105,6 +105,7 @@
       inspect.hidden=!togglePreview||!rendered(v?.model);
       if(!v||!rendered(v.model)){preview(null);return;}
       const spec=fleet.appearance(garage,v,part);
+      spec.freight=fleet.cargoStats(v);spec.hold=page==='cargo';spec.vehicle=v.id;
       preview(spec,(part?'Примерка · ':'')+(v.name||''));
     }
     function location(name){
@@ -164,10 +165,13 @@
         card.append(line);
       }
       const payload=el('div','payload');
-      for(const k of ['load','capacity'])payload.append(row(fleet.readings[k],fleet.reading(k,state[k])));
-      if(state.load!=null&&state.capacity!=null){
-        const diff=state.capacity-state.load;
-        payload.append(el('b',diff<0?'warn':'muted',(diff<0?'Перегруз · ':'Осталось места · ')+fleet.reading('load',Math.abs(diff))));
+      const stats=fleet.cargoStats(v),kg=fleet.kg;
+      payload.append(row('Груз из инвентаря',kg(stats.grams)));
+      if(stats.base!=null)payload.append(row('Прочая нагрузка',kg(stats.base*1000)));
+      payload.append(row('Общая нагрузка',kg(stats.total)),row('Грузоподъёмность',kg(stats.capacity)));
+      if(stats.capacity!=null){
+        const diff=stats.capacity-stats.total;
+        payload.append(el('b',diff<0?'warn':'muted',(diff<0?'Перегруз · ':'Запас по весу · ')+kg(Math.abs(diff))));
       }
       card.append(payload);
       const log=garage.history.filter(h=>h.vehicle===v.id);
@@ -215,6 +219,11 @@
       }
       vehiclePicker(v);
       if(v.note)content.append(details('Описание машины',v.note));
+      if(rendered(v.model)){
+        const link=button('','hold-link',()=>go('cargo'));
+        link.append(icon('box'),el('span','','Грузовой отсек'),el('strong','',fleet.kg(fleet.cargoStats(v).grams)),icon('arrow'));
+        content.append(link);
+      }
       content.append(technical(v));
       const parts=installed();
       content.append(el('h3','','Установлено · '+parts.length));
@@ -222,6 +231,110 @@
       if(!parts.length)content.append(el('p','muted','Дополнительных модулей пока нет.'));
       const count=garage.parts.filter(p=>!p.vehicle&&here(p.location)).length;
       content.append(button('Детали на месте · '+count,'secondary',()=>{filter='';go('parts');}));
+    }
+    function markBox(index,scroll=false){
+      for(const el of content.querySelectorAll('[data-lot]')){
+        const match=+el.dataset.lot===index;
+        el.toggleAttribute('data-current',match);
+        if(match&&scroll)requestAnimationFrame(()=>el.scrollIntoView({block:'nearest'}));
+      }
+    }
+    function cargoPage(v){
+      visual(v);
+      const inv=owner.inventory||{},lots=v.cargo||[],items=inv.items||[],kg=fleet.kg;
+      const stats=fleet.cargoStats(v),locked=blocked()||!here(v.location)||inv.locked;
+      const back=button('','pill',()=>go('garage'));
+      back.append(icon('back'),el('span','','К машине'));
+      content.append(back);
+      vehiclePicker(v);
+      function gauge(label,value,limit,format){
+        const group=el('div','gauge');
+        group.append(row(label,format(value)+(limit==null?'':' / '+format(limit))));
+        if(limit>0){
+          const bar=el('progress');bar.setAttribute('aria-label',label);
+          bar.max=limit;bar.value=value;group.append(bar);
+        }
+        content.append(group);
+      }
+      gauge('Общая нагрузка',stats.total,stats.capacity,kg);
+      if(stats.capacity==null)content.append(el('small','muted','Мастер пока не указал грузоподъёмность.'));
+      if(stats.base)content.append(row('Из неё прочий груз',kg(stats.base*1000)));
+      gauge('Объём с упаковкой',stats.occupied,stats.volume,x=>x.toLocaleString('ru-RU')+' л');
+      if(stats.error)content.append(el('p','warn',stats.error));
+      if(inv.locked)content.append(el('p','warn','Инвентарь заблокирован.'));
+      // Keep the item and its internal contents together. The server resolves
+      // the records again by ID and validates the whole move before saving.
+      function controls(load,lot,to){
+        const i=lot.item,split=inv.split?.includes(i.id)&&i.qty>1;
+        const line=el('div','transfer'),count=el('input'),feedback=el('small','muted');
+        Object.assign(count,{type:'number',min:1,max:i.qty,value:i.qty,step:1,inputMode:'numeric'});
+        if(split)line.append(field('Количество',count));
+        const move=button(load?'Погрузить':'Выгрузить',load?'primary':'secondary',()=>{
+          if(!move.disabled)run({action:load?'load':'unload',item:i.id,vehicle:v.id,qty:+count.value});
+        });
+        line.append(move);
+        function check(){
+          const qty=+count.value;
+          let problem='',info='';
+          if(!Number.isSafeInteger(qty)||qty<1||qty>i.qty)problem='Укажите количество от 1 до '+i.qty+'.';
+          else{
+            const next={item:{...i,qty},inside:lot.inside};
+            info=kg(fleet.lotMass(next));
+            if(load){
+              const forecast=fleet.cargoStats({...v,cargo:[...lots,next]});
+              problem=forecast.error;
+              info+=' · После погрузки '+kg(forecast.total);
+            }
+          }
+          move.disabled=!!problem||!!locked;
+          feedback.textContent=problem||info;feedback.className=problem?'ws-warn':'ws-muted';
+        }
+        count.oninput=check;check();
+        to.append(line);
+        if(load||split)to.append(feedback);
+      }
+      if(!locked){
+        const available=items.filter(fleet.canLoad);
+        const load=el('section','group');
+        load.append(el('h3','','Из инвентаря'));
+        if(!available.length)load.append(el('p','muted','Нет вещей для погрузки. Экипировку сначала нужно снять.'));
+        else{
+          const target=el('div','form');
+          function choose(id){
+            const item=available.find(i=>i.id===id);
+            const inside=items.filter(i=>i.slot==='in-'+id);
+            target.replaceChildren();
+            if(inside.length)target.append(el('small','muted','Вместе с содержимым · '+inside.map(i=>i.name+' × '+i.qty).join(', ')));
+            controls(true,{item,inside},target);
+          }
+          const pick=picker(available.map(i=>[i.id,i.name+' × '+i.qty]),available[0].id,choose);
+          pick.setAttribute('aria-label','Предмет из инвентаря');choose(pick.value);
+          load.append(pick,target);
+        }
+        content.append(load);
+      }
+      const onboard=el('section','group');
+      onboard.append(el('h3','','В отсеке · '+kg(stats.grams)));
+      if(!lots.length)onboard.append(el('p','muted','Отсек пуст.'));
+      lots.forEach((lot,index)=>{
+        const {item,inside}=lot,pack=el('article','package');
+        pack.dataset.lot=index;
+        const name=button('','pill',()=>{
+          markBox(index);
+          if(!inspectCargo?.(index))message('Осмотр груза доступен в режиме 3D.');
+        });
+        name.append(icon('box'),el('span','',item.name+' × '+item.qty));
+        name.title='Показать в отсеке';
+        pack.append(name,row(fleet.packing[fleet.wrapping(item)],kg(fleet.lotMass(lot))));
+        if(inside.length){
+          const d=el('details');d.append(el('summary','','Содержимое · '+inside.length));
+          for(const i of inside)d.append(row(i.name+' × '+i.qty,kg(i.qty*i.grams)));
+          pack.append(d);
+        }
+        if(!locked)controls(false,lot,pack);
+        onboard.append(pack);
+      });
+      content.append(onboard,el('small','muted','Размер упаковки зависит от объёма вещи и её формы в инвентаре. Для укладки нужна свободная площадка.'));
     }
     function partList(v){
       visual(v);vehiclePicker(v);
@@ -375,14 +488,16 @@
       if(busy)return;
       const token=epoch;
       busy=true;dock.setAttribute('aria-busy','true');content.inert=true;
-      message('Передача заявки…');
+      const moving=payload.action==='load'||payload.action==='unload';
+      message(moving?'Переносим груз…':'Передача заявки…');
       try{
         const next=await send(payload);
         if(token!==epoch)return;
         if(!next||next.accountId!==owner.accountId||!next.garage)throw Error('Не удалось получить обновлённый гараж.');
         if(next.version>=owner.version){owner=next;garage=next.garage;}
-        clear?.();page='orders';partId=cancelId='';
+        clear?.();page=moving?'cargo':'orders';partId=cancelId='';
         render();
+        if(moving){message(payload.action==='load'?'Груз в машине.':'Груз в инвентаре.');return;}
         message(payload.action==='cancel'?'Заявка отозвана.':'Заявка отправлена мастеру.');
       }catch(err){
         if(token===epoch)message(err.message||'Нет ответа от мастерской.',true);
@@ -403,7 +518,7 @@
       loc.append(icon('pin'),el('span','',garage.location||'Место не указано'));
       const pending=garage.orders.filter(o=>o.status==='pending').length;
       for(const [key,b] of tabs){
-        b.setAttribute('aria-pressed',String(key===page));
+        b.setAttribute('aria-pressed',String(key===(page==='cargo'?'garage':page)));
         b.textContent=pages[key];
         if(key==='orders'&&pending){
           b.append(el('small','count',pending));b.setAttribute('aria-label','Заявки на рассмотрении, '+pending);
@@ -412,10 +527,12 @@
       if(blocked())content.append(el('p','warn',blocked()));
       if(!vehicle())vehicleId=garage.vehicles[0]?.id||'';
       const v=vehicle(),part=garage.parts.find(p=>p.id===partId);
+      if(page==='cargo'&&!rendered(v?.model))page='garage';
       if(part&&(!part.vehicle&&page==='parts'||part.vehicle===v?.id))review(v,part);
       else{
         partId='';
         if(page==='garage')garagePage(v);
+        else if(page==='cargo')cargoPage(v);
         else if(page==='parts')partList(v);
         else if(page==='project')projects();
         else orders();
@@ -449,6 +566,7 @@
     }
     function escape(){
       if(busy)return true;
+      if(page==='cargo'){go('garage');return true;}
       if(partId||cancelId){go(page);return true;}
       displayed=false;return false;
     }
@@ -457,7 +575,13 @@
       if(busy||!rendered(vehicle()?.model)||!Object.hasOwn(fleet.slots,key))return false;
       filter=key;go('parts');return true;
     }
-    return {update,escape,dirty,slot};
+    function cargo(index){
+      if(busy||!rendered(vehicle()?.model))return false;
+      if(page!=='cargo')go('cargo');
+      if(index!=null)markBox(index,true);
+      return true;
+    }
+    return {update,escape,dirty,slot,cargo};
   }
   window.PPKWorkshop=Object.freeze({mount});
 })();

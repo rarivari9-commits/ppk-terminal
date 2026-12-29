@@ -222,7 +222,7 @@
       const left=on('lampL'),right=on('lampR');
       const aux=slots.has('lamps')?.31:0;
       beams.value.set(left?aux:1,right?aux:1);
-      for(const key of ['', 'low'])brokenLamps(T,slots.get(key),id,cut,mats,left+2*right);
+      brokenLamps(T,slots.get(''),id,cut,mats,left+2*right);
     }
     return {apply,extend,shards,aim,dispose(){shards.map?.dispose();}};
   };

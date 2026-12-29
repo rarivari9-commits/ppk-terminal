@@ -338,19 +338,22 @@ function rallyCabin(g,low){
  }
  box('trim',[0,.532,.932],[1.226,.07,.07],.012);
  for(let i=-6;i<=6;i++)box('steel',[i*.091,1.076,.773],[.022,1.054,.017]);
- for(const s of S){
-   const x=s*.257,y=s<0?.953:1.168,z=s<0?.937:.895,m=s<0?'olive':'steel';
-   box(m,[x,y,z],[.443,.644,2*(z-.78)],.042);
-   const top=z*2-.78;
-   box('gasket',[x,y,top],[.455,.656,.021],.009);
-   box(m,[x,y,top+.036],[.452,.65,.059],.019);
-   for(const q of S){
-     box('ink',[x,y+.208*q,top+.073],[.461,.047,.015],.005);
-     for(const t of S)box('ink',[x+.227*t,y+.208*q,z+.036],[.012,.047,top-.78+.075]);
-     box('alloy',[x+.221*s,y+.208*q,top+.036],[.028,.057,.058],.006);
+ // Only the cases lift out. Keep the tie-downs and the roll cage.
+ g.stock('cargo',()=>{
+   for(const s of S){
+     const x=s*.257,y=s<0?.953:1.168,z=s<0?.937:.895,m=s<0?'olive':'steel';
+     box(m,[x,y,z],[.443,.644,2*(z-.78)],.042);
+     const top=z*2-.78;
+     box('gasket',[x,y,top],[.455,.656,.021],.009);
+     box(m,[x,y,top+.036],[.452,.65,.059],.019);
+     for(const q of S){
+       box('ink',[x,y+.208*q,top+.073],[.461,.047,.015],.005);
+       for(const t of S)box('ink',[x+.227*t,y+.208*q,z+.036],[.012,.047,top-.78+.075]);
+       box('alloy',[x+.221*s,y+.208*q,top+.036],[.028,.057,.058],.006);
+     }
+     tube('alloy',[[x-.076,y,top+.063],[x-.057,y,top+.097],[x+.057,y,top+.097],[x+.076,y,top+.063]],.011);
    }
-   tube('alloy',[[x-.076,y,top+.063],[x-.057,y,top+.097],[x+.057,y,top+.097],[x+.076,y,top+.063]],.011);
- }
+ });
  // Fixed engine bay elements stay when either power unit is lifted out.
  box('grille',[0,-1.201,.747],[1.35,.874,.044],.019);
  box('steel',[0,-1.604,.999],[1.24,.088,.394],.015);

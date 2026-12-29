@@ -120,3 +120,20 @@
 .ws-ui .ws-defect{display:flex;align-items:center;text-align:left;justify-content:space-between;padding:8px 10px;
   min-height:38px;border-left:2px solid #e59b5e;background:#ffb9780c;color:#ffe0c0;font-size:14px}
 .ws-defect svg{flex:none;width:15px;height:15px}
+
+.ws-ui .ws-hold-link{display:flex;justify-content:space-between;text-align:left;gap:12px;padding:12px;border:1px solid #ffc47a73;color:var(--ws-gold);background:#ffbc6610}
+.ws-ui .ws-gauge{display:grid;gap:6px}
+.ws-ui .ws-gauge progress{width:100%;height:7px;appearance:none;border:0;background:#ffffff1a;accent-color:var(--ws-green)}
+.ws-ui progress::-webkit-progress-bar{background:transparent}
+.ws-ui progress::-webkit-progress-value{background:var(--ws-green)}
+.ws-ui progress::-moz-progress-bar{background:var(--ws-green)}
+.ws-ui .ws-transfer{display:flex;align-items:end;gap:9px}
+.ws-ui .ws-transfer .ws-field{flex:0 0 84px}
+.ws-ui .ws-transfer button{flex:1}
+.ws-ui .ws-package{padding:10px 0;border-top:1px solid var(--ws-line);display:grid;gap:9px}
+.ws-ui .ws-package[data-current]{border-color:var(--ws-gold);background:#ffc47a12}
+.ws-ui .ws-package .ws-pill{margin:0;padding:0;justify-content:start;text-align:left;font-size:15px}
+.ws-ui .ws-package .ws-pill:disabled{opacity:1;color:#eef8fc}
+.ws-ui .ws-package summary{padding:2px 0;font-size:14px}
+.ws-ui .ws-package .ws-row{font-size:13px}
+.ws-ui .ws-transfer button:disabled{opacity:.55}

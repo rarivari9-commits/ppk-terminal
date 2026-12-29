@@ -462,13 +462,6 @@ window.PPKHangar=function(T,scene,tex){
     list.forEach(([matrix,color],i)=>{o.setMatrixAt(i,matrix);o.setColorAt(i,color)});
     group.add(o);return o;
   }
-  let fullDetail=true;
-  const props=[];
-  function detail(full){
-    if(fullDetail===full)return;
-    fullDetail=full;
-    for(const [mesh,all,near] of props)mesh.count=full?all:near;
-  }
   // The shelves around the camera used to share one bounding sphere.
   // Partition them once, so off-screen stock never enters the vertex shader.
   function cells(geo,list){
@@ -480,22 +473,16 @@ window.PPKHangar=function(T,scene,tex){
       if(!tiles.has(key))tiles.set(key,[]);
       tiles.get(key).push(entry);
     }
-    // On motion, skip stock labels, thin struts and packing tape.
-    for(const entries of tiles.values()){
-      const major=[],minor=[];
-      for(const row of entries){
-        const m=row[0].elements;
-        const w=Math.hypot(m[0],m[1],m[2]),h=Math.hypot(m[4],m[5],m[6]),d=Math.hypot(m[8],m[9],m[10]);
-        (Math.max(w,h,d)>2.6||Math.max(w*h,w*d,h*d)>.24?major:minor).push(row);
-      }
-      const mesh=batch(geo,structure,major.concat(minor));
-      props.push([mesh,entries.length,major.length]);
-    }
+    for(const entries of tiles.values())batch(geo,structure,entries);
   }
   cells(new T.BoxGeometry(),boxes);
   cells(new T.CylinderGeometry(1,1,1,8),rods);
   batch(new T.BoxGeometry(),lampMat,bulbs);
   batch(new T.PlaneGeometry(),glowMat,halos);
-  return {group,key,hemi,rim,headlights,lightScale,beams,detail};
+  // The building never moves. Camera changes only need the cached world
+  // matrices and frustum checks, including during pinch/pan gestures.
+  group.updateMatrixWorld(true);
+  group.traverse(o=>{if(o.isMesh)o.matrixAutoUpdate=false;});
+  return {group,key,hemi,rim,headlights,lightScale,beams};
 };
 })();

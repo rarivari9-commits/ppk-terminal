@@ -226,7 +226,10 @@ function buildArmor(g,variant,low=false,cutaway=false){
         box('ivory',[s*1.189,.223,1.675],[.367,2.876,.362],.021);
         box('trim',[s*1.281,.223,1.938],[.097,2.876,.187],.016);
       }
-      for(let i=0;i<4;i++)bucket(-.566,-.866+i*.686,pi/2);
+      // The port passenger row is removable. Both operator stations stay.
+      g.stock('cargo',()=>{
+        for(let i=0;i<4;i++)bucket(-.566,-.866+i*.686,pi/2);
+      });
       for(let j=0;j<2;j++){
         const y=-.615+1.376*j;
         bucket(.389,y,pi/2);
@@ -250,15 +253,18 @@ function buildArmor(g,variant,low=false,cutaway=false){
         cyl('danger',[x,v,2.049],.042,.086,'z',9);
       }
       for(const s of S){
-        bucket(s*.489,-.741,0);
+        // Remove the auxiliary seat and cases, retaining the terminal and shelf.
+        g.stock('cargo',()=>bucket(s*.489,-.741,0));
         terminal(s*.615,-1.199,1.823,0,.481);
         box('paint',[s*1.114,.207,1.679],[.456,2.614,.382],.03);
-        for(let k=0;k<7;k++){
-          const yy=-.848+k*.351;
-          box('olive',[s*1.111,yy,1.951],[.385,.31,.222],.016);
-          box('ink',[s*1.111,yy,2.056],[.401,.333,.051],.012);
-          box('alloy',[s*1.111,yy,2.089],[.118,.041,.018],.008);
-        }
+        g.stock('cargo',()=>{
+          for(let k=0;k<7;k++){
+            const yy=-.848+k*.351;
+            box('olive',[s*1.111,yy,1.951],[.385,.31,.222],.016);
+            box('ink',[s*1.111,yy,2.056],[.401,.333,.051],.012);
+            box('alloy',[s*1.111,yy,2.089],[.118,.041,.018],.008);
+          }
+        });
       }
     }
     // Rear power compartment. Twin fans use individually angled vanes.

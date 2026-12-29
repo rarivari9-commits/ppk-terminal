@@ -119,6 +119,7 @@ for(const model of ['crane','scout','apc','rally','mt07']){
     for(const batches of [base,proxy]){
       const stripped=checkSwap(batches,[drive,'power',special]);
       assert.ok(stripped.has(drive),map+' stock drive');
+      if(cut)assert.ok(checkSwap(batches,['cargo']).has('cargo'),map+' replace display stock');
       if(cut)assert.ok(stripped.has('power'),map+' stock engine');
       if(model==='crane')assert.ok(stripped.has('canopy'),map+' stock boom');
     }
@@ -160,4 +161,55 @@ assert.ok(!F.fits('custom','roof','rack'));
 assert.ok(!F.fits('crane','cabin','rack'));
 assert.ok(!F.fits('mt07','roof','__proto__'));
 assert.ok(!F.fits('rally','paint','constructor'));
-console.log('PASS — location, approval, preview, buffers, all parts and camera detail levels');
+// A physical space is measured independently of mass. Keep exact sub-gram
+// quantities and carry a kit's contents once, in the same footprint.
+require('../hangar/parcels.js');
+function lot(name,ml=200,grams=100,qty=1,w=1,h=1){
+  return {item:{name,ml,grams,qty,w,h},inside:[]};
+}
+const med=lot('Аптечка',2400,600,1,3,2);
+med.inside.push(lot('Бинт',50,100,4).item);
+const load={model:'rally',cargo:[med],condition:{load:3,capacity:4}};
+assert.equal(F.cargoStats(load).grams,1000);
+assert.equal(F.cargoStats(load).total,4000);
+assert.equal(F.cargoStats(load).error,'');
+assert.equal(F.cargoStats(load).boxes.length,1);
+assert.equal(F.cargoStats({...load,cargo:[med,lot('Гайки',.1,.01,3)]}).excess,.03);
+assert.equal(F.cargoStats({...load,condition:{capacity:0}}).excess,1000);
+assert.equal(F.cargoStats({...load,condition:{}}).capacity,null);
+assert.ok(F.cargoStats({...load,model:'custom'}).error);
+assert.ok(F.cargoStats({model:'rally',cargo:[lot('Станок',250000,5,4)]}).error);
+assert.ok(!F.canLoad({slot:'main',id:'evo5-issued'}));
+assert.ok(!F.canLoad({slot:'in-kit'}));
+assert.ok(F.canLoad({slot:'handL'}));
+const names=['Ящик','Сумка','Бочка','Аптечка','Фляга','Канистра','Паёк','Инструменты','Скатка','Запчасти','Кейс'];
+assert.equal(new Set(names.map(name=>F.wrapping({name}))).size,names.length);
+for(const model of Object.keys(F.bays)){
+  const cargo=Array.from({length:100},(_,j)=>lot(names[j%names.length],250+(j%8)*711,25,1,1+j%2,1+j%4));
+  const stats=F.cargoStats({model,cargo});
+  assert.ok(stats.boxes.length>0&&stats.occupied<=stats.volume&&stats.used<=stats.floor);
+  assert.deepEqual(F.cargoStats({model,cargo}),stats);
+  for(const [j,a] of stats.boxes.entries()){
+    const zone=F.bays[model].find(([x,y,z,r,b,t])=>a.x-a.w/2>=x&&a.y-a.d/2>=y&&a.z>=z&&
+      a.x+a.w/2<=r&&a.y+a.d/2<=b&&a.z+a.h<=t);
+    assert.ok(zone,model+' boundaries');
+    let supported=a.z===zone[2];
+    for(const b of stats.boxes.slice(0,j)){
+      const dx=Math.abs(a.x-b.x),dy=Math.abs(a.y-b.y);
+      assert.ok(dx>=(a.w+b.w)/2||dy>=(a.d+b.d)/2||a.z+a.h<=b.z||b.z+b.h<=a.z,model+' collision');
+      if(Math.abs(a.z-b.z-b.h-.004)<.00001&&dx+a.w/2<=b.w/2+.00001&&dy+a.d/2<=b.d/2+.00001){
+        assert.ok(!['water','barrel','bag','roll','fuel'].includes(b.kind));
+        supported=true;
+      }
+    }
+    assert.ok(supported,model+' unsupported');
+    const batches=bake(model,true,'cargo',false,[a]);
+    assert.ok(check(batches)>0);
+    for(const {p} of batches)for(let k=0;k<p.length;k+=3)
+      assert.ok(Math.abs(p[k]-a.x)<=a.w/2+1e-5&&Math.abs(p[k+1]-a.y)<=a.d/2+1e-5&&
+        p[k+2]>=a.z-1e-5&&p[k+2]<=a.z+a.h+1e-5,model+' '+a.kind+' outside package');
+  }
+  assert.ok(bake(model,true,'cargo',false,stats.boxes).length<30,'Batched per material');
+  assert.ok(F.cargoStats({model,cargo:Array(100).fill(lot('Бочка',24000))}).error);
+}
+console.log('PASS — location, approval, preview, buffers, parts, mass, stacking, all five cargo bays');
