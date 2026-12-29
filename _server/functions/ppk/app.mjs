@@ -769,7 +769,7 @@ function normalizeNeeds(value) {
   }
   return readings;
 }
-const documentFields = 'id,season,title,body,hidden,version';
+const documentFields = 'id,season,title,body,hidden,version,binding';
 const staleMessage = 'Данные изменились в другой вкладке. Загрузите их снова.';
 
 function evoVersion(value, creating = false) {
@@ -849,15 +849,60 @@ function sheet(row, user = null, demo = false) {
   return {...account,accountId:row.uid,version:row.version,accepted:row.accepted,neuro,
     profile,garage:fleetOf(row),needs:row.needs??{},injuries,inventory};
 }
+function editionCopy(value, initial) {
+  const chapters=value?.chapters, notes=value?.notes;
+  if (!Array.isArray(chapters) || chapters.length!==initial.chapters.length ||
+      !Array.isArray(notes) || notes.length!==initial.notes.length) fail(400,'Проверьте состав издания.');
+  const copy={
+    name:archiveText(value.name,80,true),
+    teaser:archiveText(value.teaser,240,true),
+    chapters:chapters.map((ch,i)=>{
+      const roman=initial.chapters[i].roman;
+      if (ch?.roman!==roman || !Array.isArray(ch.ps) || !ch.ps.length || ch.ps.length>500)
+        fail(400,'Проверьте абзацы главы '+roman+'.');
+      return {roman,title:archiveText(ch.title,160,true),ps:ch.ps.map(p=>archiveText(p,40000,true))};
+    }),
+    notes:notes.map((n,i)=>({label:initial.notes[i].label,text:archiveText(n?.text,1000,true)}))
+  };
+  const encoded=JSON.stringify(copy);
+  if (encoded.length>40000) fail(400,'Текст издания слишком длинный. Сократите его и сохраните ещё раз.');
+  return encoded;
+}
 function evoDocument(row, admin) {
-  const {id,season,title,body:text,hidden,version} = row;
-  return admin ? {id,season,title,text,hidden,version} : {id,season,title,text};
+  const {id,season,title,body:text,hidden,version,binding} = row;
+  const doc=admin?{id,season,title,text,hidden,version}:{id,season,title,text};
+  if(!binding)return doc;
+  const {name,teaser,chapters,notes}=JSON.parse(text);
+  // Neither the script nor a direct asset address ever enters a catalogue.
+  const story={name,teaser,cover:binding.cover,accent:binding.accent};
+  if(admin)Object.assign(story,{chapters,notes});
+  return {...doc,version,story,text:chapters.map(ch=>[ch.title,...ch.ps].join('\n\n')).join('\n\n')};
+}
+async function edition(repo,params,admin){
+  const id=params.get('id'),version=Number(params.get('v')),part=params.get('part');
+  const missing='Издание недоступно. Обновите список архива.';
+  if(!uuid.test(id||'')||!Number.isSafeInteger(version)||version<1||version>=2147483647)fail(404,missing);
+  if(part!==null){
+    if(!/^(0|[1-9][0-9]{0,2})$/.test(part)||Number(part)>127)fail(404,missing);
+    // Check publication and version for every single range, not just at open.
+    const data=await repo.rpc('evo_plate',{p_doc:id,p_version:version,p_part:Number(part),p_admin:admin});
+    if(!data||typeof data!=='string')fail(404,missing);
+    return result({part:Number(part),data});
+  }
+  const [row]=await repo.select('evo_documents',{
+    select:'title,season,body,binding',id:'eq.'+id,version:'eq.'+version,removed:'eq.false',
+    ...(admin?{}:{hidden:'eq.false'})
+  });
+  if(!row?.binding)fail(404,missing);
+  const {pieces,sha256,bytes}=row.binding;
+  return result({parts:Math.ceil(pieces/4),sha256,bytes,
+    copy:{title:row.title,season:row.season,story:JSON.parse(row.body)}});
 }
 async function evoList(repo, session) {
   const uid=session?.uid;
   const [roster,docs,[own]] = await Promise.all([
     repo.select('evo_roster',{select:'id,name,callsign,race,role,active_count,done_count,failed_count,average_score,score_count',order:'callsign.asc,name.asc,id.asc'},true),
-    repo.select('evo_documents',{removed:'eq.false',select:'id,season,title,body',hidden:'eq.false',order:'created_at.desc,id.desc'},true),
+    repo.select('evo_documents',{removed:'eq.false',select:'id,season,title,body,version,binding',hidden:'eq.false',order:'created_at.desc,id.desc'},true),
     uid ? repo.select('evo_characters',{uid:'eq.'+uid,removed:'eq.false',accepted:'eq.true',select:sheetFields}) : [],
   ]);
   const tasks=own ? await repo.select('tasks',{select:taskFields,uid:'eq.'+uid,removed:'eq.false',unlocked:'eq.true',order:orderOfTasks},true) : [];
@@ -983,19 +1028,30 @@ async function updateInventory(repo, uid, data, take) {
   return result({character:{...sheet(row),...recordOfService(await serviceRows(repo,uid))}});
 }
 async function saveEvoDocument(repo, data) {
-  const version = evoVersion(data.version,true);
-  if (version && (typeof data.id !== 'string' || !uuid.test(data.id))) fail(400,'Выберите документ.');
-  if (data.hidden !== undefined && typeof data.hidden !== 'boolean') fail(400,'Проверьте видимость документа.');
-  const next = {};
-  if (data.hidden !== undefined) next.hidden = data.hidden;
-  if (!version || data.title !== undefined || data.text !== undefined || data.season !== undefined) {
-    next.title = archiveText(data.title,160,true);
-    next.season = archiveText(data.season,80,true);
-    next.body = archiveText(data.text,40000,true);
-  } else if (data.hidden === undefined) fail(400,'Укажите изменения.');
-  const row = await saveEvoRow(repo,'evo_documents',documentFields,{id:'eq.'+data.id,removed:'eq.false'},version,next);
-  return result({document:evoDocument(row,true)},version ? 200 : 201);
+  const version=evoVersion(data.version,true);
+  if(version&&(typeof data.id!=='string'||!uuid.test(data.id)))fail(400,'Выберите документ.');
+  if(data.hidden!==undefined&&typeof data.hidden!=='boolean')fail(400,'Проверьте видимость документа.');
+  const filter={id:'eq.'+data.id,removed:'eq.false'},next={};
+  if(data.hidden!==undefined)next.hidden=data.hidden;
+  if(!version||['season','title','story','text'].some(k=>data[k]!==undefined)){
+    const [existing]=version?await repo.select('evo_documents',{...filter,version:'eq.'+version,select:'body,binding'}):[];
+    if(version&&!existing)fail(409,staleMessage);
+    next.title=archiveText(data.title,160,true);
+    next.season=archiveText(data.season,80,true);
+    if(existing?.binding){
+      // A stale text-only client must not overwrite an interactive edition.
+      if(data.hidden!==undefined||data.text!==undefined||!data.story)
+        fail(400,'Обновите редактор. Сохраняйте главы и видимость отдельно.');
+      next.body=editionCopy(data.story,JSON.parse(existing.body));
+    }else{
+      if(data.story!==undefined)fail(400,'Сначала подключите издание.');
+      next.body=archiveText(data.text,40000,true);
+    }
+  }else if(data.hidden===undefined)fail(400,'Укажите изменения.');
+  const row=await saveEvoRow(repo,'evo_documents',documentFields,filter,version,next);
+  return result({document:evoDocument(row,true)},version?200:201);
 }
+
 
 // Explicit capabilities for each module. No arbitrary PostgREST table or field from the caller.
 const targets = new Map([
@@ -1419,6 +1475,7 @@ async function route(repo, request) {
   const write = request.method === 'POST';
   if (!write && request.method !== 'GET') fail(405,'Метод недоступен.');
   if (path === '/login' && write) return login(repo,request,await jsonBody(request));
+  if (path === '/evo/edition' && !write) return edition(repo,url.searchParams,false);
   if (path === '/archive' && !write) return archiveList(repo,false);
   if (!write && path==='/enrollment/config') return result(await enrollmentConfig(repo));
   const session = await resolveSession(repo,request);
@@ -1432,6 +1489,7 @@ async function route(repo, request) {
   }
   if (path === '/admin' || path.startsWith('/admin/')) {
     if (session.uid !== 0) fail(403,'Требуется учётная запись администратора.');
+    if(path==='/admin/evo/edition'&&!write)return edition(repo,url.searchParams,true);
     if(path==='/admin/evo/file'&&!write)return result(await liveFile(repo,positiveId(url.searchParams.get('accountId')),true));
     if(path==='/admin/enrollment/edit'&&write)return changeSubmission(repo,await jsonBody(request,1536*1024));
     if(path==='/admin/enrollment')return write?reviewEnrollment(repo,await jsonBody(request,32*1024)):enrollmentDesk(repo,url.searchParams.get('id'));

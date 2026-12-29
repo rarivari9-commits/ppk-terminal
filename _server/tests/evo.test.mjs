@@ -530,3 +530,59 @@ test('a GM can fill a sheet without a past application and change access indepen
   assert.deepEqual(data.evo_characters[0].inventory,{...bag,locked:true});
   assert.equal(data.applications.length,0);
 });
+
+test('season editions: no hidden metadata or streams, private preview, safe versioned editor and per-record switch',async()=>{
+  const {data,send,repo}=await fixture();
+  const id=crypto.randomUUID(),path='admin/evo/document',title='Полярный день',season='I';
+  const story={name:'Север',teaser:'На краю острова',chapters:[{roman:'I',title:'Ветер',ps:['Первый абзац','Второй абзац']}],notes:[{label:'Послание',text:'Исходный текст'}]};
+  const binding={pieces:5,sha256:'aa',bytes:490,accent:'#450415',cover:'data:image/webp;base64,CA=='};
+  data.evo_documents.push({id,title,season,body:JSON.stringify(story),binding,hidden:true,version:1,removed:false});
+  const get=(v,suffix='')=>'evo/edition?id='+id+'&v='+v+suffix;
+  const rpc=repo.rpc;
+  repo.rpc=async(name,args)=>{
+    if(name!=='evo_plate')return rpc(name,args);
+    const d=data.evo_documents.find(item=>item.id===args.p_doc);
+    if(!d||d.removed||d.version!==args.p_version||d.hidden&&!args.p_admin||args.p_part>1)return null;
+    return 'TEST-PART-'+args.p_part;
+  };
+  assert.deepEqual((await send('evo')).documents,[]);
+  for(const who of [null,'player','admin']){
+    await send(get(1),who,null,404);
+    await send(get(1,'&part=0&admin=true'),who,null,404);
+  }
+  await send('admin/'+get(1),null,null,401);
+  await send('admin/'+get(1,'&part=0'),'player',null,403);
+  const manifest=await send('admin/'+get(1),'admin');
+  assert.equal(manifest.parts,2);
+  assert.deepEqual(manifest.copy.story,story);
+  assert.equal((await send('admin/'+get(1,'&part=1'),'admin')).data,'TEST-PART-1');
+  const save={id,title,season,version:1,story:structuredClone(story)};
+  await send(path,'player',save,403);
+  await send(path,'admin',{...save,story:{...story,chapters:[]}},400);
+  await send(path,'admin',{...save,hidden:false},400);
+  await send(path,'admin',{id,title,season,version:1,text:'plain'},400);
+  save.story.chapters[0].ps=['Новая строка','С переносом\nвнутри'];
+  save.story.notes[0].text='Новая приписка';
+  save.story.cover='other';
+  const {document}=await send(path,'admin',save);
+  assert.equal(document.hidden,true);
+  assert.equal(document.story.cover,binding.cover);
+  assert.equal(document.story.notes[0].text,'Новая приписка');
+  assert.equal(document.version,2);
+  await send(path,'admin',save,409);
+  await send(path,'admin',{id,version:2,hidden:false});
+  const list=(await send('evo')).documents;
+  assert.equal(list.length,1);assert.equal(list[0].story.name,story.name);
+  assert.equal(list[0].story.notes,undefined);assert.equal(list[0].story.chapters,undefined);
+  assert.equal(list[0].binding,undefined);
+  assert.equal((await send(get(3))).copy.story.chapters[0].ps[0],'Новая строка');
+  assert.equal((await send(get(3,'&part=0'))).data,'TEST-PART-0');
+  await send(get(2,'&part=0'),null,null,404);
+  await send(get(3,'&part=-1'),null,null,404);
+  await send(path,'admin',{id,version:3,hidden:true});
+  await send(get(3,'&part=0'),null,null,404);
+  await send(get(4,'&part=0'),null,null,404);
+  assert.deepEqual((await send('evo')).documents,[]);
+  data.evo_documents[0].removed=true;
+  await send('admin/'+get(4),'admin',null,404);
+});

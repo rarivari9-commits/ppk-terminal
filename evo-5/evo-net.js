@@ -125,7 +125,7 @@
   }
   async function refresh(force=false) {
     if(offline||sample){setStatus();return;}
-    if(paused||saving||formPending||document.querySelector('dialog[open]')||(!force && (controller||dirty||document.hidden)))return;
+    if(paused||saving||formPending||(section!=='files'&&modal())||(!force && (controller||dirty||document.hidden)))return;
     controller?.abort();
     const req=controller=new AbortController();
     if(connected===false){connected=null;setStatus();}
@@ -133,8 +133,12 @@
     const timeout=setTimeout(()=>req.abort(),18000);
     try {
       const next=await send(undefined,req.signal);
-      if(seq!==rev||saving||dirty||document.querySelector('dialog[open]'))return;
+      if(seq!==rev||saving||dirty||(section!=='files'&&modal()))return;
       if(!Array.isArray(next.roster)||!Array.isArray(next.documents))throw new Error('Неверный ответ станции.');
+      // Keep checking publication state while a story is playing, including
+      // when the catalogue came through the room's same-origin bridge.
+      next.documents=next.documents.filter(doc=>!doc.hidden&&!doc.removed);
+      window.PPKChronicle?.sync?.(next.documents);
       const personal=['self','tasks','trade'].includes(section);
       const sameOwner=!!next.character&&!!data.character&&next.operatorId===data.operatorId&&
         next.character.accountId===data.character.accountId;
@@ -176,6 +180,8 @@
     } catch(e) {
       if(seq!==rev)return;
       connected=false;
+      // Do not keep a stale cover on the shelf while reconnecting.
+      data.documents=data.documents.filter(doc=>!doc.story);
       if(e.status===401){data.character=null;data.tasks=[];data.operator=null;data.operatorId=null;operator='';syncGarage();if(['self','trade','tasks'].includes(section))draw();}
       setStatus();updateDisplay();
       if(crew)crew.update(data.roster,false);
@@ -339,11 +345,36 @@
       finally {clearTimeout(time);submit.disabled=false;formPending=false;}
     });
   }
+  function storyCover(doc) {
+    const {name,teaser,accent,cover}=doc.story;
+    const book=button('',()=>{
+      if(!window.PPKChronicle?.open){
+        inform('Не удалось загрузить просмотр. Обновите страницу.');
+        return;
+      }
+      window.PPKChronicle.open(doc);
+    },'season-book');
+    book.setAttribute('aria-haspopup','dialog');
+    book.setAttribute('aria-label',[doc.season,name,doc.title].filter(Boolean).join(' · '));
+    if(/^#[a-f0-9]{6}$/i.test(accent))book.style.setProperty('--binding',accent);
+    const front=el('span','season-cover'),portrait=el('img');
+    front.setAttribute('aria-hidden','true');
+    portrait.alt='';portrait.decoding='async';portrait.draggable=false;
+    if(/^data:image\/webp;base64,/i.test(cover))portrait.src=cover;
+    const foil=el('span','season-stamp',name);
+    front.append(portrait,foil,el('span','season-rule'));
+    const copy=el('span','season-info');
+    copy.append(el('span','season-issue',doc.season),el('strong','season-title',doc.title));
+    if(teaser)copy.append(el('span','season-excerpt',teaser));
+    copy.append(el('span','season-read','Открыть'));
+    book.append(front,copy);
+    return book;
+  }
   function directory() {
     const paper=el('section','plate paper');
     const head=title('Прошлые сезоны','','h1');
     const search=el('input');search.type='search';
-    search.placeholder='Название или текст документа';
+    search.placeholder='Имя, название или текст';
     search.setAttribute('aria-label',search.placeholder);
     search.value=query;
     const filter=el('select');filter.setAttribute('aria-label','Сезон');
@@ -355,18 +386,25 @@
     const list=el('div');
     paper.append(head);
     if(filter.options.length>2)paper.append(filter);
-    if(data.documents.length)paper.append(search);
+    if(data.documents.length&&(data.documents.length>1||query||!data.documents[0].story))paper.append(search);
     paper.append(list);
     function show() {
       list.replaceChildren();
       const lowered=query.toLocaleLowerCase('ru').trim();
       const matches=str=>str.toLocaleLowerCase('ru').includes(lowered);
+      const shelf=el('div','season-shelf');
       for(const doc of data.documents) {
-        if((season&&doc.season!==season)||!matches(doc.title+' '+doc.text))continue;
+        if(season&&doc.season!==season)continue;
+        if(lowered&&!matches([doc.title,doc.story?.name,doc.story?.teaser,doc.text].join(' ')))continue;
+        if(doc.story){
+          shelf.append(storyCover(doc));
+          continue;
+        }
         const file=el('details'),caption=el('summary');
         caption.append(el('span','',doc.season),doc.title);
         file.append(caption,el('div','field-note',doc.text));list.append(file);
       }
+      if(shelf.childElementCount)list.prepend(shelf);
       if(!list.childElementCount)list.append(el('p','muted-text',offline?'Для просмотра записей откройте сетевую версию комнаты.':
         connected===null?'Запрос реестра…':!connected?'Нет связи с реестром.':lowered?'Совпадений нет.':'Документов за прошлые сезоны пока нет.'));
     }
@@ -732,6 +770,7 @@
       return;
     }
     if(e.data?.type!=='ppk:evo:sleep')return;
+    if(section==='files')window.PPKChronicle?.sync?.([]);
     document.querySelectorAll('audio,video').forEach(node=>node.pause());
     orders?.clearCode();scanPending=false;
     garageWindow()?.suspend();
@@ -747,6 +786,7 @@
   window.addEventListener('pageshow',event=>{if(event.persisted)refresh(true);});
   setInterval(()=>{if(!window.evoProjecting&&!paused&&!document.hidden)refresh();},20000);
   if(parent===window&&location.hash==='#garage')section='garage';
+  if(parent===window&&location.hash==='#files')section='files';
   draw();refresh(true);
   document.fonts.ready.then(()=>{
     if(section==='home')window.PPKGraph.resize();

@@ -178,3 +178,50 @@ main:has(#evo-tab:not([hidden]) .ev-split:not([hidden]) .ev-load:not([hidden])){
  .ev-edit-dialog .ev-footer{gap:6px}
  .ev-file .ev-tabs button{font-size:.85rem;padding:6px}
 }
+
+/* Published histories use the same editor shell as ordinary season records. */
+.record-list button.ev-archive-row{grid-template-columns:42px minmax(0,1fr) auto;align-items:center;padding:12px}
+.ev-seal{width:42px;aspect-ratio:1;object-fit:cover;border-radius:50%;box-shadow:0 0 0 1px #976739}
+.record-list .ev-author{color:var(--active);font-weight:650}
+.ev-publication{border-color:var(--sub)}
+.ev-access-hint,.ev-page .muted{font-size:.875rem;line-height:1.45}
+.ev-manuscript{container-type:inline-size}
+.ev-jacket{
+ --binding:#681222;
+ display:grid;grid-template-columns:clamp(86px,19%,136px) minmax(0,1fr) auto;align-items:center;
+ gap:clamp(14px,3cqi,26px);padding:14px 20px 14px 14px;min-width:0;
+ background:#361116;
+ background:linear-gradient(112deg,color-mix(in srgb,var(--binding) 56%,#13070b),#1a1011);
+ border-radius:6px;outline:1px solid #e6bc694f;outline-offset:-6px;color:#ffe9bb
+}
+.ev-jacket-art{width:100%;aspect-ratio:1;align-self:center;object-fit:cover;border-radius:3px}
+.ev-jacket-body{display:grid;min-width:0;gap:6px;overflow-wrap:anywhere}
+.ev-jacket-body strong{font:500 clamp(1.45rem,5cqi,2rem)/1.07 Georgia,"Times New Roman",serif}
+.ev-jacket-body p{font:400 .94rem/1.43 Georgia,"Times New Roman",serif;color:#f5dec3;white-space:pre-line}
+.ev-jacket .small{color:#ffe7b5;border-color:#e6bc6999;min-height:40px}
+.ev-jacket .small:hover,.ev-jacket .small:focus-visible{background:#ffdf9626;outline-color:#f5d378}
+.ev-jacket-fields{border-bottom:1px solid var(--line);padding-bottom:10px;min-width:0}
+.ev-jacket-fields summary{font-weight:650;font-size:.95rem;cursor:pointer;padding:7px 0;color:var(--active)}
+.ev-jacket-fields summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.ev-jacket-fields>.ev-content{margin:10px 0}
+.ev-page-tools{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center}
+.ev-page-tools select{font-weight:600;min-width:0;text-overflow:ellipsis}
+.ev-page-tools button{font:1.2rem/1 var(--mono);min-height:42px;min-width:42px}
+.ev-page-tools button:disabled{opacity:.42}
+.ev-page-tools button:disabled:hover{background:none}
+.ev-page .ev-chapter-text{font:400 1.08rem/1.65 Georgia,"Times New Roman",serif;padding:14px;resize:vertical;min-height:12rem}
+.ev-page .muted{margin-top:-6px}
+@container(max-width:540px){
+ .ev-jacket{grid-template-columns:min(29%,100px) minmax(0,1fr);gap:12px;padding:15px}
+ .ev-jacket .small{grid-column:1/-1}
+ .ev-jacket-fields .ev-grid{grid-template-columns:minmax(0,1fr)}
+ .ev-page-tools{gap:4px}
+ .ev-page-tools select{padding-inline:6px;font-size:.91rem}
+ .ev-page-tools button{padding:5px}
+}
+.ev-sheet:has(.ev-jacket) .ev-save{position:static}
+.ev-sheet:has(.ev-jacket) textarea{scroll-margin-block:3.5rem}
+@media(min-height:780px) and (min-width:781px){
+ .ev-sheet:has(.ev-jacket) .ev-save{position:sticky}
+ .ev-sheet:has(.ev-jacket) .ev-page textarea{scroll-margin-bottom:9rem}
+}

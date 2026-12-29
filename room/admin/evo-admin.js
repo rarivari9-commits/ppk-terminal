@@ -50,6 +50,98 @@
   const pendingGarage=row=>row.garage?.orders?.filter(o=>o.status==='pending').length || 0;
   const garageLabel=row=>pendingGarage(row)?'Транспорт · '+pendingGarage(row):'Транспорт';
   const draftWarning='Несохранённые изменения будут потеряны. Продолжить?';
+  function bookArt(story,css) {
+    const img=el('img',css);
+    img.alt='';
+    img.decoding='async';
+    if (/^data:image\/webp;base64,/.test(story.cover)) img.src=story.cover;
+    else img.hidden=true;
+    return img;
+  }
+
+  // Keep the textareas mounted. A switch of chapter must preserve caret, undo and line breaks.
+  function manuscript(doc,mark,inputFields,openPreview) {
+    const story=doc.story;
+    const node=el('div','ev-content ev-manuscript');
+    const jacket=el('div','ev-jacket');
+    if(/^#[a-f0-9]{6}$/i.test(story.accent)) jacket.style.setProperty('--binding',story.accent);
+    const heading=el('strong'),synopsis=el('p');
+    function describe(){
+      heading.textContent=story.name;
+      synopsis.textContent=story.teaser;
+    }
+    const intro=el('div','ev-jacket-body');
+    intro.append(heading,synopsis);
+    jacket.append(bookArt(story,'ev-jacket-art'),intro,button('Предпросмотр',openPreview,'small'));
+    describe();
+    const tools=el('div','ev-page-tools'),select=el('select');
+    select.setAttribute('aria-label','Раздел сказа');
+    const panels=[];
+    const back=button('←',()=>activate(select.selectedIndex-1));
+    const forward=button('→',()=>activate(select.selectedIndex+1));
+    back.setAttribute('aria-label','Предыдущий раздел сказа');
+    forward.setAttribute('aria-label','Следующий раздел сказа');
+    tools.append(back,select,forward);
+    const details=el('details','ev-jacket-fields');
+    details.append(el('summary','','Название и обложка'));
+    const fields=el('div','ev-content');
+    details.append(fields);
+    function control(node,name,caption,initial,limit,rows,assign) {
+      const field=el(rows?'textarea':'input');
+      Object.assign(field,{name,value:initial,maxLength:limit,required:true,autocomplete:'off'});
+      if(rows) field.rows=rows;
+      field.addEventListener('input',()=>{
+        assign(field.value);
+        mark();
+      });
+      inputFields.push(field);
+      node.append(label(caption,field));
+      return field;
+    }
+    function page(title) {
+      const panel=el('section','ev-content ev-page');
+      panels.push(panel);
+      select.add(new Option(title,String(panels.length-1)));
+      return panel;
+    }
+    function activate(n){
+      select.selectedIndex=n;
+      panels.forEach((p,index)=>p.hidden=index!==n);
+      back.disabled=n===0;
+      forward.disabled=n===panels.length-1;
+    }
+    function reveal(field){
+      if(details.contains(field)) details.open=true;
+      const n=panels.findIndex(p=>p.contains(field));
+      if(n!==-1) activate(n);
+    }
+    select.addEventListener('change',()=>activate(select.selectedIndex));
+    control(fields,'story-name','Имя на обложке',story.name,80,0,v=>{story.name=v;describe();});
+    control(fields,'story-teaser','Анонс',story.teaser,240,2,v=>{story.teaser=v;describe();});
+    for(const [index,ch] of story.chapters.entries()){
+      const prefix=ch.roman+'. ';
+      const panel=page(prefix+ch.title);
+      control(panel,'chapter-title-'+index,'Название главы',ch.title,160,0,v=>{
+        ch.title=v;
+        select.options[index].text=prefix+(v.trim()||'Без названия');
+      });
+      const field=control(panel,'chapter-'+index,'Текст главы',ch.ps.join('\n\n'),40000,10,v=>{
+        ch.ps=v.trim().split(/\n(?:[ \t]*\n)+/).map(s=>s.trim()).filter(Boolean);
+      });
+      field.className='ev-chapter-text';
+      panel.append(el('p','muted','Пустая строка разделяет абзацы. Для курсива заключите весь абзац в *звёздочки*.'));
+    }
+    if(story.notes.length){
+      const notes=page('Приписки');
+      for(const [index,note] of story.notes.entries()){
+        control(notes,'note-'+index,note.label,note.text,1000,3,v=>note.text=v);
+      }
+    }
+    node.append(jacket,details,tools,...panels);
+    activate(0);
+    return {node,fields,reveal};
+  }
+
   function needsEditor(record,mark) {
     const pane=el('section','ev-needs');
     const fields=[];
@@ -147,7 +239,8 @@
         const data=await request(base);
         if (seq!==revision) return;
         previous?.characters.dispose();
-        const s={data,notice:status(),section:wanted?'characters':previous?.section || 'characters',saving:false};
+        const firstSection=new URLSearchParams(location.search).get('archive')==='seasons'?'documents':'characters';
+        const s={data,notice:status(),section:wanted?'characters':previous?.section || firstSection,saving:false};
         s.characters=editor(s,false,wanted||previous?.characters.selection(),!wanted&&previous?.characters.atGarage());
         wanted=null;
         s.documents=editor(s,true,previous?.documents.selection());
@@ -181,7 +274,7 @@
       const search=el('input');
       search.type='search';
       search.autocomplete='off';
-      search.placeholder=docs?'Название или сезон':'Логин, имя или позывной';
+      search.placeholder=docs?'Название, имя или сезон':'Логин, имя или позывной';
       head.append(el('h2','',docs?'Документы':'Персонажи'),label('Поиск',search,'search-label'));
       const filter=el('select');
       if (docs) head.append(label('Сезон',filter,'search-label'));
@@ -221,7 +314,7 @@
         for (const row of records) {
           if (docs && filter.value && filter.value!==row.season) continue;
           if (!docs && withOrders.getAttribute('aria-pressed')==='true' && !pendingGarage(row)) continue;
-          const fields=docs?[row.title,row.season]:[row.login,row.profile.name,row.profile.callSign,row.profile.role];
+          const fields=docs?[row.title,row.season,row.story?.name]:[row.login,row.profile.name,row.profile.callSign,row.profile.role];
           if (!fields.join(' ').toLocaleLowerCase('ru').includes(query)) continue;
           const b=button('',()=>choose(row),'');
           const caption=el('span','record-label');
@@ -230,6 +323,11 @@
           if(!docs&&pendingGarage(row))caption.append(el('small','fm-count',garageLabel(row)));
           const active=docs?!row.hidden:row.accepted && row.active;
           const state=docs?(active?'Открыт':'Скрыт'):!row.active?'Отключён':row.accepted?'Принят':row.version?'Черновик':'Нет листа';
+          if(docs&&row.story){
+            b.classList.add('ev-archive-row');
+            b.append(bookArt(row.story,'ev-seal'));
+            caption.prepend(el('small','ev-author',row.story.name));
+          }
           b.append(caption,el('span',active?'badge':'badge off',state));
           b.setAttribute('aria-current',String(row[key]===current?.[key]));
           list.append(b);
@@ -267,10 +365,19 @@
         header.append(meta);
         const visible=el('input');
         visible.type='checkbox';
-        visible.checked=docs?!current.hidden:current.accepted;
-        const toggle=el('label','ev-toggle');
-        toggle.append(visible,el('span','',docs?'Опубликован':'Персонаж принят'));
-        header.append(toggle);
+        const publication=button('',changeVisibility,'small ev-publication');
+        const availability=el('span');
+        const accessHint=el('p','muted ev-access-hint');
+        if(docs){
+          const actions=el('div','ev-links');
+          actions.append(availability,publication);
+          header.append(actions);
+        }else{
+          visible.checked=current.accepted;
+          const toggle=el('label','ev-toggle');
+          toggle.append(visible,el('span','','Персонаж принят'));
+          header.append(toggle);
+        }
         let neuroControl;
         if (!docs) {
           const neuro=el('label','ev-toggle');
@@ -309,21 +416,55 @@
           info.textContent=changed?'Есть изменения':draft?'Есть правки в «Транспорте»':current.version?'Версия '+current.version:'Черновик';
           info.classList.toggle('ev-modified',changed||!!draft);
           saveButton.hidden=!!(garage?.visible()&&current.version&&!changed);
-          saveButton.textContent=docs?(visible.checked?'Опубликовать':'Сохранить скрытым'):'Сохранить лист';
+          if(docs){
+            availability.textContent=current.hidden?'Скрыт от игроков':'Виден игрокам';
+            availability.className=current.hidden?'badge off':'badge';
+            publication.hidden=!current.version;
+            publication.textContent=current.hidden?'Показать игрокам':'Скрыть от игроков';
+            publication.disabled=current.hidden&&changed;
+            accessHint.textContent=current.hidden?
+              (!current.version?'Новые документы сохраняются скрытыми.':changed?'Сохраните правки перед публикацией.':''):
+              'Игроки увидят правки после сохранения.';
+            accessHint.hidden=!accessHint.textContent;
+            saveButton.textContent=current.hidden?'Сохранить скрытым':'Сохранить изменения';
+          }else saveButton.textContent='Сохранить лист';
         }
         function mark() {
           changed=true;
           if (reload.hidden) notice.set();
           updateState();
         }
-        visible.addEventListener('change',()=>{
-          if (docs) current.hidden=!visible.checked;
-          else current.accepted=visible.checked;
+        if(!docs)visible.addEventListener('change',()=>{
+          current.accepted=visible.checked;
           mark();
         });
+        function verifyDocument(saved,hidden) {
+          if(!saved?.id||(current.id&&saved.id!==current.id)||!(saved.version>current.version)||
+             saved.hidden!==hidden||Boolean(saved.story)!==Boolean(current.story))
+            throw Error('Нет подтверждения изменения документа. Проверьте сохранённую версию.');
+        }
+        // Never send a manuscript when changing its audience. Hiding also works mid-edit.
+        function changeVisibility(){
+          if(!docs||!current.version||current.hidden&&changed)return;
+          if(current.hidden&&!confirm('Показать игрокам «'+current.title+'»?'))return;
+          const {id,version}=current,hidden=!current.hidden;
+          run(async()=>{
+            notice.set('Обновляю доступ…');
+            const {document:saved}=await request(base+'/document',{id,version,hidden});
+            if(session!==s)return;
+            verifyDocument(saved,hidden);
+            replaceRow(saved);
+            current.hidden=saved.hidden;
+            current.version=saved.version;
+            directory();
+            updateState();
+            reload.hidden=true;
+            notice.set(hidden?'Документ скрыт от игроков.':'Документ открыт игрокам.',false,4000);
+          });
+        }
         if(current.removedVersion)content.append(el('p','ev-warning','Предыдущий лист в корзине. Восстановите его через журнал или заполните новый лист.'));
         const inputFields=[];
-        let choosePane,needs,refreshPublic,fileEditor,bagEdited=false,confirmAccess;
+        let choosePane,needs,refreshPublic,fileEditor,bagEdited=false,confirmAccess,book;
         function bind(key,title,max,mode='text',rows=0) {
           const value=docs?current:current.profile;
           const field=el(rows?'textarea':mode==='race'?'select':'input');
@@ -352,15 +493,26 @@
           for (const option of [...filter.options].slice(1)) seasons.append(new Option(option.value,option.value));
           season.querySelector('input').setAttribute('list',seasons.id);
           names.append(season,bind('title','Название',160));
-          fields.append(names,seasons,bind('text','Текст документа',40000,'text',14));
-          const preview=el('article','ev-preview');
-          const menu=tabs({edit:'Редактор',preview:'Предпросмотр'},'edit',key=>{
-            fields.hidden=key!=='edit';
-            preview.hidden=!fields.hidden;
-            if (fields.hidden) preview.replaceChildren(el('small','',current.season),el('h2','',current.title || 'Без названия'),el('p','',current.text || 'Нет текста.'));
-          });
-          choosePane=menu.activate;
-          content.append(menu.nav,fields,preview);
+          content.append(accessHint);
+          if(current.story){
+            book=manuscript(current,mark,inputFields,()=>{
+              if(!validFields())return;
+              if(!window.PPKChronicle?.open)return notice.set('Не удалось загрузить просмотр. Обновите страницу.',true);
+              window.PPKChronicle.open(structuredClone(current),{admin:true,request});
+            });
+            book.fields.prepend(names,seasons);
+            content.append(book.node);
+          }else{
+            fields.append(names,seasons,bind('text','Текст документа',40000,'text',14));
+            const preview=el('article','ev-preview');
+            const menu=tabs({edit:'Редактор',preview:'Предпросмотр'},'edit',key=>{
+              fields.hidden=key!=='edit';
+              preview.hidden=!fields.hidden;
+              if (fields.hidden) preview.replaceChildren(el('small','',current.season),el('h2','',current.title || 'Без названия'),el('p','',current.text || 'Нет текста.'));
+            });
+            choosePane=menu.activate;
+            content.append(menu.nav,fields,preview);
+          }
         } else {
           const data=el('div','ev-content');
           const fields=el('div','ev-grid');
@@ -527,14 +679,18 @@
             if (session===s) { s.saving=false; root.inert=false; }
           }
         }
-        function save() {
+        function validFields(){
           const invalid=inputFields.find(field=>!field.validity.valid || (field.required && !field.value.trim()));
-          if (invalid) {
-            choosePane(docs?'edit':'profile');
-            invalid.focus();
-            invalid.reportValidity();
-            return notice.set('Проверьте поле «'+invalid.parentNode.firstChild.textContent+'».',true);
-          }
+          if(!invalid)return true;
+          if(book)book.reveal(invalid);
+          else choosePane(docs?'edit':'profile');
+          invalid.focus();
+          invalid.reportValidity();
+          notice.set('Проверьте поле «'+invalid.parentNode.firstChild.textContent+'».',true);
+          return false;
+        }
+        function save() {
+          if(!validFields())return;
           if (!docs) {
             if (current.accepted && !current.profile.name?.trim() && !current.profile.callSign?.trim()) {
               choosePane('profile');
@@ -558,8 +714,14 @@
             if (error) {choosePane('inventory');return notice.set(error,true);}
           }
           const {accountId,version,accepted,profile,injuries,inventory:gear}=current;
-          const payload=docs?{...current}:{accountId,version,accepted,neuro:!!current.neuro,profile,injuries,needs:current.needs,inventory:gear,removedVersion:current.removedVersion};
-          if(!docs){
+          const payload=docs?{id:current.id,version,season:current.season,title:current.title}:{accountId,version,accepted,neuro:!!current.neuro,profile,injuries,needs:current.needs,inventory:gear,removedVersion:current.removedVersion};
+          if(docs){
+            if(!version)payload.hidden=true;
+            if(current.story){
+              const {name,teaser,chapters,notes}=current.story;
+              payload.story={name,teaser,chapters,notes};
+            }else payload.text=current.text;
+          }else{
             if(version&&!bagEdited){delete payload.inventory;payload.inventoryAccess=!gear.locked;}
             const patch=fileEditor?.patch();
             if(patch&&Object.keys(patch).length)payload.filePatch=patch;
@@ -569,7 +731,8 @@
             const result=await request(base+(docs?'/document':'/character'),payload);
             if (session!==s) return;
             const saved=docs?result.document:result.character;
-            if(!docs){
+            if(docs)verifyDocument(saved,current.hidden);
+            else{
               if(!saved||saved.accountId!==accountId||saved.version<=version||saved.inventory?.locked!==gear.locked)
                 throw Error('Сервер не подтвердил изменения. Обновите лист.');
               bagEdited=false;confirmAccess(saved.inventory.locked);fileEditor?.saved();
@@ -593,7 +756,7 @@
             directory();
             updateState();
             reload.hidden=true;
-            notice.set(docs?(saved.hidden?'Документ скрыт.':'Документ опубликован.'):'Лист персонажа сохранён.',false,4000);
+            notice.set(docs?(saved.hidden?'Сохранено. Документ скрыт от игроков.':'Сохранено. Изменения видны игрокам.'):'Лист персонажа сохранён.',false,4000);
           });
         }
       }
