@@ -1,13 +1,28 @@
 (() => {
 'use strict';
 function buildBody(g){
+  const hatch=g.access==='rear',engine=g.access==='engine';
+  const aft=(s,fn)=>engine?g.hinge([s*1.871,5.32,3.06],'z',-s*1.72,fn):fn();
   const {box,cyl,rod,plate,bolt,tube,torus,rnd}=g;
   const sides=[-1,1],pi=Math.PI;
   // Welded tub. The track shoulders are deliberately proud of the cabin walls.
   box('steel',[0,.01,1.666],[2.04,9.98,.61],.104);
   box('gasket',[0,.12,1.981],[4.12,10.43,.081],.028);
   box('steel',[0,-2.015,3.09],[3.58,.22,2.1],.07);
-  box('ink',[0,1.618,3.17],[3.847,7.208,2.32],.068);
+  if(engine||hatch){
+    // Lined compartment and firewall in place of the sealed body core.
+    box('tread',[0,1.613,2.072],[3.875,7.165,.102],.018);
+    box('steel',[0,2.578,3.065],[3.796,.088,1.884],.02);
+    for(const s of sides){
+      box('trim',[s*1.827,3.882,3.065],[.13,2.48,1.878],.024);
+      box('steel',[s*1.875,5.119,3.067],[.084,.15,1.98],.009);
+      for(const z of [2.208,3.874])box('alloy',[s*1.719,3.875,z],[.106,2.48,.06],.014);
+      for(let j=0;j<5;j++)box('steel',[s*1.724,2.72+j*.54,3.021],[.055,.052,1.636],.008);
+      box('light',[s*.906,4.987,4.001],[.913,.093,.028],.008);
+    }
+    if(!engine)box('ink',[0,5.122,3.06],[3.699,.123,1.94]);
+    cutBody(g,false);
+  }else box('ink',[0,1.618,3.17],[3.847,7.208,2.32],.068);
   box('ivory',[0,1.619,4.217],[3.881,7.209,.373],.105);
   box('steel',[0,1.61,4.408],[3.733,7.092,.056],.022);
   for(let i=0;i<20;i++)box('alloy',[0,-1.62+i*.338,4.445],[3.52,.08,.019],.008);
@@ -32,13 +47,26 @@ function buildBody(g){
     for(let i=-3;i<=3;i++)B('gasket',1.587+.134*i,5.246,1.49,.032,.02,.725);
     B('steel',1.607,5.25,1.864,1.032,.04,.109);
     // Perimeter extrusion, straight gutters, flexible thermal bellows.
-    B('paint',1.932,1.61,3.086,.072,7.17,2.024,.018);
+    const sideHatch=hatch&&s<0;
+    if(sideHatch){
+      for(const [a,b] of [[-1.975,.713],[1.735,5.195]]){
+        B('paint',1.932,(a+b)/2,3.086,.072,b-a,2.024,.018);
+        B('gasket',1.984,(a+b)/2,2.742,.044,b-a,.046);
+        B('ivory',1.985,(a+b)/2,2.815,.047,b-a,.08,.009);
+      }
+      for(const y of [.714,1.734])B('steel',1.92,y,3.119,.174,.059,1.858,.013);
+      B('ivory',1.922,1.224,4.036,.161,1.041,.079,.014);
+      B('steel',1.986,1.224,2.184,.289,1.015,.045,.009);
+      for(let j=0;j<13;j++)B('alloy',2.021,.774+j*.075,2.211,.216,.018,.012);
+      for(const z of [2.51,3.064,3.77])cyl('steel',[-2.176,1.801,z],.039,.171,'z',16);
+    }else B('paint',1.932,1.61,3.086,.072,7.17,2.024,.018);
     B('steel',1.977,1.61,2.113,.065,7.21,.17,.018);
     B('ivory',1.956,1.61,4.166,.089,7.184,.195,.024);
     B('alloy',2.002,1.61,4.3,.061,7.239,.041,.013);
     for(let j=0;j<4;j++)B('gasket',1.883,-2.053+.033*j,3.223,.075,.026,2.136,.008);
     // Nine inset service panels / perimeter hardware.
     for(let j=0;j<9;j++){
+      if(sideHatch&&(j===3||j===4))continue;
       const y=-1.569+.794*j;
       B('grille',1.971,y,2.459,.034,.771,.509,.014);
       B('steel',1.996,y,2.459,.032,.746,.48,.014);
@@ -55,8 +83,8 @@ function buildBody(g){
         for(let t of sides)pin(2.018,y+q*.334,2.456+t*.196);
       }
     }
-    B('gasket',1.984,1.61,2.742,.044,7.14,.046);
-    B('ivory',1.985,1.61,2.815,.047,7.134,.08,.009);
+    if(!sideHatch)B('gasket',1.984,1.61,2.742,.044,7.14,.046);
+    if(!sideHatch)B('ivory',1.985,1.61,2.815,.047,7.134,.08,.009);
     for(const y of [-1.905,-.72,.58,1.89,3.245,4.163,5.123]){
       B('paint',1.983,y,3.473,.048,.074,1.226,.016);
       for(let l=0;l<=6;l++)pin(2.009,y,2.921+l*.181,'steel',.012);
@@ -119,13 +147,29 @@ function buildBody(g){
     }
   }
   // Hull access hatch on the port side.
+  const loadingDoor=()=>{
   for(const [x,w,h,m] of [[-2.036,1.15,1.956,'steel'],[-2.078,1.049,1.862,'gasket'],[-2.104,.992,1.813,'paint']])box(m,[x,1.224,3.121],[.065,w,h],.029);
   for(const [x,r,m] of [[-2.135,.289,'steel'],[-2.166,.249,'gasket'],[-2.196,.212,'glass']])cyl(m,[x,1.224,3.551],r,.041,'x',32);
   for(let i=0;i<12;i++)bolt('bright',[-2.16,1.224+Math.cos(i*pi/6)*.268,3.551+Math.sin(i*pi/6)*.268],.016,'x');
   for(const z of [2.51,3.064,3.77])box('alloy',[-2.141,1.732,z],[.092,.173,.082],.015);
   tube('alloy',[[-2.12,.889,3.09],[-2.215,.889,3.09],[-2.215,.889,2.877],[-2.12,.889,2.877]],.026);
+  if(hatch){
+    box('trim',[-1.997,1.224,3.111],[.054,.94,1.728],.029);
+    box('steel',[-1.959,1.224,2.642],[.03,.82,.652],.024);
+    tube('alloy',[[-1.947,.906,2.884],[-1.885,.906,2.884],[-1.885,1.393,2.884],[-1.947,1.393,2.884]],.023);
+    cyl('gasket',[-1.959,1.224,3.551],.249,.055,'x',32);
+    cyl('glass',[-1.928,1.224,3.551],.206,.012,'x',32);
+  }
+  };
+  if(hatch)g.hinge([-2.176,1.801,3.12],'z',-1.61,loadingDoor);else loadingDoor();
   // Rear double doors, embedded lamps, ladder.
   for(const s of sides){
+    aft(s,()=>{
+    if(engine){
+      box('trim',[s*.92,5.164,3.12],[1.776,.046,1.826],.018);
+      for(let i=0;i<5;i++)box('steel',[s*.93,5.122,2.34+.354*i],[1.639,.052,.086],.016);
+      tube('alloy',[[s*.21,5.105,3.048],[s*.21,5.016,3.048],[s*.61,5.016,3.048],[s*.61,5.105,3.048]],.023);
+    }
     box('paint',[s*.923,5.237,3.067],[1.831,.091,2.058],.038);
     box('ivory',[s*.92,5.293,2.754],[1.819,.024,.094]);
     box('steel',[s*.208,5.313,3.072],[.074,.095,1.917],.017);
@@ -140,6 +184,7 @@ function buildBody(g){
     for(let l=0;l<3;l++)cyl(['red','amber','red'][l],[s*(1.521+l*.132),5.41,2.255],.055,.046,'y',20);
     box('gasket',[s*1.252,5.341,3.929],[.27,.152,.106],.014);
     box('lamp',[s*1.252,5.424,3.929],[.235,.018,.083],.006);
+    });
     // Front bumper with outriggers and distinctive diagonal warning blocks.
     box('steel',[s*.688,-5.153,1.68],[.24,.69,.309],.028);
     box('ink',[s*1.598,-5.34,1.833],[.927,.26,.38],.069);
@@ -160,11 +205,18 @@ function buildBody(g){
   box('grille',[0,-5.508,1.741],[.845,.022,.163]);
   for(const z of [1.655,1.845])cyl('alloy',[0,-5.544,z],.037,.809,'x',20);
   for(const x of [-.395,.395])cyl('bright',[x,-5.56,1.749],.039,.26);
+  aft(-1,()=>{
   for(const x of [-1.327,-.697]){
+    if(engine){
+      tube('alloy',[[x,5.274,2.172],[x,5.53,2.172],[x,5.53,4.013],[x,5.354,4.013],[x,5.282,4.013]],.031,12);
+      continue;
+    }
     tube('alloy',[[x,5.26,1.904],[x,5.529,1.904],[x,5.529,4.539],[x,5.438,4.67],[x,4.95,4.67],[x,4.95,4.436]],.031,12);
     for(const z of [2.29,3.82])rod('steel',[x,5.29,z],[x,5.529,z],.034);
   }
-  for(let i=0;i<9;i++)rod('steel',[-1.327,5.53,2.031+i*.299],[-.697,5.53,2.031+i*.299],.029,12);
+  if(engine)for(let i=0;i<7;i++)rod('steel',[-1.327,5.53,2.221+i*.289],[-.697,5.53,2.221+i*.289],.029,12);
+  else for(let i=0;i<9;i++)rod('steel',[-1.327,5.53,2.031+i*.299],[-.697,5.53,2.031+i*.299],.029,12);
+  });
   // Load paths continue down to both side sills. Longitudinal channels stay on the
   // roof when the payload, its carrier and all of its tie-downs are removed.
   for(let j=0;j<5;j++){
@@ -208,14 +260,15 @@ function buildBody(g){
       box('steel',[x,y,4.362],[.094,.055,.094],.008);
       cyl('alloy',[x,y,4.42],.03,.04,'y',9);
     }
-    for(const z of [2.91,3.98]){
+    aft(s,()=>{for(const z of [2.91,3.98]){
       box('steel',[s*1.418,5.313,z],[.34,.04,.085],.009);
       for(const q of sides)bolt('bright',[s*1.418+q*.117,5.341,z],.017,'y');
-    }
+    }});
   }
 }
 /* Dimensions in metres. -Y is the direction of travel. */
 function buildCab(g) {
+  const open=g.access==='cab';
   const {box,cyl,rod,poly,plate,tube}=g;
   // Seat every hex head through its skin, including on the raked windscreen.
   const bolt=(m,c,r,axis)=>g.bolt(m,c,r,axis,r*1.65);
@@ -231,7 +284,19 @@ function buildCab(g) {
       [w-.08,back,z],[.08-w,back,z],[-w,back-.08,z],[-w,y+c,z]
     ];
     const sides=[[7,6,5,4,3,2,1,0],[8,9,10,11,12,13,14,15]];
-    for(let i=0;i<8;i++){const j=(i+1)%8;sides.push([i,j,j+8,i+8]);}
+    if(open&&low[0]>=2.171&&low[0]<4.215){
+      sides.length=0;
+      const a=ring(low),b=ring(high);
+      const q=(p,y)=>[p[0],y,p[2]];
+      for(const [l,h] of [[2,3],[6,7]]){
+        const y=l===2?[-4.161,-2.829]:[-2.829,-4.161];
+        const pts=[a[l],q(a[l],y[0]),q(b[l],y[0]),b[l],q(a[h],y[1]),a[h],b[h],q(b[h],y[1])];
+        poly(m,pts,[[0,1,2,3],[4,5,6,7]]);
+      }
+    }
+    for(let i=0;i<8;i++){
+      if(open&&low[0]>=2.171&&low[0]<4.215&&(i===2||i===6))continue;
+      const j=(i+1)%8;sides.push([i,j,j+8,i+8]);}
     poly(m,[...ring(low),...ring(high)],sides);
   }
   // Armoured skirt, pressed lower face, waist rail, raked upper shell and rain gutter.
@@ -243,6 +308,22 @@ function buildCab(g) {
     [4.433,1.89,-4.866,.287,-2.087],[4.46,1.78,-4.766,.225,-2.15]
   ];
   ['ink','steel','paint','ivory','ivory','paint','gasket','alloy','paint','paint'].forEach((m,i)=>shell(m,stations[i],stations[i+1]));
+  if(open){
+    cutBody(g,false);
+    box('tread',[0,-3.596,2.156],[3.774,2.91,.026],.009);
+    for(const s of sides){
+      box('rubber',[s*.975,-4.473,2.183],[1.125,1.012,.024],.007);
+      for(let j=0;j<9;j++)box('trim',[s*.975,-4.792+j*.088,2.203],[1.073,.017,.023],.007);
+      box('ink',[s*.872,-5.072,2.789],[1.687,.236,.368],.024);
+      box('gasket',[s*.906,-4.921,3.599],[1.546,.095,1.038],.03,[ -.306,0,0]);
+      box('glass',[s*.906,-4.851,3.599],[1.452,.059,.956],.022,[-.306,0,0]);
+      for(const y of [-4.18,-2.816])box('gasket',[s*1.911,y,3.182],[.115,.051,2.022],.015);
+      box('steel',[s*1.888,-3.499,4.169],[.149,1.382,.078],.014);
+      box('steel',[s*1.87,-3.499,2.182],[.164,1.398,.041],.007);
+      box('ink',[s*.849,-3.004,4.163],[.86,.375,.076],.02);
+      box('light',[s*.849,-3.004,4.122],[.721,.235,.02],.009);
+    }
+  }
   // Flexible connection to the rear body.
   for(let n=0;n<3;n++)box(n===1?'gasket':'rubber',[0,-2.042+n*.021,3.16],[3.57+n%2*.08,.022,2.24],.007);
   function face(m,x,z,w,h,cut,d,t) {
@@ -345,6 +426,16 @@ function buildCab(g) {
     sidePlate('gasket',[[-4.875,3.071],[-4.243,3.071],[-4.243,4.124],[-4.545,4.124],[-4.58,4.085],[-4.894,3.117]],.018,.021);
     sidePlate('glass',[[-4.848,3.112],[-4.278,3.112],[-4.278,4.079],[-4.514,4.079],[-4.551,4.058],[-4.847,3.14]],.039,.006);
     // Pressed door skins, inner weather bead, sill and waist trim.
+    const leaf=()=>{
+    if(open){
+      box('trim',[s*1.925,-3.499,3.176],[.063,1.277,1.937],.025);
+      box('gasket',[s*1.883,-3.499,3.597],[.041,1.173,1.018],.02);
+      box('glass',[s*1.856,-3.499,3.597],[.021,1.088,.937],.01);
+      box('seat',[s*1.876,-3.499,2.62],[.086,1.169,.723],.031);
+      box('grille',[s*1.827,-3.511,2.446],[.039,.883,.212],.018);
+      box('trim',[s*1.817,-3.499,2.717],[.137,.835,.083],.029);
+      tube('bright',[[s*1.822,-3.599,2.823],[s*1.726,-3.567,2.823],[s*1.726,-3.315,2.823],[s*1.822,-3.282,2.823]],.024);
+    }
     side('gasket',-3.498,3.185,1.403,2.026,.092,-.002,.013);
     side('paint',-3.498,3.185,1.366,1.991,.084,.011,.018);
     side('ivory',-3.498,3.598,1.367,1.166,.084,.029,.006);
@@ -366,6 +457,8 @@ function buildCab(g) {
       cyl('alloy',S(-4.19,z,.059),.026,.158,'z',10);
       for(const y of [-4.258,-4.124])bolt('bright',S(y,z,.045),.012,'x');
     }
+    };
+    if(open&&s<0)g.hinge([-2.024,-4.19,3.17],'z',1.283,leaf);else leaf();
     // Side grab rails, recessed side panel and roof pillar air intake.
     for(const z of [2.493,3.626]){
       side('steel',-2.729,z,.088,.154,.014,.002,.023);
@@ -1182,6 +1275,8 @@ function cutBody(g,low){
   const {box,cyl,tube,rod,torus,bolt,plate}=g,sides=[-1,1];
   const B=(m,x,y,z,a,b,c,r=0)=>box(m,[x,y,z],[a,b,c],low?0:r);
   const C=(m,x,y,z,r,d,axis='z')=>cyl(m,[x,y,z],r,d,axis,low?9:20);
+  const cabin=g.access==='cab',port=g.access==='rear';
+  if(!g.access){
   B('steel',0,.01,1.666,2.04,9.98,.61,.104);
   B('gasket',0,.012,1.981,4.07,10.43,.081,.028);
   B('tread',0,.012,2.072,3.874,10.382,.102,.018);
@@ -1191,12 +1286,16 @@ function cutBody(g,low){
   B('ink',0,-5.308,1.923,4.188,.31,.198,.038);
   B('ivory',0,5.156,2.48,3.874,.145,.71,.021);
   B('steel',0,5.226,2.15,3.998,.149,.153,.02);
+  }
+  if(!g.access||cabin){
   B('ink',0,-4.918,2.77,3.555,.392,.236,.059);
   B('trim',0,-4.729,2.852,1.065,.118,.414,.038);
   B('screen',0,-4.661,2.877,.588,.022,.301,.009);
-  if(!low)for(let k=0;k<6;k++)B('alloy',0,-5.423,2.189+.074*k,1.846,.025,.023);
+  }
+  if(!low&&!g.access)for(let k=0;k<6;k++)B('alloy',0,-5.423,2.189+.074*k,1.846,.025,.023);
   for(const s of sides){
     const rail=s*1.899,x=s*.975;
+    if(!g.access){
     B('steel',s*1.662,.005,1.962,1.046,10.505,.104,.026);
     B('ink',rail,.007,2.404,.151,10.252,.74,.032);
     B('paint',rail,.007,2.775,.179,10.293,.085,.018);
@@ -1209,6 +1308,8 @@ function cutBody(g,low){
     for(const z of [2.236,2.424])B('red',s*1.591,5.25,z,.344,.056,.084,.013);
     B('gasket',s*1.477,-5.386,2.597,.572,.085,.269,.032);
     for(const q of sides)C(q>0?'lamp':'amber',s*1.477+.136*q,-5.442,2.597,.102,.049,'y');
+    }
+    if(g.access&&!cabin)continue;
     // Seat bases, separate cushions, head restraints and the belt buckles.
     B('steel',x,-3.488,2.317,.587,.706,.383,.059);
     B('gasket',x,-3.499,2.531,.827,.856,.133,.037);
@@ -1222,6 +1323,7 @@ function cutBody(g,low){
     B('seat',x,-3.008,3.707,.497,.24,.307,.077);
     B('danger',x-s*.428,-3.401,2.652,.071,.104,.115,.013);
     if(!low)for(let i=0;i<5;i++)B('trim',x,-3.799+i*.127,2.772,.497,.029,.012,.005);
+    if(cabin)continue;
     for(let i=0;i<9;i++){
       const y=-1.569+.794*i;
       B('steel',s*1.994,y,2.435,.056,.745,.52,.026);
@@ -1240,6 +1342,24 @@ function cutBody(g,low){
     B('steel',s*.69,3.867,2.212,.156,2.411,.179,.03);
     B('stripe',s*.507,.081,2.134,.034,4.569,.019);
   }
+  if(g.access==='engine'){
+    g.stock('power',()=>powerUnit(g,false,low));
+    for(const s of sides){
+      B('steel',s*.69,3.882,2.212,.156,2.411,.179,.03);
+      for(const y of [3.257,4.51]){
+        B('trim',s*.69,y,2.317,.225,.327,.105,.021);
+        B('alloy',s*.93,y,2.55,.309,.136,.284,.029);
+      }
+      tube('steel',[[s*1.17,4.63,2.539],[s*1.17,4.827,2.539],[s*1.48,4.827,2.69],[s*1.48,4.827,3.41],[s*1.762,4.827,3.41]],.074,12);
+      tube('rubber',[[s*.49,4.698,3.114],[s*.49,4.858,3.114],[s*.79,4.96,2.914],[s*1.342,4.96,2.914],[s*1.342,4.88,2.868]],.044,10);
+      B('ink',s*1.578,4.327,3.41,.349,.908,.493,.033);
+      for(let k=0;k<8;k++)B('grille',s*1.578,4.788,3.223+.05*k,.285,.027,.02);
+      B('alloy',s*.73,5.079,2.212,.199,.092,.203,.01);
+    }
+    for(const y of [3.27,4.51])B('steel',0,y,2.238,2.446,.166,.11,.015);
+    return;
+  }
+  if(!port){
   // Instruments and a separate pitched steering column.
   rod('steel',[-.975,-4.812,2.675],[-.975,-4.314,3.033],.066);
   const hub=[-.975,-4.314,3.033];
@@ -1256,6 +1376,8 @@ function cutBody(g,low){
   B('rubber',0,-3.856,2.597,.466,.624,.047,.021);
   rod('ink',[0,-3.891,2.611],[0,-3.848,2.846],.031);
   B('alloy',0,-3.848,2.878,.102,.128,.081,.034);
+  if(cabin)return;
+  }
   // Insulated service space, electronics bay and bunk across the aisle.
   B('ink',1.294,-1.248,2.858,.913,1.2,1.472,.049);
   B('grille',1.294,-1.248,3.603,.725,.947,.036,.017);
@@ -1275,6 +1397,14 @@ function cutBody(g,low){
   if(!low)for(let j=0;j<5;j++)B('alloy',.918+.059*j,.469,2.952,.032,.781,.009);
   B('olive',1.266,1.874,3.039,.723,.791,.286,.043);
   for(const v of [1.672,2.076])B('ink',1.266,v,3.196,.721,.052,.039,.008);
+  if(port){
+    for(let k=0;k<9;k++)B('trim',0,-1.62+k*.469,2.129,.89,.029,.012);
+    for(const y of [-1.515,-.32,.904,2.164]){
+      B('steel',0,y,3.995,3.672,.093,.052,.011);
+      B('light',-.53,y,3.951,1.692,.062,.025,.006);
+    }
+    return;
+  }
   // The port berth and its stowage lift out as one unit. Leave the aisle clear.
   g.stock('cargo',()=>{
     for(const v of [-1.248,1.34]){
@@ -1311,6 +1441,7 @@ function coolingPack(g){
 }
 
 globalThis.PPKGeometry.builders.mt07=(g,run,id,key,cut,low)=>{
+    if(g.access&&key!=='power')cut=false;
     if(cut&&!key){
       run('body',g=>cutBody(g,low));run('tracks',g=>buildTracks(g,false,low));return;
     }

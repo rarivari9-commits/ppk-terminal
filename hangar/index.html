@@ -5,19 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b151b">
   <title>Ангар · Транспорт EVO-5</title>
-  <link rel="stylesheet" href="motorpool.css?v=h6">
-  <link rel="stylesheet" href="workshop.css?v=h6">
-  <script defer src="../room/evo/transport.js?v=h6"></script>
-  <script defer src="workshop.js?v=h6"></script>
-  <script defer src="motorpool.js?v=h6"></script>
+  <link rel="stylesheet" href="motorpool.css?v=h7">
+  <link rel="stylesheet" href="workshop.css?v=h7">
+  <script defer src="../room/evo/transport.js?v=h7"></script>
+  <script defer src="workshop.js?v=h7"></script>
+  <script defer src="stow.js?v=h7"></script>
+  <script defer src="motorpool.js?v=h7"></script>
 </head>
 <body>
   <main>
     <div id="view">
-      <canvas id="model" tabindex="0" aria-label="Вращение модели стрелками, масштаб клавишами плюс и минус. Сброс клавишей Home."></canvas>
+      <canvas id="model" tabindex="0" aria-label="Вращение стрелками, масштаб клавишами плюс и минус. Сброс клавишей Home. В режиме расстановки стрелки сдвигают груз, Enter сохраняет, R поворачивает, Escape завершает."></canvas>
       <img id="photo" hidden alt="">
       <div id="boot" role="status">Подготовка ангара…</div>
-      <aside id="tips" hidden>Тяни, чтобы повернуть · Колесо или два пальца для приближения</aside>
+      <aside id="tips" hidden>Потяни для поворота · Нажми на дверь или люк для осмотра</aside>
     </div>
     <header>
       <div class="selector">
@@ -38,7 +39,7 @@
       </div>
       <div class="tools">
         <button id="enterGarage" aria-controls="workshop" aria-expanded="false" hidden>Мой гараж</button>
-        <button id="hold" aria-pressed="false" title="Открыть грузовой отсек">Груз</button>
+        <button id="hold" aria-pressed="false" title="Открыть грузовой отсек">Укладка</button>
         <button id="section" aria-pressed="false" title="Открыть внутреннее устройство">Разрез</button>
         <div class="switch"  id="display" hidden role="group" aria-label="Режим просмотра">
           <button data-mode="model" aria-pressed="true">3D</button>
@@ -114,6 +115,15 @@
         </div>
         <div id="paints" role="group" aria-label="Окраска"></div>
       </section>
+      <div id="placeTools" hidden>
+        <select id="parcelPick" aria-label="Груз для перемещения"></select>
+        <div class="packActions">
+          <button id="spin" title="Повернуть груз на 90°">Повернуть</button>
+          <button id="repack" title="Заново расставить весь груз">Авто</button>
+          <button id="placed">Готово</button>
+        </div>
+        <output id="placeInfo" aria-live="polite"></output>
+      </div>
       <p id="build" aria-live="polite" hidden></p>
       <nav id="kits" hidden aria-label="Крыша МТ-07">
         <button data-type="none">Без модуля</button>
@@ -123,9 +133,12 @@
       </nav>
       <div class="bottom">
         <button id="fit" aria-controls="attachments" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Примерка<span id="count"></span></button>
-      <div class="angles"  role="group" aria-label="Ракурс">
+      <button id="arrange" hidden title="Разместить груз вручную">Расставить</button>
+      <div class="angles" role="group" aria-label="Ракурс">
         <button data-look="all" aria-pressed="true">Обзор</button>
         <button data-look="cab" aria-pressed="false">Кабина</button>
+        <button data-look="engine" aria-pressed="false">Мотор</button>
+        <button data-look="rear" aria-pressed="false">Отсек</button>
         <button data-look="tracks" aria-pressed="false">Ходовая</button>
         <button data-look="roof" aria-pressed="false">Крыша</button>
       </div>

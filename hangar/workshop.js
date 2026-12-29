@@ -105,6 +105,9 @@
       inspect.hidden=!togglePreview||!rendered(v?.model);
       if(!v||!rendered(v.model)){preview(null);return;}
       const spec=fleet.appearance(garage,v,part);
+      spec.subject=v;
+      spec.canArrange=!!v.id&&!blocked()&&here(v.location)&&!owner.inventory?.locked&&!part;
+      spec.revision=owner.version;
       spec.freight=fleet.cargoStats(v);spec.hold=page==='cargo';spec.vehicle=v.id;
       preview(spec,(part?'Примерка · ':'')+(v.name||''));
     }
@@ -488,8 +491,9 @@
       if(busy)return;
       const token=epoch;
       busy=true;dock.setAttribute('aria-busy','true');content.inert=true;
-      const moving=payload.action==='load'||payload.action==='unload';
-      message(moving?'Переносим груз…':'Передача заявки…');
+      const placing=payload.action==='position'||payload.action==='repack';
+      const moving=placing||payload.action==='load'||payload.action==='unload';
+      if(!placing)message(moving?'Переносим груз…':'Передача заявки…');
       try{
         const next=await send(payload);
         if(token!==epoch)return;
@@ -497,9 +501,11 @@
         if(next.version>=owner.version){owner=next;garage=next.garage;}
         clear?.();page=moving?'cargo':'orders';partId=cancelId='';
         render();
+        if(placing){message();return true;}
         if(moving){message(payload.action==='load'?'Груз в машине.':'Груз в инвентаре.');return;}
         message(payload.action==='cancel'?'Заявка отозвана.':'Заявка отправлена мастеру.');
       }catch(err){
+        if(placing)throw err;
         if(token===epoch)message(err.message||'Нет ответа от мастерской.',true);
       }finally{
         if(token===epoch){
@@ -581,7 +587,11 @@
       if(index!=null)markBox(index,true);
       return true;
     }
-    return {update,escape,dirty,slot,cargo};
+    async function position(data){
+      if(busy||page!=='cargo'||!vehicle())throw Error('Проверьте выбранную машину.');
+      if(!await run({...data,vehicle:vehicleId}))throw Error('Данные гаража изменились.');
+    }
+    return {update,escape,dirty,slot,cargo,position};
   }
   window.PPKWorkshop=Object.freeze({mount});
 })();

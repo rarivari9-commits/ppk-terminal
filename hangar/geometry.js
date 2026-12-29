@@ -1,9 +1,9 @@
 (() => {
 'use strict';
 // Mesh construction in metres, Z up. Batch by mechanism and finish.
-function makeVehicle(build){
+function makeVehicle(build,access=""){
   const buckets=new Map();
-  let group='body',seed=78196;
+  let group='body',seed=78196,joint=null;
   const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const add=(a,b)=>a.map((v,k)=>v+b[k]),sub=(a,b)=>a.map((v,k)=>v-b[k]),scale=(a,s)=>a.map(x=>x*s);
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
@@ -11,8 +11,8 @@ function makeVehicle(build){
   const norm=a=>scale(a,1/(Math.sqrt(dot(a,a))||1));
   const axis=k=>({x:[1,0,0],y:[0,1,0],z:[0,0,1]})[k];
   function batch(m){
-    const key=group+':'+m;
-    if(!buckets.has(key))buckets.set(key,{group,m,p:[],n:[],i:[]});
+    const key=group+':'+m+(joint?joint.id:'');
+    if(!buckets.has(key))buckets.set(key,{group,m,joint,p:[],n:[],i:[]});
     return buckets.get(key);
   }
   function face(b,pts,hint=null,normals=null){
@@ -119,7 +119,14 @@ function makeVehicle(build){
       if(start!==b.i.length)(b.stock??=[]).push([key,start,b.i.length]);
     }
   }
-  const g={box,cyl,rod,torus,poly,plate,bolt,tube,rnd,quad,stock};
+  // A leaf and its hardware keep their original coordinates, including
+  // normals and material space. Only the joint matrix moves at runtime.
+  function hinge(pivot,axis,angle,draw){
+    const old=joint;
+    joint={pivot,axis,angle,id:':'+pivot.join(',')+axis+angle};
+    draw();joint=old;
+  }
+  const g={access,hinge,box,cyl,rod,torus,poly,plate,bolt,tube,rnd,quad,stock};
 
   build(g,(key,fn)=>{group=key;fn(g);});
   return [...buckets.values()];
@@ -129,20 +136,46 @@ function makeVehicle(build){
 const builders={},maps={},pending=new Map();
 const file=id=>id==='apc'||id==='scout'?'armor':id;
 const aoKey=(id,cut,key)=>key?(['expedition','survey','service'].includes(key)?key:''):id+(cut?'Cut':'');
-const raw=(id,cut,key='',low=false)=>makeVehicle((g,run)=>builders[file(id)](g,run,id,key,cut,low));
-function bake(id,cut,key,low=false,cargo=[]){
-  const packed=atob(low?'':maps[aoKey(id,cut,key)]||'');
+const raw=(id,cut,key='',low=false,access='')=>makeVehicle((g,run)=>builders[file(id)](g,run,id,key,cut,low),access);
+// Preserve the baked lighting of the body and cabin after splitting off
+// movable panels. Each worker keeps at most one model's light samples.
+let litModel='',samples=null;
+const point=(p,i)=>Math.round(p[i]*2048)*4294967296+Math.round(p[i+1]*2048)*65536+Math.round(p[i+2]*2048);
+function lighting(id){
+  if(litModel===id)return samples;
+  samples=new Map();
+  for(const cut of [false,true]){
+    const data=atob(maps[aoKey(id,cut,'')]||'');
+    if(!data)continue;
+    let k=0;
+    for(const {p} of raw(id,cut))for(let i=0;i<p.length;i+=3,k++){
+      samples.set(point(p,i),75+12*((data.charCodeAt(k>>1)>>(4*(k&1)))&15));
+    }
+  }
+  litModel=id;
+  return samples;
+}
+function bake(id,cut,key,low=false,cargo=[],access=''){
+  const light=access&&!key?lighting(id):null;
+  const packed=atob(low||access?'':maps[aoKey(id,cut,key)]||'');
   let k=0;
   // One bucket per finish for the whole manifest, not per package.
   const mesh=key==='cargo'?makeVehicle(g=>{
     for(const box of cargo)globalThis.PPKParcels.build(g,box);
-  }):raw(id,cut,key,low);
+  }):raw(id,cut,key,low,access);
   for(const b of mesh){
     b.stock?.sort((a,b)=>a[1]-b[1]);
     b.p=new Float32Array(b.p);
     b.n=new Float32Array(b.n);
     b.i=b.p.length<196608?new Uint16Array(b.i):new Uint32Array(b.i);
     const c=b.color=new Uint8Array(b.p.length);
+    if(light){
+      for(let i=0;i<c.length;i+=3){
+        const shade=light.get(point(b.p,i))??Math.round(194+31*b.n[i+2]);
+        c[i]=c[i+1]=c[i+2]=shade;
+      }
+      continue;
+    }
     if(!packed){c.fill(low?205:218);continue;}
     for(let i=0;i<c.length;i+=3,k++){
       const v=75+12*((packed.charCodeAt(k>>1)>>(4*(k&1)))&15);
@@ -155,7 +188,7 @@ function bake(id,cut,key,low=false,cargo=[]){
 function script(name){
   if(!pending.has(name))pending.set(name,new Promise((resolve,reject)=>{
     const root=['running','dents','parcels'].includes(name);
-    const src=(root?'':'models/')+name+'.js?v='+(name.endsWith('.ao')?'h4':'h6');
+    const src=(root?'':'models/')+name+'.js?v='+(name.endsWith('.ao')?'h4':'h7');
     if(typeof importScripts==='function'){importScripts(src);resolve();return;}
     const tag=document.createElement('script');
     tag.onload=resolve;tag.onerror=reject;tag.src=src;document.head.appendChild(tag);
@@ -169,9 +202,11 @@ function shapeKey(key,flags){
   const wheels=base||['terrain','snowtrack','proxy-terrain','proxy-snowtrack','chains'].includes(key);
   return flags.filter(k=>wheels&&k.startsWith('flat')||(base||key==='panels')&&k.startsWith('dent')).join(',');
 }
-async function request({id,cut,keys,damage=[],cargo=[]}){
+async function request({id,cut,keys,damage=[],cargo=[],access=""}){
   if(!['apc','scout','crane','rally','mt07'].includes(id))throw Error('Модель недоступна');
+  if(access&&(!cut||!['rear','cab','engine'].includes(access)))throw Error('Неизвестный механизм');
   const files=keys.some(k=>k!=='cargo')?[file(id)]:[];
+  if(access&&keys.includes(''))files.push(id+'.ao');
   if(keys.includes('cargo')&&cargo.length)files.push('parcels');
   const flat=damage.includes('flatL')||damage.includes('flatR');
   const dent=damage.includes('dentL')||damage.includes('dentR');
@@ -185,7 +220,7 @@ async function request({id,cut,keys,damage=[],cargo=[]}){
   const result={};
   for(const key of keys){
     const small=key==='low'||key.startsWith('proxy-');
-    const batches=result[key]=bake(id,cut,key==='low'?'':key.replace(/^proxy-/,''),small,cargo);
+    const batches=result[key]=bake(id,cut,key==='low'?'':key.replace(/^proxy-/,''),small,cargo,access);
     const mask=shapeKey(key,damage);
     if(flat&&mask.includes('flat'))globalThis.PPKRunning.damage(id,key,batches,damage);
     if(dent&&mask.includes('dent'))globalThis.PPKDents.damage(id,key,batches,damage,cut);

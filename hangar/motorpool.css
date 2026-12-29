@@ -204,3 +204,43 @@ main.hold #build{display:block;color:#ffdfa3}
   .tools :is(button,#full){font-size:12px;padding:5px}
   .tools #full{display:none}
 }
+
+@container(max-width:820px){
+  .angles button,#fit{padding-inline:8px;font-size:13px}
+}
+@container(max-width:650px){
+  main .rail,main.hold .rail,main:has(#kits:not([hidden])) .rail{bottom:calc(var(--foot,55px) + var(--gap) + 8px)}
+  .angles button,#fit{padding-inline:6px}
+}
+@container(max-width:490px){
+  main:not(.section) .angles{display:grid;grid-template-columns:repeat(3,1fr)}
+  main:not(.section) #fit{align-self:stretch}
+  .angles button,#fit{font-size:12px;padding:5px}
+  .tools button{padding-inline:4px}
+}
+@container(max-width:350px){
+  .angles button,#fit{font-size:11px;padding-inline:4px}
+}
+
+main.stowing :is(.rail,.bottom,#build,#kits,#attachments,#tips),main.hold #fit{display:none!important}
+main.stowing #model{cursor:crosshair}
+main.stowing #model:active{cursor:grabbing}
+#placeTools{pointer-events:auto;background:var(--panel);border:1px solid var(--line);display:grid;grid-template-columns:minmax(150px,255px) auto;max-width:100%;align-items:center}
+#parcelPick{width:100%;min-width:0;background:#21190f;color:var(--ice);font:500 14px var(--display);border:1px solid var(--line);padding:10px;text-overflow:ellipsis}
+.packActions{display:flex}
+.packActions button{flex:1}
+#placed,#arrange{color:#211404;background:var(--signal)}
+#placed:hover,#arrange:hover{background:#ffdfaf}
+#placeInfo{border-top:1px solid var(--line);grid-column:1/-1;padding:6px 9px;text-align:center;color:#bdedd0;font:13px/1.26 var(--mono);max-width:100%;overflow-wrap:anywhere}
+#placeInfo.bad{color:#ffb1a2}
+@container(max-width:620px){
+  #placeTools{grid-template-columns:minmax(0,1fr);width:min(380px,100%)}
+  #placeTools button{font-size:13px;min-height:36px;padding:7px}
+  #placeInfo{font-size:11px}
+  #parcelPick{font-size:16px;padding:6px}
+  #arrange{font-size:12px;padding:6px;min-height:38px}
+}
+@container(max-width:400px){
+  main.hold:has(#arrange:not([hidden])) .angles{display:grid;grid-template-columns:repeat(2,1fr)}
+  #arrange{align-self:stretch}
+}

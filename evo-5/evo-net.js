@@ -262,7 +262,7 @@
       model.addEventListener('load',syncGarage);
       model.style.cssText='display:block;width:100%;height:100%;border:0';
       model.allowFullscreen=true;
-      model.src='../hangar/index.html?v=h6'+(training?'&training=1':'');
+      model.src='../hangar/index.html?v=h7'+(training?'&training=1':'');
       page.append(model);
     } else if(section==='armory'){
       const bay=el('section','workshop');

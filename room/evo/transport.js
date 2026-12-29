@@ -95,7 +95,7 @@
       Math.round(Math.min(w,d)*10*ls));
     return {index,w,d,h,kind};
   }
-  function cargoStats(v){
+  function cargoStats(v,move=null){
     const lots=v?.cargo||[],space=bays[v?.model]||[],base=v?.condition?.load??null;
     const grams=rounded(lots.reduce((n,lot)=>n+lotMass(lot),0));
     const capacity=v?.condition?.capacity==null?null:v.condition.capacity*1000;
@@ -106,17 +106,24 @@
     });
     let floor=0,used=0,volume=0,occupied=0,error='';
     for(const g of grids){floor+=g.w*g.d;volume+=g.w*g.d*g.h/10;}
-    const queue=lots.map(parcel);
-    queue.sort((a,b)=>b.w*b.d-a.w*a.d||b.h-a.h||a.index-b.index);
+    // A manual move freezes all other packages, including the levels of
+    // supported items. No height or size is ever accepted from the client.
+    const queue=lots.map((lot,index)=>({...parcel(lot,index),pin:lot.place}));
+    const rank=p=>p.index===move?.index?Infinity:p.pin?p.pin.z:1e6;
+    queue.sort((a,b)=>rank(a)-rank(b)||b.w*b.d-a.w*a.d||b.h-a.h||a.index-b.index);
     for(const p of queue){
       let best=null;
-      for(const g of grids)for(const turn of p.w===p.d?[false]:[false,true]){
+      const moving=p.index===move?.index,pin=moving?move:p.pin;
+      const options=pin?[pin.turn]:p.w===p.d?[false]:[false,true];
+      for(const g of grids)for(const turn of options){
         const w=turn?p.d:p.w,d=turn?p.w:p.d;
         if(p.h>g.h)continue;
+        if(pin&&(grids[pin.bay]!==g||pin.x<0||pin.y<0||pin.x+w>g.w||pin.y+d>g.d))continue;
         // A package must sit fully on the floor or on ONE load-bearing box.
         // A soft bundle, handle or gap can never act as a shelf.
-        for(let y=0;y+d<=g.d;y++)for(let x=0;x+w<=g.w;x++){
+        for(let y=pin?.y??0;y<=(pin?pin.y:g.d-d);y++)for(let x=pin?.x??0;x<=(pin?pin.x:g.w-w);x++){
           const a=x+y*g.w,z=g.height[a],on=g.support[a];
+          if(pin&&!moving&&z!==pin.z)continue;
           if(on<0||z+p.h>g.h||best&&z>=best.z)continue;
           let valid=true;
           for(let j=0;j<d&&valid;j++)for(let k=0;k<w;k++){
@@ -126,7 +133,8 @@
         }
       }
       if(!best){
-        error=!grids.length?'У этой модели нет грузового отсека.':'Не хватает места для «'+lots[p.index].item.name+'».';
+        error=moving?'Нужна свободная площадка или ровный ящик подходящего размера.':
+          pin?'Сначала снимите груз сверху.':!grids.length?'У этой модели нет грузового отсека.':'Не хватает места для «'+lots[p.index].item.name+'».';
         break;
       }
       const {x,y,z,w,d,g,turn}=best;
@@ -136,12 +144,32 @@
       }
       if(!z)used+=w*d;
       occupied+=w*d*p.h/10;
-      boxes.push({x:g.x+(x+w/2)*.1,y:g.y+(y+d/2)*.1,z:g.z+z*.01,
+      boxes.push({place:{bay:grids.indexOf(g),x,y,z,turn},x:g.x+(x+w/2)*.1,y:g.y+(y+d/2)*.1,z:g.z+z*.01,
         w:w*.1-.012,d:d*.1-.012,h:p.h*.01-.004,kind:p.kind,turn,seed:p.index+1,index:p.index});
     }
     const excess=capacity==null?0:rounded(Math.max(0,total-capacity));
     if(!error&&excess)error='Перегруз на '+kg(excess)+'.';
     return {grams,total,capacity,base,boxes,used,floor,volume:rounded(volume),occupied:rounded(occupied),error,excess};
+  }
+  function rearrange(v,index,target){
+    const lots=v?.cargo||[],before=cargoStats(v);
+    if(!lots.length)return {error:'Отсек пуст.'};
+    const cargo=lots.map(({item,inside})=>({item,inside}));
+    if(index===null){
+      const stats=cargoStats({...v,cargo});
+      if(stats.boxes.length!==lots.length)return {error:stats.error};
+      return {cargo,stats};
+    }
+    const {bay,x,y,turn}=target||{};
+    if(!Number.isSafeInteger(index)||!lots[index]||![bay,x,y].every(Number.isSafeInteger)||
+       !bays[v.model]?.[bay]||typeof turn!=='boolean'||before.boxes.length!==lots.length)
+      return {error:'Проверьте груз и координаты.'};
+    for(const box of before.boxes)cargo[box.index].place=box.place;
+    const stats=cargoStats({...v,cargo},{index,bay,x,y,turn});
+    if(stats.boxes.length!==lots.length)return {error:stats.error};
+    const box=stats.boxes.find(b=>b.index===index);
+    cargo[index].place=box.place;
+    return {cargo,stats,box};
   }
   function fits(model,slot,key){
     if(!key)return true;
@@ -192,7 +220,7 @@
     return {kit:mounted.find(p=>p.slot==='roof')?.visual||'none',
             paint:mounted.find(p=>p.slot==='paint')?.visual||'orange'};
   }
-  const fleet={bays,canLoad,kg,lotMass,wrapping,packing,cargoStats,damage,damageUnit,damageList,damageName,systems,readings,reading,cargo,exclusive,empty,places,place,same,slots,kits,paints,models,reason,visual,visuals,fits,appearance,rendered};
+  const fleet={rearrange,bays,canLoad,kg,lotMass,wrapping,packing,cargoStats,damage,damageUnit,damageList,damageName,systems,readings,reading,cargo,exclusive,empty,places,place,same,slots,kits,paints,models,reason,visual,visuals,fits,appearance,rendered};
   for(const entry of Object.values(fleet))Object.freeze(entry);
   globalThis.PPKFleet=Object.freeze(fleet);
 })();

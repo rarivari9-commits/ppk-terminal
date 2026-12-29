@@ -22,7 +22,9 @@
   const id=location.hash.slice(1),query=new URLSearchParams(location.search);
   let current=Object.hasOwn(garage,id)?id:Object.hasOwn(variants,id)||id==='none'?'mt07':'crane';
   let cargoMode=query.get('cargo')==='demo',targetBox=null;
-  let chosen=current,cut=cargoMode||query.get('view')==='cut',displayLabel='';
+  let access=['rear','cab','engine'].includes(query.get('open'))?query.get('open'):'';
+  if(access)cargoMode=false;
+  let chosen=current,cut=cargoMode||!access&&query.get('view')==='cut',displayLabel='';
   let selected=Object.hasOwn(variants,id)||id==='none'?id:'expedition',view=null,studio=false;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
@@ -39,7 +41,7 @@
   function preview(spec,label=''){
     const prev=previewKit?.parts,oldKit=previewKit?.kit;
     const newBay=spec?.hold!==previewKit?.hold||spec?.vehicle!==previewKit?.vehicle;
-    if(newBay){targetBox=null;cargoMode=!!spec?.hold;cut=cargoMode;}
+    if(newBay){access='';targetBox=null;cargoMode=!!spec?.hold;cut=cargoMode;}
     previewKit=spec;
     main.classList.toggle('private-view',!!spec);
     displayLabel=label;
@@ -71,6 +73,7 @@
   function inspectCargo(index){
     if(studio&&view)mode(false);
     if(studio)return false;
+    view?.stow.stop();
     if(expanded&&compact.matches&&!inspecting)togglePreview();
     targetBox=index;cargoMode=cut=true;select(selected);
     return true;
@@ -81,7 +84,7 @@
     if(studio)return false;
     requestedFocus=key;
     if(expanded&&compact.matches&&!inspecting)togglePreview();
-    if(cut){cut=false;select(selected);}
+    if(cut||access){access='';cut=false;select(selected);}
     else if(view)view.inspect();
     return true;
   }
@@ -105,7 +108,7 @@
     if(compact.matches)host.querySelector('.ws-exit')?.focus({preventScroll:true});
   }
   open.onclick=()=>{
-    if(!dispatch&&window===parent&&location.protocol!=='file:'){location.href='../evo-5/?v=h6#garage';return;}
+    if(!dispatch&&window===parent&&location.protocol!=='file:'){location.href='../evo-5/?v=h7#garage';return;}
     if(inspecting)togglePreview();else show();
   };
   if(parent===window&&location.protocol!=='file:'){
@@ -189,7 +192,8 @@
   $('share').onclick=async()=>{
     if(previewKit)return;
     const link=new URL(location.pathname,location.origin==='null'?location.href:location.origin);
-    link.hash=current;link.searchParams.set('v','h6');
+    link.hash=current;link.searchParams.set('v','h7');
+    if(access)link.searchParams.set('open',access);
     if(cargoMode)link.searchParams.set('cargo','demo');
     if(cut)link.searchParams.set('view','cut');
     if(current==='mt07')link.searchParams.set('kit',selected);
@@ -260,15 +264,18 @@
     ];
     const list=model==='crane'?[...items,...items.slice(0,12)]:items;
     for(const [name,l,kg,w,h] of list){
-      cargo.push({item:{name,w,h,ml:l*1000,qty:1,grams:kg*1000},inside:[]});
+      cargo.push({item:{id:'demo-'+cargo.length,name,w,h,ml:l*1000,qty:1,grams:kg*1000},inside:[]});
       if(F.cargoStats(v).error)cargo.pop();
     }
-    const stats=F.cargoStats(v);
+    const stats=F.cargoStats(v);stats.vehicle=v;
     stats.labels=cargo.map(({item})=>item.name+' · '+F.kg(item.grams));
     examples.set(model,stats);return stats;
   }
   function select(key){
     if(!cut)cargoMode=false;
+    if(cut||studio)access='';
+    main.classList.toggle('section',cut);
+    for(const k of ['engine','rear'])document.querySelector('[data-look="'+k+'"]').hidden=cut;
     if(!cargoMode)targetBox=null;
     main.classList.toggle('hold',cargoMode&&!studio);
     $('hold').setAttribute('aria-pressed',String(cargoMode));
@@ -296,12 +303,12 @@
     }
     const count=Object.keys(spec.parts).length+Number(!!spec.paint)+marks.length;
     $('count').textContent=count?String(count):'';
-    $('kits').hidden=!mt||!!previewKit||cargoMode;
+    $('kits').hidden=!mt||!!previewKit||cargoMode||!!access;
     document.querySelector('[data-look="roof"]').textContent=cut?'Мотор':'Крыша';
     document.querySelector('[data-look="cab"]').textContent=cut?'Салон':'Кабина';
-    $('section').textContent=cut?'Собрать':'Разрез';
-    $('section').title=cut?'Показать машину целиком':'Открыть внутреннее устройство';
-    $('section').setAttribute('aria-pressed',String(cut));
+    $('section').textContent=access?'Закрыть':cut?'Собрать':'Разрез';
+    $('section').title=access?'Закрыть и вернуться к обзору':cut?'Показать машину целиком':'Открыть внутреннее устройство';
+    $('section').setAttribute('aria-pressed',String(cut||!!access));
     $('code').textContent=previewKit&&displayLabel?displayLabel:title[5];
     $('identity').textContent=title[6];
     $('series').textContent=previewKit?(previewKit.project?'ПРОЕКТ':'МОЯ МАШИНА'):'АНГАР  /  '+String(list.indexOf(current)+1).padStart(2,'0')+' ИЗ 05';
@@ -309,7 +316,7 @@
     const details=Object.entries(spec.parts).map(([s,k])=>F.visuals[s][k]);
     $('build').hidden=!previewKit||studio;
     $('build').textContent=[F.paints[spec.paint]||'Заводская окраска',mt&&F.kits[key],...details].filter(Boolean).join(' · ');
-    if(cargoMode&&!studio){
+    if((cargoMode||access==='rear')&&!studio){
       const stats=previewKit?spec.freight:sampleCargo(current);
       $('build').hidden=false;
       const n=stats.boxes.length;
@@ -321,6 +328,7 @@
     if(cargoMode||previewKit&&cut)$('caption').textContent='Фото образца · текущий груз на снимке не показан';
     photo.alt=title[5]+' · '+$('caption').textContent;
     if(studio)photo.src=stillURL();
+    view?.stow.sync();
     if(!studio&&!sleeping)view?.setKit();
   }
   for(const b of buttons('model'))b.onclick=()=>changeVehicle(b.dataset.model);
@@ -329,7 +337,15 @@
     if(!cargoMode)fold(false);
     cut=cargoMode=!cargoMode;select(selected);
   };
-  $('section').onclick=()=>{cut=!cut;select(selected);};
+  function opening(key){
+    if(studio)return;
+    const move=()=>{access=key;cut=cargoMode=false;select(selected);};
+    if(access&&view)view.shut(move);else move();
+  }
+  $('section').onclick=()=>{
+    if(access)return opening('');
+    cut=!cut;select(selected);
+  };
   function stillURL(){
     return (cut?current+'-cut':current==='mt07'?'mt07-'+selected:current)+'.webp?v=h4';
   }
@@ -350,7 +366,12 @@
   photo.onload=()=>{$('boot').hidden=true;};
   for(const b of buttons('type'))b.onclick=()=>{cut=false;delete demo().parts.roof;select(lastDemo=b.dataset.type);};
   for(const b of buttons('mode'))b.onclick=()=>mode(b.dataset.mode==='photo');
-  for(const b of buttons('look'))b.onclick=()=>view?.focus(b.dataset.look);
+  for(const b of buttons('look'))b.onclick=()=>{
+    const k=b.dataset.look;
+    if(!cut&&['cab','engine','rear'].includes(k))return opening(access===k?'':k);
+    if(k==='all'&&access)return opening('');
+    view?.focus(k);
+  };
   $('full').hidden=!document.fullscreenEnabled;
   $('full').onclick=async()=>{
     try{
@@ -363,8 +384,15 @@
     $('full').setAttribute('aria-label',label);$('full').title=label;
   });
   document.addEventListener('keydown',e=>{
+    if(view?.stow.active()&&!host.contains(e.target)){
+      if(e.key==='Escape'||e.target===canvas){
+        if(view.stow.key(e.key))e.preventDefault();
+      }
+      return;
+    }
     if(e.key==='Escape'&&!$('fleet').hidden){menu(false);$('picker').focus();return;}
     if(e.key==='Escape'&&!$('attachments').hidden){fold(false);$('fit').focus();return;}
+    if(e.key==='Escape'&&access&&!host.contains(e.target)){e.preventDefault();opening('');return;}
     if(e.key==='Escape'&&!document.fullscreenElement&&expanded){
       e.preventDefault();
       if(compact.matches&&inspecting)togglePreview();
@@ -536,11 +564,31 @@
     // request with the latest selection instead of queueing obsolete models.
     let wanted=null,busy=false,body=null,loaded='',ready=false;
     const slots=new Map();
-    let placed=[],inHold=false,manifest='';
+    let placed=[],inHold=false,manifest='',leaf='',swing=null,aperture=0;
+    const axes={x:new T.Vector3(1,0,0),y:new T.Vector3(0,1,0),z:new T.Vector3(0,0,1)};
+    const hingeCenter=new T.Vector3();
+    function articulate(progress){
+      aperture=progress;
+      for(const node of slots.values())for(const mesh of node.children){
+        const j=mesh.userData.joint;
+        if(!j)continue;
+        hingeCenter.fromArray(j.pivot);
+        mesh.quaternion.setFromAxisAngle(axes[j.axis],j.angle*progress);
+        mesh.position.copy(hingeCenter).applyQuaternion(mesh.quaternion);
+        mesh.position.subVectors(hingeCenter,mesh.position);
+        mesh.updateMatrix();
+      }
+      renderer.shadowMap.needsUpdate=true;
+    }
+    function shut(then){
+      if(!ready||!leaf||reduced||!visible()||!aperture){swing=null;then();return;}
+      swing={from:aperture,to:0,start:performance.now(),duration:490*aperture,then};
+      draw();
+    }
     function build(data){
       if(location.protocol==='file:'||!window.Worker)return window.PPKGeometry.request(data);
       return new Promise((resolve,reject)=>{
-        worker??=new Worker('geometry.js?v=h6');
+        worker??=new Worker('geometry.js?v=h7');
         worker.onmessage=e=>e.data.error?reject(Error(e.data.error)):resolve(e.data.result);
         worker.onerror=reject;worker.postMessage(data);
       }).catch(e=>{
@@ -555,7 +603,7 @@
       // Prime the depth buffer with the vehicle before shading hidden
       // concrete, warehouse stock and wall panels. Opaque meshes only.
       group.renderOrder=key==='cargo'?-2:-1;
-      for(const {group:name,m,p,n,i,color,stock} of batches){
+      for(const {group:name,m,p,n,i,color,stock,joint} of batches){
         const geo=new T.BufferGeometry();
         geo.setAttribute('position',new T.BufferAttribute(p,3));
         geo.setAttribute('normal',new T.BufferAttribute(n,3));
@@ -565,7 +613,7 @@
         if(!mats[m])throw Error('Материал '+m);
         const mesh=new T.Mesh(geo,mats[m]);
         mesh.name=name;mesh.castShadow=mesh.receiveShadow=true;
-        mesh.matrixAutoUpdate=false;
+        mesh.matrixAutoUpdate=false;if(joint)mesh.userData.joint=joint;
         group.add(mesh);
       }
       primary.add(group);slots.set(key,group);
@@ -603,7 +651,7 @@
           const changed=body!==shape;
           const mask=k=>k==='cargo'?job.signature:window.PPKGeometry.shapeKey(k,marks);
           const addKeys=keys.filter(key=>changed||!slots.has(key)||slots.get(key).userData.mask!==mask(key));
-          const result=addKeys.length?await build({id,cut:inside,keys:addKeys,damage:marks,cargo:job.boxes}):{};
+          const result=addKeys.length?await build({id,cut:inside,keys:addKeys,damage:marks,cargo:job.boxes,access:job.access}):{};
           if(dead)return;
           if(wanted)continue;
           if(changed){
@@ -617,9 +665,9 @@
             drop(k);add(k,result[k]);slots.get(k).userData.mask=mask(k);shadows=true;
           }
           wear.apply(id,marks,inside,mats,slots,hall.beams);
-          const openBed=id==='crane'&&keys.includes('cargo');
+          const openBed=id==='crane'&&keys.includes('cargo')&&(!access||access==='rear');
           if(slots.has('canopy'))slots.get('canopy').visible=!openBed;
-          updateStock(slots.get(''),openBed?[...keys,'canopy']:keys);
+          updateStock(slots.get(''),openBed?[...keys,'canopy']:access&&!keys.includes('cargo')?[...keys,'cargo']:keys);
           const repacked=manifest!==job.signature;
           placed=job.boxes;manifest=job.signature;
           for(const node of slots.values())node.position.y=window.PPKGeometry.groundOffset(id,keys.includes('chains'));
@@ -628,7 +676,19 @@
           mats.paint.color.setHex(paint);mats.ivory.color.setHex(ivory);
           hall.lightScale.value=garage[id][0]/11.38;
           presets=cameras();
-          if(changed||inHold!==cargoMode||cargoMode&&repacked||!cargoMode&&id==='mt07'&&!marks.length&&buttons('look')[0].getAttribute('aria-pressed')==='true'){
+          const previous=leaf;
+          leaf=access;
+          if(changed)swing=null;
+          if(leaf){
+            articulate(changed&&!reduced?0:changed?1:aperture);
+            if(changed&&!reduced)swing={from:0,to:1,start:performance.now()+100,duration:640};
+          }
+          if(leaf&&changed){
+            if(!body||!body.startsWith(id))v=presets.all.slice();
+            focus(leaf,presets[leaf].slice());
+          }else if(previous&&!leaf&&!cut&&changed){
+            focus('all');
+          }else if(!leaf&&(changed||inHold!==cargoMode||cargoMode&&repacked||!cargoMode&&id==='mt07'&&!marks.length&&buttons('look')[0].getAttribute('aria-pressed')==='true')){
             v=presets[cargoMode?'hold':inside?'cut':'all'].slice();motion=null;pressed('look','all');
           }
           inHold=cargoMode;loaded=token;body=shape;ready=true;
@@ -641,20 +701,50 @@
       }finally{busy=false;}
     }
     function setKit(){
-      const spec=previewKit||demo(),shape=current+(cut?'-cut':'');
+      const spec=previewKit||demo(),shape=current+(access?'-'+access:cut?'-cut':'');
       const keys=['',...Object.values(spec.parts)];
       if(!cut&&current==='mt07'&&Object.hasOwn(variants,selected))keys.push(selected);
-      const showLoad=cut&&(!!previewKit||cargoMode);
+      const showLoad=access==='rear'||access==='cab'&&current==='rally'&&!!previewKit||cut&&(!!previewKit||cargoMode);
       const boxes=showLoad?(previewKit?spec.freight:sampleCargo(current)).boxes:[];
       if(showLoad)keys.push('cargo');
       const signature=JSON.stringify(boxes);
       const marks=F.damageList(spec);
       const token=[shape,...keys,spec.paint||'factory',...marks].join('/');
       if(loaded===token&&manifest===signature&&inHold===cargoMode&&!busy){inspect();if(!ready||canvas.style.visibility==='hidden'){ready=true;draw();}return;}
-      if(body!==shape){$('boot').hidden=false;canvas.style.visibility='hidden';}
+      if(body!==shape&&(!body||!body.startsWith(current)||!access&&!leaf)){$('boot').hidden=false;canvas.style.visibility='hidden';}
       ready=false;
-      wanted={shape,marks,boxes,signature,id:current,inside:cut,kit:selected,keys,token,paintKey:spec.paint};
+      wanted={shape,marks,boxes,signature,id:current,inside:cut||!!access,access,kit:selected,keys,token,paintKey:spec.paint};
       assemble();
+    }
+    const doorViews={
+      rally:{rear:[-2.962,.365,0,1.153,-1.434,2.15],cab:[-1.965,.217,-.362,1.196,.089,2.0],engine:[-.33,.778,0,1.23,1.31,2.54]},
+      crane:{rear:[-3.02,.52,0,2.14,-3.38,2.43],cab:[-1.685,.16,-1.13,2.36,3.54,3.6],engine:[1.42,.97,0,1.87,3.11,4.48]},
+      mt07:{rear:[-2.33,.484,-1.13,2.46,-.2,5.4],cab:[-1.977,.201,-1.365,3.134,3.46,3.55],engine:[-3.07,.232,0,2.994,-4.75,2.97]},
+      scout:{rear:[-.23,1.40,0,1.88,.77,4.52],cab:[2.894,1.19,-.52,1.72,2.1,6.17],engine:[-.20,1.304,0,2.38,-2.61,3.77]},
+      apc:{rear:[-1.53,1.484,-.49,2.09,-.03,2.57],cab:[-.14,1.11,-.48,1.88,2.28,5.25],engine:[-.20,1.304,0,2.38,-2.61,3.77]}
+    };
+    function doorAt({x,y,z}){
+      const a=Math.abs(x);
+      if(current==='rally'){
+        if(a<.74&&y>1.675&&z>.66)return 'rear';
+        if(a>.797&&y>-.635&&y<.51&&z>.59&&z<1.93)return 'cab';
+        if(a<.88&&y<-.79&&y>-1.86&&z>1.186)return 'engine';
+      }else if(current==='crane'){
+        if(a>1.35&&y>-4.46&&y<-2.75&&z>1.63&&z<3.16)return 'cab';
+        if(a<1.38&&y<-4.4&&z>1.61&&z<2.37)return 'engine';
+        if(a<1.55&&y>4.72&&z>1.59&&z<3.3)return 'rear';
+      }else if(current==='mt07'){
+        if(a>1.91&&y>-4.2&&y<-2.79&&z>2.17&&z<4.2)return 'cab';
+        if(x<-1.92&&y>.648&&y<1.81&&z>2.12&&z<4.11)return 'rear';
+        if(a<1.89&&y>5.16&&z>2.026)return 'engine';
+      }else{
+        const apc=current==='apc';
+        if(y>1.85&&y<3.45&&a<1.17&&z>(apc?2.664:2.186))return 'engine';
+        if(y>(apc?-2.81:-2.65)&&y<(apc?-1.9:-1.4)&&z>1.81&&a<1.12)return 'cab';
+        if(apc?(y>-1.68&&y<1.81&&z>2.65||y>-.53&&y<1.67&&z>1.73&&a>1.12):
+          (y>-1.4&&y<-.31&&z>1.96||a>1.23&&y>-.54&&y<1.6&&z>1.83))return 'rear';
+      }
+      return '';
     }
     function cameras(){
       const [l,w,t]=garage[current],isMT=current==='mt07',mini=current==='rally';
@@ -678,6 +768,7 @@
           scout:[-2.97,1.39,0,1.46,0,2.47],
           mt07:[-2.91,1.35,-1.09,2.43,-.29,2.27]
         })[current],
+        ...(access?doorViews[current]:{}),
         cut:[-2.29,1.07,0,isMT?2.45:current==='crane'?1.86:mini?.98:1.074,0,isMT?1.09:current==='crane'?1.175:mini?1.12:1.22]
       };
     }
@@ -688,6 +779,21 @@
     let pending=null,slow=false,submitted=0,metres=.01,ratio=1,top=0,bottom=0;
     const visible=()=>ready&&!document.hidden&&!studio&&!sleeping&&!dead&&!document.body.classList.contains('covered');
     const draw=()=>{if(!raf&&visible())raf=requestAnimationFrame(frame);};
+    const stow=window.PPKStow({T,scene,canvas,draw,resize,ready:()=>ready&&!busy,
+      read(){
+        if(!cargoMode||sleeping||studio||previewKit&&!previewKit.canArrange)return null;
+        const stats=previewKit?previewKit.freight:sampleCargo(current);
+        if(!stats.boxes.length)return null;
+        return {id:previewKit?.vehicle||current,revision:previewKit?.revision||stats,demo:!previewKit,
+          vehicle:previewKit?.subject||stats.vehicle,stats,offset:window.PPKGeometry.groundOffset(current,slots.has('chains'))};
+      },
+      async save(payload,result){
+        if(previewKit)return panel.position(payload);
+        const prev=sampleCargo(current);
+        const next={...result.stats,vehicle:{model:current,cargo:result.cargo},labels:prev.labels};
+        examples.set(current,next);select(selected);
+      }
+    });
     function frame(t){
       raf=0;if(!visible())return;
       if(pending){
@@ -696,6 +802,12 @@
           draw();return;
         }
         gl.deleteSync(pending);pending=null;
+      }
+      let after=null;
+      if(swing){
+        const s=clamp((t-swing.start)/swing.duration,0,1);
+        if(s>0)articulate(swing.from+(swing.to-swing.from)*s*s*(3-2*s));
+        if(s<1)draw();else {after=swing.then;swing=null;}
       }
       if(motion){
         const {from,to,started}=motion,s=clamp((t-started)/520,0,1);
@@ -720,6 +832,7 @@
       if(!$('attachments').hidden&&!cut)height*=1+.104*clamp((1.16-zoom)/.16,0,1);
       const reach=Math.min(17.16,Math.max(7.7,len*1.516));
       let distance=Math.min(reach,(13.62-y)/Math.max(.001,d));
+      if(leaf==='rear'&&isMT)distance+=(1.75-distance)*clamp((zoom-1)/4.4,0,1)*clamp(1-5*(1-Math.cos(az+2.33)),0,1);
       const radius=Math.hypot(x+distance*c*a,z+distance*c*b);
       if(radius>17.61)distance=Math.max(3,distance-(radius-17.61)/Math.max(.27,c));
       camera.aspect=w/h;
@@ -731,20 +844,25 @@
       camera.setViewOffset(w,h,0,lift,w,h);
       camera.updateProjectionMatrix();
       submitted=performance.now();
-      renderer.render(scene,camera);
+      renderer.render(scene,stow.active()?stow.camera(w,h,top,bottom):camera);
       canvas.style.visibility='visible';
       canvas.dataset.rendered=loaded;
       canvas.dataset.detail='full';
+      canvas.dataset.open=leaf;
+      canvas.dataset.angle=leaf?aperture.toFixed(3):'0';
       if(performance.now()-submitted>160)slow=true;
       if(gl.fenceSync){pending=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();}
       $('boot').hidden=true;
+      after?.();
     }
     function resize(){
       if(dead||studio)return;
       const r=main.getBoundingClientRect();
       w=Math.max(1,r.width);h=Math.max(1,r.height);
       top=document.querySelector('header').getBoundingClientRect().bottom;
-      bottom=document.querySelector('footer').getBoundingClientRect().top-(w<=650&&$('attachments').hidden?51:0);
+      const footer=document.querySelector('footer').getBoundingClientRect();
+      main.style.setProperty('--foot',footer.height+'px');
+      bottom=footer.top-(w<=650&&$('attachments').hidden&&!stow.active()&&h>460?51:0);
       ratio=Math.min(window.devicePixelRatio||1,2,Math.sqrt(3200000/(w*h)));
       draw();
     }
@@ -767,7 +885,7 @@
     function focus(key,target){
       requestedFocus='';
       if(key==='all'&&cargoMode&&!previewKit)select(selected);
-      const end=target||presets[key==='all'&&cut?(cargoMode?'hold':'cut'):key].slice();
+      const end=target||presets[key==='all'&&leaf?leaf:key==='all'&&cut?(cargoMode?'hold':'cut'):key].slice();
       end[0]+=2*Math.PI*Math.round((v[0]-end[0])/(2*Math.PI));
       motion=(reduced||slow)?null:{from:v,to:end,started:performance.now()};
       if(!motion)v=end;
@@ -802,25 +920,29 @@
     function inspectHit(e){
       const start=tap;tap=null;
       if(!start||e.type!=='pointerup'||start.pointerId!==e.pointerId||Math.hypot(e.x-start.x,e.y-start.y)>6||sleeping)return;
-      const example=cargoMode&&!previewKit;
-      if(!ready||!example&&(!expanded||!previewKit||!panel))return;
+      if(!ready)return;
+      const example=(cargoMode||access==='rear')&&!previewKit;
       const box=canvas.getBoundingClientRect();
       ray.setFromCamera({x:2*(e.x-box.left)/box.width-1,y:1-2*(e.y-box.top)/box.height},camera);
       const hit=ray.intersectObjects([...slots.values()].filter(root=>root.visible),true)[0];
       if(!hit)return;
       const block=hit.object.name,part=hit.object.parent.name;
+      if(!cut&&(!part||hit.object.userData.joint)){
+        const k=hit.object.userData.joint?access:doorAt(hit.object.worldToLocal(hit.point.clone()));
+        if(k){opening(k===access?'':k);return;}
+      }
       if(part==='cargo'){
         const point=hit.object.worldToLocal(hit.point.clone());
         const b=placed.find(o=>Math.abs(point.x-o.x)<=o.w/2+.001&&Math.abs(point.y-o.y)<=o.d/2+.001&&
           point.z>=o.z-.001&&point.z<=o.z+o.h+.001);
         if(!b)return;
         if(example){
-          targetBox=b.index;inspect();
+          if(access)inspectCargo(b.index);else{targetBox=b.index;inspect();}
           $('build').textContent='Пример · '+sampleCargo(current).labels[b.index];
         }else if(panel.cargo(b.index)&&compact.matches&&inspecting)togglePreview();
         return;
       }
-      if(cargoMode)return;
+      if(cargoMode||!expanded||!previewKit||!panel)return;
       const [length,,height]=garage[current],{y,z}=hit.point;
       const motor=cut&&Math.abs(hit.point.x)<(current==='rally'?.712:current==='crane'?.396:1.42)&&
         Math.abs(z-presets.roof[4])<(current==='rally'?.451:current==='crane'?.667:1.01)&&y>presets.roof[3]-.46;
@@ -833,13 +955,13 @@
       return q?[(p.x+q.x)/2,(p.y+q.y)/2,Math.max(4,Math.hypot(p.x-q.x,p.y-q.y))]:[p.x,p.y,1];
     }
     canvas.onpointerdown=e=>{
-      if(e.button!==0||pointers.size>=2)return;
+      if(stow.down(e)||e.button!==0||pointers.size>=2)return;
       canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
       tap=!pointers.size&&!e.shiftKey?e:null;
       pointers.set(e.pointerId,e);motion=null;
     };
     canvas.onpointermove=e=>{
-      if(!pointers.has(e.pointerId))return;
+      if(stow.move(e)||!pointers.has(e.pointerId))return;
       if(tap&&Math.hypot(tap.x-e.x,tap.y-e.y)>6)tap=null;
       const [x,y,size]=touch();pointers.set(e.pointerId,e);
       const [u,l,span]=touch(),rate=4/Math.max(355,Math.min(w,h));
@@ -852,11 +974,11 @@
       }else orbit((u-x)*rate,(l-y)*rate*.72);
     };
     canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>{
-      if(pointers.delete(e.pointerId))inspectHit(e);
+      if(!stow.up(e)&&pointers.delete(e.pointerId))inspectHit(e);
     };
-    canvas.ondblclick=()=>focus('all');
+    canvas.ondblclick=()=>{if(!stow.active())focus('all');};
     canvas.addEventListener('wheel',e=>{
-      if(e.ctrlKey||e.metaKey)return;
+      if(stow.active()||e.ctrlKey||e.metaKey)return;
       e.preventDefault();
       orbit(0,0,Math.exp(-clamp(e.deltaY*(e.deltaMode===1?20:1),-225,225)*.00146));
     },{passive:false});
@@ -883,8 +1005,8 @@
     window.addEventListener('pagehide',e=>{
       if(!e.persisted&&!dead){destroy();renderer.forceContextLoss();}
     });
-    resize();setKit();
-    return {setKit,focus,resize,key,destroy,inspect};
+    stow.sync();resize();setKit();
+    return {setKit,focus,resize,key,destroy,inspect,shut,stow};
   }
   // The workshop and its RP actions also work on machines without WebGL.
   // Request the 3D bundles only when the viewer will actually be visible.
@@ -896,7 +1018,7 @@
     try{
       context=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'high-performance'});
       if(!context){fallback();return;}
-      const files=['../room/three.min.js','stage.js?v=h6','wear.js?v=h6','geometry.js?v=h6'];
+      const files=['../room/three.min.js','stage.js?v=h7','wear.js?v=h7','geometry.js?v=h7'];
       await Promise.all(files.map(src=>new Promise((resolve,reject)=>{
         const script=document.createElement('script');
         script.onload=resolve;script.onerror=reject;script.src=src;document.head.appendChild(script);

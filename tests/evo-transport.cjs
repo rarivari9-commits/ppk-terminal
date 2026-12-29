@@ -213,3 +213,40 @@ for(const model of Object.keys(F.bays)){
   assert.ok(F.cargoStats({model,cargo:Array(100).fill(lot('Бочка',24000))}).error);
 }
 console.log('PASS — location, approval, preview, buffers, parts, mass, stacking, all five cargo bays');
+// Real inspection states must provide independently movable meshes on the
+// stock chassis, and leave the old section/exterior lighting maps usable.
+for(const model of Object.keys(F.bays)){
+  for(const access of ['cab','rear','engine']){
+    const b=bake(model,true,'',false,[],access);
+    const moving=b.filter(o=>o.joint);
+    assert.ok(moving.length>1,model+' '+access);
+    assert.ok(moving.length<b.length);
+    for(const {joint,p,n,i} of b){
+      assert.ok(p.every(Number.isFinite)&&n.every(Number.isFinite));
+      assert.ok(i.length%3===0&&i.every(j=>j*3<p.length));
+      if(!joint)continue;
+      assert.ok(['x','y','z'].includes(joint.axis));
+      assert.ok(Math.abs(joint.angle)>.1&&Math.abs(joint.angle)<Math.PI);
+      assert.ok(joint.pivot.length===3&&joint.pivot.every(Number.isFinite));
+    }
+  }
+  const car={model,cargo:[lot('Ящик'),lot('Кейс')]};
+  const moved=F.rearrange(car,0,{bay:0,x:4,y:0,turn:false});
+  assert.ok(!moved.error,moved.error);
+  assert.ok(!car.cargo[0].place);
+  car.cargo=moved.cargo;
+  const stack=F.rearrange(car,1,{bay:0,x:4,y:0,turn:true});
+  assert.ok(!stack.error);
+  car.cargo=stack.cargo;
+  assert.ok(car.cargo[1].place.z>0);
+  assert.ok(F.rearrange(car,0,{bay:0,x:0,y:2,turn:false}).error);
+  assert.ok(F.rearrange(car,1,{bay:0,x:5,y:0,turn:false}).error);
+  assert.ok(F.rearrange(car,1,{bay:0,x:-1,y:0,turn:false}).error);
+  assert.ok(F.rearrange(car,1,{bay:0,x:.3,y:0,turn:false}).error);
+  const reopened=F.cargoStats(JSON.parse(JSON.stringify(car)));
+  assert.equal(reopened.boxes[1].z,stack.box.z);
+  assert.equal(reopened.boxes[1].turn,true);
+  assert.equal(reopened.grams,moved.stats.grams);
+  assert.ok(F.rearrange(car,null).cargo.every(l=>!l.place));
+}
+console.log('PASS — 15 movable assemblies, saved grid coordinates, support and reset');
