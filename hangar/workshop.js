@@ -104,12 +104,12 @@
     function visual(v,part=null){
       inspect.hidden=!togglePreview||!rendered(v?.model);
       if(!v||!rendered(v.model)){preview(null);return;}
-      const spec={...fleet.visual(garage,v.id),model:v.model};
+      const spec={...fleet.visual(garage,v.id),model:v.model,project:!v.id};
       const paint=garage.parts.find(p=>p.vehicle&&p.vehicle===v.id&&p.slot==='paint');
       if(v.model!=='mt07'&&!paint?.visual)spec.paint=null;
       if(part?.slot==='roof')spec.kit=part.vehicle?'none':part.visual||'none';
       if(part?.slot==='paint')spec.paint=(!part.vehicle&&part.visual)||(v.model==='mt07'?'orange':null);
-      preview(spec,(part?'Примерка · ':'')+v.name);
+      preview(spec,(part?'Примерка · ':'')+(v.name||''));
     }
     function location(name){
       const n=el('div',here(name)?'here':'muted');n.append(icon('pin'),el('span','',name));return n;

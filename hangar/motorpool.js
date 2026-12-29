@@ -127,7 +127,7 @@
     $('section').setAttribute('aria-pressed',String(cut));
     $('code').textContent=previewKit&&displayLabel?displayLabel:title[5];
     $('identity').textContent=title[6];
-    $('series').textContent=previewKit?'МОЯ МАШИНА':'АНГАР   /   '+String(Object.keys(garage).indexOf(current)+1).padStart(2,'0');
+    $('series').textContent=previewKit?(previewKit.project?'ПРОЕКТ':'МОЯ МАШИНА'):'АНГАР   /   '+String(Object.keys(garage).indexOf(current)+1).padStart(2,'0');
     const name=previewKit?[window.PPKFleet.paints[previewKit.paint]||'Заводская окраска',mt&&(window.PPKFleet.kits[key]||'Без модуля')].filter(Boolean).join(' · '):'';
     $('build').hidden=!previewKit||studio;
     $('build').textContent=name;
