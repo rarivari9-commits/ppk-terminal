@@ -179,7 +179,7 @@
   function begin(id,target,duration){
     if(!validDisk(id))return;
     if(!frame){
-      const url=new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=48',location.href);
+      const url=new URL(window.PPK_TERMINAL_URL||'terminal/index.html?v=53',location.href);
       connect(url,window.roomGame?.effectsEnabled?.()!==false,true);
       frame.dataset.owner='guest';
     }

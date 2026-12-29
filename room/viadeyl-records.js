@@ -12,7 +12,7 @@
   const disks=Object.create(null), icons=['atlas','industry','bestiary','star','archive','signal'];
   let volumes, version=0, bindings=new Map();
   const themes=Object.freeze({default:'Цвет дискеты',gold:'Золотой',ice:'Светло-голубой',blue:'Голубой',green:'Изумрудный',grey:'Серый',red:'Красный'});
-  const sections=Object.freeze(['Общее','Аванпосты','Перевалочные пункты','Организации','Исследования','Торговля','Бестиарий']);
+  const sections=Object.freeze(['Общее','Аванпосты','Перевалочные пункты','Организации','Исследования','Торговля','Бестиарий','Остров','Конвоирование','Связь','Население','Племена','Искусственные','Сети ББМ','Медицина','Хроники','Животные','Растения']);
   const reserved=Object.freeze(['картотека','справка','помощь','команды','help','очистить','clear','выход','выйти','выйти из терминала','выход из терминала','exit','конвоиры','фракции','локации']);
   const magic='@viadeyl/1 ';
   const clean=s=>typeof s==='string'?s.trim():'';
@@ -112,6 +112,7 @@
       section:clean(data.section)||(command==='монстры'||command==='айсум'?'Исследования':'Общее')
     };
   }
+  const bundledPhotos=new Set(['frau-dert.webp','semuel.webp','tauleria.webp','vaina.webp']);
   function encode(record){
     const special=obj=>({type:'text',text:magic+JSON.stringify(obj)});
     const blocks=[special({type:'meta',...metadata(record.meta,record.command),revision:version})];
@@ -124,10 +125,10 @@
       else if(b.type==='heading')blocks.push(special({type:b.type,text:clean(b.text)}));
       else if(b.type==='link')blocks.push(special({type:b.type,target:clean(b.target),label:clean(b.label)}));
       else if(b.type==='person'||b.type==='file'){
-        const bundled=b.src==='frau-dert.webp';
+        const bundled=bundledPhotos.has(b.src);
         blocks.push(special({type:b.type,name:clean(b.name),role:clean(b.role),text:clean(b.text),
-          lead:b.type==='person'&&b.lead===true,photo:bundled?'frau-dert.webp':!!b.src,
-          ...(bundled?{subject:b.subject==='violet'?'violet':'richard'}:{})}));
+          lead:b.type==='person'&&b.lead===true,photo:bundled?b.src:!!b.src,
+          ...(b.src==='frau-dert.webp'?{subject:b.subject==='violet'?'violet':'richard'}:{})}));
         if(b.src&&!bundled)blocks.push(image({src:b.src,alt:b.name}));
       }else throw Error('Неизвестный блок записи.');
     }
@@ -152,9 +153,9 @@
       else if(type==='link')blocks.push({type,target:clean(info.target),label:clean(info.label)});
       else if(type==='file'||type==='person'){
         const portrait=info.photo===true&&source[i+1]?.type==='image'?source[++i]:null;
-        const bundled=info.photo==='frau-dert.webp';
+        const bundled=bundledPhotos.has(info.photo);
         blocks.push({type,name:clean(info.name),role:clean(info.role),text:clean(info.text),lead:info.lead===true,src:bundled?info.photo:clean(portrait?.src),
-          ...(bundled?{subject:info.subject}:{} )});
+          ...(info.photo==='frau-dert.webp'?{subject:info.subject}:{} )});
       }else blocks.push({...b});
     }
     const set=new Set(meta.disks);

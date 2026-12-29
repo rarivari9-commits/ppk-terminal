@@ -159,31 +159,95 @@
     row.append(element('h2','',text),pin);
     entry.append(row);
   }
-  function showHelp(entry) {
+  function showHelp(entry,query='') {
     entry.dataset.help='yes';
     heading(entry,'Справка','@help');
-    const list=element('dl','catalog');
-    function row(name,description,id){
+    const filter=element('label','catalog-filter'), field=element('input');
+    const count=element('span','catalog-count');
+    count.setAttribute('role','status');
+    field.type='search';field.maxLength=128;field.autocomplete='off';field.spellcheck=false;
+    field.placeholder='Статья, команда, имя';
+    field.setAttribute('aria-label','Поиск на дискете по названию, команде или имени');
+    field.value=query;
+    filter.append(element('span','','Поиск'),field,count);
+    const folders=element('div'), results=element('dl','catalog');
+    const empty=element('p','catalog-empty','На этой дискете совпадений нет.');
+    function row(list,name,description,id){
       const line=element('div','catalog-row'),term=element('dt');
       term.append(id?link(name,id):element('code','typed-command',name));
       line.append(term,element('dd','',description));list.append(line);
     }
     // A location belongs in the short index only if its directory isn't
     // present on this disk, or if the author hasn't linked it from there.
-    const indexed=new Set();
-    for(const name of ['аванпосты','пункты']){
+    const indexed=new Set(), directories=[['аванпосты','Аванпосты'],['пункты','Перевалочные пункты']];
+    if(disk==='atlas')directories.push(['ббм','Сети ББМ']);
+    for(const [name,section] of directories){
       const dir=byCommand.get(name);
       if(!dir||!mounted(dir))continue;
       for(const b of dir.blocks){
-        const section=byId.get(b.target)?.meta.section;
-        if(b.type==='link' && (section==='Аванпосты'||section==='Перевалочные пункты'))indexed.add(b.target);
+        const target=b.type==='link'&&byId.get(b.target);
+        if(target&&target!==dir&&mounted(target)&&target.meta.section===section)indexed.add(target.id);
       }
     }
-    for(const r of records)if(!indexed.has(r.id))row(r.command,r.description,r.id);
-    row('очистить','Очистить экран');
-    row('выход','Отодвинуться от терминала');
-    entry.append(list);
+    const groups=new Map();
+    for(const r of records){
+      if(indexed.has(r.id))continue;
+      let section=r.meta.section;
+      // Older atlas entries predate the author's sections.
+      if(disk==='atlas'&&section==='Общее'){
+        if(['мир','аванпосты','пункты','карта','опасности'].includes(r.command))section='Остров и дороги';
+        if(['конвои','объединение','нефтяная вышка'].includes(r.command))section='Конвои и «Объединение»';
+        if(['кус','evo-5'].includes(r.command))section='Устройства';
+      }
+      if(!groups.has(section))groups.set(section,[]);
+      groups.get(section).push(r);
+    }
+    // Put the current medium's starting point first; section labels remain editable.
+    const preferred=['Остров','Торговля','Бестиарий','Население','Сети ББМ','Медицина','Хроники'][R.volumes.findIndex(v=>v.id===disk)];
+    const order=[...groups].sort(([a],[b])=>Number(b===preferred)-Number(a===preferred));
+    for(const [section,items] of order){
+      const list=element('dl','catalog');
+      for(const r of items)row(list,r.command,r.description||r.title,r.id);
+      const short=records.length-indexed.size<=3;
+      if(short&&groups.size===1&&section==='Общее'){folders.append(list);continue;}
+      const folder=element('details','catalog-folder'), title=element('summary','',section);
+      title.append(element('span','catalog-count',items.length));
+      folder.open=short||groups.size===1||section==='Остров и дороги'||(section===preferred&&items.length<=5);
+      folder.append(title,list);folders.append(folder);
+    }
+    const commands=element('dl','catalog catalog-tools');
+    row(commands,'очистить','Очистить экран');
+    row(commands,'выход','Отодвинуться от терминала');
+    folders.append(commands);
+    entry.append(filter,folders,results,empty);
 
+    // Search mounted, published headings only, including the locations inside
+    // directories. A dossier result opens its parent through normal navigation.
+    function filterRows(){
+      const q=R.norm(field.value);
+      folders.hidden=!!q;results.hidden=!q;
+      results.replaceChildren();
+      if(q)for(const r of records){
+        const hit=r.blocks.find(b=>(b.type==='person'||b.type==='file')&&R.norm(b.name).includes(q));
+        if(!hit&&![r.command,r.title,...r.meta.aliases].some(s=>R.norm(s).includes(q)))continue;
+        row(results,r.command,hit?.name||r.title,r.id);
+        if(hit)results.lastChild.querySelector('[data-page]').dataset.attachment=hit.name;
+      }
+      count.textContent=q?String(results.childElementCount):'';
+      empty.hidden=!q||!!results.childElementCount;
+      queueColor();
+    }
+    field.addEventListener('input',filterRows);
+    field.addEventListener('keydown',e=>{
+      if(e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+      if(e.key==='Escape'&&field.value){e.preventDefault();field.value='';filterRows();return;}
+      if(!['ArrowDown','Enter'].includes(e.key))return;
+      e.preventDefault();
+      const first=results.querySelector('[data-page]');
+      if(first&&e.key==='Enter'&&results.childElementCount===1)first.click();
+      else (first||folders.querySelector('summary,[data-page]'))?.focus();
+    });
+    filterRows();
   }
   function showPicture(entry, block, record, first) {
     const src = window.PPKPictures.archiveURL(block.src);
@@ -401,7 +465,11 @@
     for(const entry of output.children){
       const log=entry.querySelector('.logline');
       const id=entry.dataset.record||entry.dataset.locked;
-      if(entry.dataset.help){entry.replaceChildren(log);showHelp(entry);}
+      if(entry.dataset.help){
+        const field=entry.querySelector('.catalog-filter input'), focused=field===document.activeElement;
+        entry.replaceChildren(log);showHelp(entry,field.value);
+        if(focused)entry.querySelector('.catalog-filter input').focus({preventScroll:true});
+      }
       if(!id)continue;
       const record=byId.get(id);
       if(!record||!mounted(record)){
@@ -466,12 +534,14 @@
       sound?.confirm();clear();
       $('response-status').textContent='Экран очищен.';focusInput();return;
     }
-    const record=byCommand.get(command), known=command==='справка'||record;
+    const record=byCommand.get(command);
+    const query=!record&&/^справка\s+(.+)/iu.exec(value)?.[1];
+    const known=command==='справка'||record||query;
     const entry=element('section','entry');
     entry.append(element('div','logline',value));
     if(known){
       sound?.confirm();
-      if(!record)showHelp(entry);else if(mounted(record))showRecord(entry,record);else unavailable(entry,record);
+      if(!record)showHelp(entry,query);else if(mounted(record))showRecord(entry,record);else unavailable(entry,record);
     }else{
       sound?.error();
       const error=element('p','','Команда не распознана. ');
@@ -501,7 +571,7 @@
   }
   document.addEventListener('keydown',e=>{
     if(e.key!=='ArrowDown'||e.repeat||e.defaultPrevented||e.isComposing||e.altKey||e.shiftKey||e.metaKey||e.ctrlKey)return;
-    if(!canStepAway()||input.value||historyIndex<history.length)return;
+    if(e.target.closest?.('[data-help]')||!canStepAway()||input.value||historyIndex<history.length)return;
     e.preventDefault();leave();
   },true);
   let pair=null;
@@ -541,7 +611,18 @@
   });
   document.addEventListener('click',event=>{
     const item=event.target.closest('[data-page]');
-    if(item)navigate(item.dataset.page);
+    if(item){
+      navigate(item.dataset.page);
+      const name=item.dataset.attachment;
+      if(name&&reader.open&&trail.at(-1)?.id===item.dataset.page){
+        const button=[...pages.querySelectorAll('.vld-person,.vld-file')].find(el=>el.querySelector('.vld-name')?.textContent===name);
+        if(button){
+          button.scrollIntoView({block:'center'});
+          button.focus({preventScroll:true});
+          button.click();
+        }
+      }
+    }
     // A dossier can be opened from another entry in the same viewport.
     // Keep its source colour until the native dialog closes.
     if(event.target.closest('.vld-person,.vld-file')){

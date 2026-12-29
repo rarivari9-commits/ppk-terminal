@@ -45,7 +45,7 @@
     seen.add(src);queue.push(src);pump();
   }
   function archiveURL(src) {
-    if(/^(?:archive-(?:map|mosaic)|world-0[2-8]|frau-dert)\.webp$/.test(src))
+    if(/^(?:archive-(?:map|mosaic)|world-0[2-8]|frau-dert|semuel|tauleria|vaina)\.webp$/.test(src))
       return window.PPK_TERMINAL_ASSETS?.[src] || here('media/'+src);
     try {
       const url=new URL(src);

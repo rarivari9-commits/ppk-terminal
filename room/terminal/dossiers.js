@@ -208,6 +208,10 @@
       zoom = null;
       if (src) {
         const frame = button('vld-photo');
+        if (person) {
+          frame.classList.add('vld-portrait');
+          if (item.src==='frau-dert.webp') frame.dataset.sitter=item.subject==='violet'?'violet':'richard';
+        }
         const image = photo(item, src, true);
         const magnifier = node('span', 'vld-magnifier');
         frame.append(image, magnifier);
