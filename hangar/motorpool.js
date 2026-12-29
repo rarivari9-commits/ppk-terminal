@@ -16,8 +16,8 @@
     crane:[10.19,3.54,4.05,0xe4e6e5,0x737680,'Тягач с краном','8 × 8'],
     scout:[8.23,3.33,3.3,0x82838a,0x686a72,'Бронемашина','8 × 8'],
     apc:[8.23,3.38,3.55,0x95999d,0x757980,'Бронетранспортёр','8 × 8'],
-    rally:[4.25,2.14,2.15,0xf2f1e9,0x9c2338,'Ралли','4 × 4'],
-    mt07:[11.38,4.83,5.86,0xea681b,0xdfd4b8,'МТ-07','Гусеничный вездеход']
+    rally:[4.25,2.14,2.15,0xf2f1e9,0x9c2338,'Внедорожник','4 × 4'],
+    mt07:[11.38,4.83,5.86,0xea681b,0xdfd4b8,'МТ-07','Гусеницы']
   };
   const id=location.hash.slice(1);
   let current=Object.hasOwn(garage,id)?id:Object.hasOwn(variants,id)||id==='none'?'mt07':'crane';
@@ -36,11 +36,12 @@
   let panel=null,owner=null,dispatch=null,expanded=false,sessionKey,inspecting=false;
   let previewKit=null,lastDemo=selected,sleeping=false;
   function preview(spec,label=''){
+    const lastRoof=previewKit?.parts.roof;
     previewKit=spec;
     main.classList.toggle('private-view',!!spec);
     displayLabel=label;
     const type=spec?.model||chosen;
-    if(current!==type)cut=false;
+    if(current!==type||spec?.parts.roof!==lastRoof)cut=false;
     current=type;
     select(spec?.kit||lastDemo);
   }
@@ -81,7 +82,7 @@
     if(compact.matches)host.querySelector('.ws-exit')?.focus({preventScroll:true});
   }
   open.onclick=()=>{
-    if(!dispatch&&window===parent&&location.protocol!=='file:'){location.href='../evo-5/?v=h1#garage';return;}
+    if(!dispatch&&window===parent&&location.protocol!=='file:'){location.href='../evo-5/?v=h3#garage';return;}
     if(inspecting)togglePreview();else show();
   };
   if(parent===window&&location.protocol!=='file:'){
@@ -96,7 +97,7 @@
       expanded=inspecting=false;preview(null);
     }
     const resume=sleeping;
-    sleeping=false;owner=character;dispatch=send;if(resume)view?.setKit();
+    sleeping=false;owner=character;dispatch=send;if(resume){view?.setKit();view?.resize();}
     if(!training)$('tips').hidden=true;
     if((first||switched)&&owner&&(owner.garage?.enabled||owner.garage?.vehicles?.length)){
       show();
@@ -110,16 +111,72 @@
     suspend(){sleeping=true;layout();if(previewKit)preview(null);}
   });
 
+  const F=window.PPKFleet,query=new URLSearchParams(location.search);
+  const fitting={},list=Object.keys(garage);
+  const demo=()=>fitting[current]??={parts:{},paint:null};
+  const slotFor=key=>Object.keys(F.visuals).find(slot=>Object.hasOwn(F.visuals[slot],key));
+  function fold(on){
+    $('attachments').hidden=!on;
+    $('fit').setAttribute('aria-expanded',String(on));
+    $('tips').hidden=true;
+    view?.resize();
+  }
+  function menu(on){
+    $('fleet').hidden=!on;
+    $('picker').setAttribute('aria-expanded',String(on));
+  }
+  const part=query.get('part'),slot=slotFor(part);
+  if(slot&&slot!=='paint'&&!Object.hasOwn(F.kits,part)){
+    demo().parts[slot]=part;
+    if(slot==='roof')selected=lastDemo='none';
+  }
+  if(Object.hasOwn(palette,query.get('paint')))demo().paint=query.get('paint');
+  $('fit').onclick=()=>fold($('attachments').hidden);
+  $('fold').onclick=()=>fold(false);
+  $('strip').onclick=()=>{delete fitting[current];select(current==='mt07'?lastDemo='none':selected);};
+  $('picker').onclick=()=>menu($('fleet').hidden);
+  document.addEventListener('pointerdown',e=>{if(!e.target.closest('.selector'))menu(false);});
+  for(const [key,name] of Object.entries({stock:'Заводская окраска',...F.paints})){
+    const b=document.createElement('button');
+    b.dataset.paint=key;b.setAttribute('aria-label',name);b.title=name;
+    if(palette[key])b.style.setProperty('--paint','#'+palette[key][0].toString(16).padStart(6,'0'));
+    b.onclick=()=>{demo().paint=key==='stock'?null:key;select(selected);};
+    $('paints').appendChild(b);
+  }
+  for(const b of buttons('part')){
+    const name=b.dataset.part,slot=slotFor(name);
+    b.title=F.visuals[slot][name];
+    b.onclick=()=>{
+      if(previewKit||studio)return;
+      const parts=demo().parts;
+      if(parts[slot])delete parts[slot];else parts[slot]=name;
+      if(slot==='roof'&&current==='mt07')lastDemo=selected='none';
+      if(slot==='roof'&&cut)cut=false;
+      select(selected);
+    };
+  }
+  $('prev').onclick=()=>changeVehicle(list[(list.indexOf(current)+list.length-1)%list.length]);
+  $('next').onclick=()=>changeVehicle(list[(list.indexOf(current)+1)%list.length]);
   function changeVehicle(key){
     if(!Object.hasOwn(garage,key)||previewKit)return;
     chosen=current=key;cut=false;
-    try{history.replaceState(null,'','#'+key);}catch{}
+    try{history.replaceState(null,'',location.pathname+(query.has('training')?'?training=1':'')+'#'+key);}catch{}
     select(lastDemo);
   }
   function select(key){
     selected=key;
-    const title=garage[current],mt=current==='mt07';
-    pressed('type',key);pressed('model',current);
+    const title=garage[current],mt=current==='mt07',spec=previewKit||demo();
+    menu(false);
+    if((previewKit||studio)&&!$('attachments').hidden)fold(false);
+    $('picker').disabled=!!previewKit;
+    pressed('type',spec.parts.roof?'':key);pressed('model',current);pressed('paint',spec.paint||'stock');
+    for(const b of buttons('part')){
+      const k=b.dataset.part;
+      if(k==='chains')b.textContent=mt?'Грунтозацепы':'Цепи';
+      b.setAttribute('aria-pressed',String(Object.values(spec.parts).includes(k)));
+    }
+    const count=Object.keys(spec.parts).length+Number(!!spec.paint);
+    $('count').textContent=count?String(count):'';
     $('kits').hidden=!mt||!!previewKit;
     $('section').hidden=!['apc','scout','crane'].includes(current);
     $('section').textContent=cut?'Собрать':'Разрез';
@@ -127,17 +184,22 @@
     $('section').setAttribute('aria-pressed',String(cut));
     $('code').textContent=previewKit&&displayLabel?displayLabel:title[5];
     $('identity').textContent=title[6];
-    $('series').textContent=previewKit?(previewKit.project?'ПРОЕКТ':'МОЯ МАШИНА'):'АНГАР   /   '+String(Object.keys(garage).indexOf(current)+1).padStart(2,'0');
-    const name=previewKit?[window.PPKFleet.paints[previewKit.paint]||'Заводская окраска',mt&&(window.PPKFleet.kits[key]||'Без модуля')].filter(Boolean).join(' · '):'';
+    $('series').textContent=previewKit?(previewKit.project?'ПРОЕКТ':'МОЯ МАШИНА'):'АНГАР  /  '+String(list.indexOf(current)+1).padStart(2,'0')+' ИЗ 05';
+    document.querySelector('.credit').hidden=mt;
+    const details=Object.entries(spec.parts).map(([s,k])=>F.visuals[s][k]);
     $('build').hidden=!previewKit||studio;
-    $('build').textContent=name;
-    $('caption').textContent=previewKit?'Образец · цвет на снимке фиксирован':(cut?'Внутреннее устройство':mt?variants[key]?.[2]||'Свободная крыша':title[6]);
+    $('build').textContent=[F.paints[spec.paint]||'Заводская окраска',mt&&F.kits[key],...details].filter(Boolean).join(' · ');
+    $('caption').hidden=!studio;
+    $('caption').textContent=(previewKit||count)?'Фото образца · цвет и навесные детали не показаны':(cut?'Внутреннее устройство':mt?variants[key]?.[2]||'Свободная крыша':title[6]);
     photo.alt=title[5]+' · '+$('caption').textContent;
-    if(studio)photo.src=(mt?'mt07-'+key:current+(cut?'-cut':''))+'.webp?v=h1';
+    if(studio)photo.src=stillURL();
     if(!studio&&!sleeping)view?.setKit();
   }
   for(const b of buttons('model'))b.onclick=()=>changeVehicle(b.dataset.model);
   $('section').onclick=()=>{cut=!cut;select(selected);};
+  function stillURL(){
+    return (current==='mt07'?'mt07-'+selected:current+(cut?'-cut':''))+'.webp?v=h3';
+  }
   function mode(still){
     studio=still;
     main.classList.toggle('studio',still);
@@ -153,7 +215,7 @@
   }
   photo.onerror=()=>{$('boot').hidden=false;$('boot').textContent='Изображение недоступно';};
   photo.onload=()=>{$('boot').hidden=true;};
-  for(const b of buttons('type'))b.onclick=()=>select(lastDemo=b.dataset.type);
+  for(const b of buttons('type'))b.onclick=()=>{delete demo().parts.roof;select(lastDemo=b.dataset.type);};
   for(const b of buttons('mode'))b.onclick=()=>mode(b.dataset.mode==='photo');
   for(const b of buttons('look'))b.onclick=()=>view?.focus(b.dataset.look);
   $('full').hidden=!document.fullscreenEnabled;
@@ -168,6 +230,8 @@
     $('full').setAttribute('aria-label',label);$('full').title=label;
   });
   document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!$('fleet').hidden){menu(false);$('picker').focus();return;}
+    if(e.key==='Escape'&&!$('attachments').hidden){fold(false);$('fit').focus();return;}
     if(e.key==='Escape'&&!document.fullscreenElement&&expanded){
       e.preventDefault();
       if(compact.matches&&inspecting)togglePreview();
@@ -179,7 +243,7 @@
       parent.postMessage('ppk:garage:back',location.origin==='null'?'*':location.origin);
     if(!studio&&view&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&view.key(e.key))e.preventDefault();
   });
-  if(new URLSearchParams(location.search).has('training'))$('tips').hidden=false;
+  if(query.has('training'))$('tips').hidden=false;
   // A small HDR studio. The strips and overhead panels reflect in the glazing.
   function environment(T){
     const w=256,h=128,a=new Float32Array(w*h*4);
@@ -262,83 +326,40 @@
             vec3 speck=texture2D(patina,coords*1.281).bgr;
             float dirt=wear*clamp(0.39*dust.x+0.32*dust.y+0.27*speck.y-0.31,0.,.59);
             float chips=wear*smoothstep(.727,.87,.61*speck.x+.39*dust.b);
-            float mud=wear*(1.-smoothstep(.0,1.96,vMetal.z))*(.04+smoothstep(.42,.82,dust.x)*.50);
+            float spray=smoothstep(.35,.76,dust.x*.63+speck.g*.37);
+            float mud=wear*(1.-smoothstep(.12,1.68+speck.r*.48,vMetal.z))*(.054+spray*.49);
+            float salt=wear*spray*(1.-smoothstep(.1,1.4,vMetal.z))*smoothstep(.55,.75,speck.r);
             diffuseColor.rgb*=1.-dirt*vec3(.79,1.,1.16);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.074,.05,.033),mud);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.04,.035,.029),chips);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.29,.268,.227),salt*.32);
           `).replace('#include <roughnessmap_fragment>',`
             #include <roughnessmap_fragment>
             roughnessFactor=clamp(roughnessFactor+(dust.y-.42)*.19*wear+mud*.42+chips*.12,.07,1.);
           `).replace('#include <opaque_fragment>',`
             if(glazing>.5){
               vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-              float sky=smoothstep(-.30,.64,reflected.y);
-              float panel=abs(reflected.x+reflected.z*.37-.1);
-              float gleam=(1.-smoothstep(.15,.43,panel))*smoothstep(-.48,.65,reflected.y);
-              float band=smoothstep(.22,.31,reflected.y)*(1.-smoothstep(.59,.66,reflected.y));
-              float polar=1.-smoothstep(.04,.23,abs(fract((reflected.x+reflected.z*.447)*1.81)-.5));
-              vec3 reflectedSky=vec3(.017,.041,.061)*(.19+.93*sky)+vec3(.105,.18,.23)*gleam;
-              reflectedSky+=vec3(.116,.154,.179)*band*(.28+polar*.73);
-              outgoingLight+=reflectedSky*(.934+dust.y*.132)*(.76+vColor.r*.24);
+              // Project the rows of hanging fixtures and the far wall
+              // onto the actual pane, with a tighter highlight at grazing angles.
+              vec3 at=vec3(vMetal.x,vMetal.z,-vMetal.y);
+              vec3 ceiling=at+reflected*(14.95-at.y)/max(.06,reflected.y);
+              vec2 lattice=abs(fract(ceiling.xz/vec2(8.,6.)+.5)-.5);
+              float tube=(1.-smoothstep(.012,.066,lattice.y))*(1.-smoothstep(.23,.275,lattice.x));
+              float panel=1.-smoothstep(.0,.32,lattice.y);
+              float sky=smoothstep(-.24,.49,reflected.y);
+              float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+              vec3 reflectedSky=vec3(.013,.031,.042)*(.34+sky*.77);
+              reflectedSky+=vec3(.21,.32,.4)*(tube+panel*.16)*smoothstep(.12,.55,reflected.y);
+              float rib=abs(fract((reflected.x+reflected.z)*10.+vMetal.y*.24)-.5);
+              reflectedSky+=vec3(.04,.073,.095)*(1.-smoothstep(.015,.23,rib))*(1.-sky);
+              outgoingLight=outgoingLight/(1.+outgoingLight*10.)*.56+
+                reflectedSky*(.69+dust.y*.3+edge)*(.55+vColor.r*.45);
             }
             #include <opaque_fragment>
           `);
       };
     }
     return mats;
-  }
-  // Paint graphics live on fitted faces, in local vehicle coordinates.
-  function livery(T,mats){
-    const labels={
-      sideMark:[.854,.609,-.176,.896,700,500],
-      tailMark:[.504,.151,1.365,1.14,550,165],
-      quarterMark:[.634,.365,1.272,1.61,500,288],
-      hoodMark:[1.052,.796,0,-1.284,768,582],
-      windMark:[1.201,.085,0,1.611+Math.cos(.615)*.33+Math.sin(.615)*.053,1024,73]
-    };
-    const black='#0d151c',white='#fffef5',red='#bc122b',gold='#ffd352';
-    for(const [name,[width,height,dx,dy,w,h]] of Object.entries(labels)){
-      const plane=document.createElement('canvas'),ctx=plane.getContext('2d');
-      plane.width=w;plane.height=h;
-      const rect=(color,x,y,a,b)=>{ctx.fillStyle=color;ctx.fillRect(x*w,y*h,a*w,b*h);};
-      const type=(text,x,y,size,color,max=.95,slant='')=>{
-        ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;
-        ctx.font=slant+' 900 '+Math.round(size*h)+'px Arial, sans-serif';
-        ctx.fillText(text,x*w,y*h,w*max);
-      };
-      if(name==='sideMark'){
-        rect(black,.026,.076,.943,.65);rect(white,.033,.086,.929,.63);
-        rect(black,.045,.099,.31,.601);rect(red,.046,.1,.309,.114);
-        type('R A L L Y',.20,.163,.08,white,.28);type('1',.19,.485,.48,white,.28,'italic');
-        type('YOTSUBA',.663,.264,.217,black,.548,'italic');
-        rect(red,.388,.387,.536,.027);
-        type('M O T O R S',.655,.50,.1,red,.515);type('4WD   /   HARDTOP',.657,.627,.067,black,.53);
-        type('P U M I L A',.515,.857,.175,black,.79,'italic');
-      }else if(name==='hoodMark'){
-        type('YOTSUBA',.5,.75,.202,black,.94,'italic');
-        type('M O T O R S',.5,.914,.094,red,.74);
-        rect(red,.275,.047,.45,.071);rect(black,.275,.118,.45,.413);
-        type('R A L L Y',.5,.088,.054,white,.35);type('1',.488,.35,.404,white,.3,'italic');
-      }else if(name==='quarterMark'){
-        type('Nikko',.5,.51,.55,gold,.93,'italic');
-        type('MOTOR SPORT',.5,.841,.128,white,.82);
-      }else if(name==='tailMark'){
-        rect(white,.01,.03,.98,.94);type('OMK',.25,.515,.69,black,.44,'italic');type('PIA',.756,.515,.71,red,.432);
-      }else type('Y O T S U B A    M O T O R S',.5,.538,.83,white,.985,'italic');
-      const map=new T.CanvasTexture(plane);
-      map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
-      const material=mats[name]=new T.MeshStandardMaterial({map,alphaTest:.42,roughness:.48,metalness:.07,side:T.DoubleSide});
-      material.userData.uv=p=>{
-        const uv=[];
-        for(let i=0;i<p.length;i+=3){
-          const x=p[i],y=p[i+1],z=p[i+2];
-          if(name==='windMark')uv.push(.5+x/width,.5+(z-dy)/(.817*height));
-          else if(name==='hoodMark')uv.push(.5+x/width,.5+(y-dy)/height);
-          else uv.push(.5+Math.sign(x)*(y-dx)/width,.5+(z-dy)/height);
-        }
-        return new T.Float32BufferAttribute(uv,2);
-      };
-    }
   }
   function contact(T,type,spec){
     const plane=document.createElement('canvas');plane.width=384;plane.height=768;
@@ -371,64 +392,102 @@
     renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate=false;
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.35,150);
-    const tex=weather(T),mats=finishes(T,tex),groups={};
+    const tex=weather(T),mats=finishes(T,tex);
     scene.environment=environment(T);
     const hall=window.PPKHangar(T,scene,tex);
-    livery(T,mats);
-    let primary=null,lights=true;
-    const parked=new Map();
-    function populate(type,low=false,inside=false){
-      const car=new T.Group();
-      car.userData.model=type;
-      const paint=garage[type].slice(3,5);
-      const subset={};
-      const finishes=low?{...mats}:mats;
-      if(low){
-        for(const [j,key] of ['paint','ivory','lamp','amber','red','mark'].entries()){
-          const src=mats[key],mat=finishes[key]=src.clone();
-          mat.onBeforeCompile=src.onBeforeCompile;
-          if(j<2)mat.color.setHex(paint[j]);
-          if(key==='mark')mat.color.setHex(0xede0c3);
-          if(key==='lamp')mat.color.setHex(0xa6b2ac);
-          mat.emissiveIntensity=0;
-        }
+    let primary=null,lights=true,worker,dead=false;
+    // Keep at most one build in flight. While it runs, replace the next
+    // request with the latest selection instead of queueing obsolete models.
+    let wanted=null,busy=false,body=null,loaded='',ready=false;
+    const slots=new Map();
+    function build(data){
+      if(location.protocol==='file:'||!window.Worker)return window.PPKGeometry.request(data);
+      return new Promise((resolve,reject)=>{
+        worker??=new Worker('geometry.js?v=h3');
+        worker.onmessage=e=>e.data.error?reject(Error(e.data.error)):resolve(e.data.result);
+        worker.onerror=reject;worker.postMessage(data);
+      }).catch(e=>{
+        if(dead)throw e;
+        worker?.terminate();worker=null;
+        return window.PPKGeometry.request(data);
+      });
+    }
+    function add(key,batches){
+      const group=new T.Group();
+      group.rotation.x=-Math.PI*.5;group.name=key;
+      for(const {group:name,m,p,n,i,color} of batches){
+        const geo=new T.BufferGeometry();
+        geo.setAttribute('position',new T.BufferAttribute(p,3));
+        geo.setAttribute('normal',new T.BufferAttribute(n,3));
+        geo.setAttribute('color',new T.BufferAttribute(color,3,true));
+        geo.setIndex(new T.BufferAttribute(i,1));
+        if(!mats[m])throw Error('Материал '+m);
+        const mesh=new T.Mesh(geo,mats[m]);
+        mesh.name=name;mesh.castShadow=mesh.receiveShadow=key!=='low';
+        group.add(mesh);
       }
-      for(const {group,m,p,n,i,color} of window.PPKFloormodel(type,low,inside)){
-        if(!subset[group]){
-          const root=subset[group]=new T.Group();
-          root.name=group;root.rotation.x=-Math.PI*.5;car.add(root);
-          if(!low)groups[group]=root;
-        }
-        const geo=new T.BufferGeometry(),mat=finishes[m];
-        geo.setAttribute('position',new T.Float32BufferAttribute(p,3));
-        geo.setAttribute('normal',new T.Float32BufferAttribute(n,3));
-        geo.setAttribute('color',new T.Uint8BufferAttribute(color,3,true));
-        if(mat.userData.uv)geo.setAttribute('uv',mat.userData.uv(p));
-        geo.setIndex(i);
-        const mesh=new T.Mesh(geo,mat);
-        mesh.castShadow=!low;mesh.receiveShadow=!low;subset[group].add(mesh);
-      }
-      const shade=contact(T,type,garage[type]);
-      car.userData.shade=shade;car.add(shade);
-      scene.add(car);return car;
+      group.visible=key!=='low';primary.add(group);slots.set(key,group);
+    }
+    function drop(key){
+      const root=slots.get(key);
+      if(root){root.removeFromParent();root.traverse(o=>o.geometry?.dispose());slots.delete(key);}
     }
     function clearPrimary(){
+      for(const key of slots.keys())drop(key);
       if(!primary)return;
       scene.remove(primary);
-      primary.traverse(obj=>obj.geometry?.dispose());
-      const m=primary.userData.shade.material;
-      m.map.dispose();m.dispose();
-      for(const k of Object.keys(groups))delete groups[k];
+      const shade=primary.userData.shade;
+      shade.geometry.dispose();shade.material.map.dispose();shade.material.dispose();
       primary=null;
     }
-    function parkOthers(){
-      let i=0;
-      for(const k of Object.keys(garage)){
-        if(k===current){if(parked.has(k))parked.get(k).visible=false;continue;}
-        if(!parked.has(k))parked.set(k,populate(k,true));
-        const [x,z,yaw]=hall.spots[i++],car=parked.get(k);
-        car.visible=true;car.position.set(x,0,z);car.rotation.y=yaw;
-      }
+    async function assemble(){
+      if(busy||dead)return;
+      busy=true;
+      try{
+        while(wanted&&!dead){
+          const job=wanted;wanted=null;
+          const {id,inside,keys,token,paintKey,kit,shape}=job;
+          const changed=body!==shape;
+          const addKeys=keys.filter(key=>changed||!slots.has(key));
+          const result=addKeys.length?await build({id,cut:inside,keys:addKeys}):{};
+          if(dead)return;
+          if(wanted)continue;
+          if(changed){
+            clearPrimary();primary=new T.Group();scene.add(primary);
+            const shade=contact(T,id,garage[id]);
+            primary.userData.shade=shade;primary.add(shade);
+          }
+          let shadows=changed;
+          for(const k of slots.keys())if(!keys.includes(k)){drop(k);shadows=true;}
+          for(const k of addKeys){add(k,result[k]);shadows=true;}
+          for(const node of slots.values())node.position.y=window.PPKGeometry.groundOffset(id,keys.includes('chains'));
+          const base=id==='mt07'?variants[kit]||palette.orange:garage[id].slice(3,5);
+          const [paint,ivory]=palette[paintKey]||base;
+          mats.paint.color.setHex(paint);mats.ivory.color.setHex(ivory);
+          hall.lightScale.value=garage[id][0]/11.38;
+          presets=cameras();
+          if(changed||id==='mt07'&&buttons('look')[0].getAttribute('aria-pressed')==='true'){
+            v=presets[inside?'cut':'all'].slice();motion=null;pressed('look','all');
+          }
+          loaded=token;body=shape;ready=true;
+          if(shadows)renderer.shadowMap.needsUpdate=true;
+          draw();
+        }
+      }catch(err){
+        if(!dead){console.warn('Ангар • модель недоступна',err);fallback();}
+      }finally{busy=false;}
+    }
+    function setKit(){
+      const spec=previewKit||demo(),shape=current+(cut?'-cut':'');
+      const keys=['',...Object.values(spec.parts)];
+      if(current==='mt07'&&Object.hasOwn(variants,selected))keys.push(selected);
+      keys.push('low');
+      const token=[shape,...keys,spec.paint||'factory'].join('/');
+      if(loaded===token&&!busy){if(!ready||canvas.style.visibility==='hidden'){ready=true;draw();}return;}
+      if(body!==shape){$('boot').hidden=false;canvas.style.visibility='hidden';}
+      ready=false;
+      wanted={shape,id:current,inside:cut,kit:selected,keys,token,paintKey:spec.paint};
+      assemble();
     }
     function cameras(){
       const [l,w,t]=garage[current],isMT=current==='mt07',mini=current==='rally';
@@ -443,11 +502,16 @@
       };
     }
     let presets=cameras();
-    let v=presets.all.slice(),motion=null,raf=0,w=1,h=1,dead=false;
+    let v=presets.all.slice(),motion=null,raf=0,w=1,h=1;
     // Do not queue camera flights behind an unfinished frame on a slow GPU.
     const gl=renderer.getContext();
-    let pending=null,slow=false,submitted=0,metres=.01;
-    const visible=()=>!document.hidden&&!studio&&!sleeping&&!dead&&!document.body.classList.contains('covered');
+    let pending=null,slow=false,submitted=0,metres=.01,ratio=1,coast=0,settle=0;
+    function interactive(){
+      coast=performance.now()+155;
+      clearTimeout(settle);
+      settle=setTimeout(()=>{coast=0;draw();},165);
+    }
+    const visible=()=>ready&&!document.hidden&&!studio&&!sleeping&&!dead&&!document.body.classList.contains('covered');
     const draw=()=>{if(!raf&&visible())raf=requestAnimationFrame(frame);};
     function frame(t){
       raf=0;if(!visible())return;
@@ -463,13 +527,26 @@
         v=from.map((q,i)=>q+(to[i]-q)*s*s*(3-2*s));
         if(s<1)draw();else motion=null;
       }
+      const moving=!!motion||coast>performance.now();
+      const proxy=slots.get('low'),quick=moving&&!renderer.shadowMap.needsUpdate;
+      hall.detail(!quick);
+      if(proxy){
+        proxy.visible=quick;
+        slots.get('').visible=!quick;
+      }
+      const density=quick?Math.min(ratio,slow?.62:1,Math.sqrt(1000000/(w*h))):ratio;
+      if(canvas.width!==Math.floor(w*density)||canvas.height!==Math.floor(h*density))
+        renderer.setSize(Math.floor(w*density),Math.floor(h*density),false);
       const [az,el,x,y,z,zoom]=v,a=Math.sin(az),b=Math.cos(az),c=Math.cos(el),d=Math.sin(el);
       const [len,width,tall]=garage[current],isMT=current==='mt07';
       const portrait=w/h<.82,front=Math.abs(b),side=Math.abs(a);
       const bodyH=isMT?(selected==='survey'?7.26:selected==='service'?6.62:selected==='none'?4.78:5.86):tall;
       const breadth=Math.max(len*.814,side*len+front*width);
       const span=(bodyH*c+(front*len+side*width)*d)*1.066;
-      const reserved=portrait?.58:h<466?.59:.70;
+      const footer=document.querySelector('footer').getBoundingClientRect();
+      const top=document.querySelector('header').getBoundingClientRect().bottom;
+      const bottom=footer.top-(w<=650&&$('attachments').hidden?51:0);
+      const reserved=Math.min(.753,Math.max(.32,(bottom-top-14)/h));
       let height=Math.max(span/reserved,breadth/((portrait?.875:.743)*w/h),len*.873)/zoom;
       const reach=Math.min(17.16,Math.max(7.7,len*1.516));
       let distance=Math.min(reach,(13.62-y)/Math.max(.001,d));
@@ -480,11 +557,14 @@
       metres=height/h;
       camera.position.set(x+distance*c*a,Math.max(.31,y+distance*d),z+distance*c*b);
       camera.lookAt(x,y,z);
-      const lift=portrait?0:h<460?0:Math.min(h*.008,8);
+      const lift=(h-bottom-top)*.5;
       camera.setViewOffset(w,h,0,lift,w,h);
       camera.updateProjectionMatrix();
       submitted=performance.now();
       renderer.render(scene,camera);
+      canvas.style.visibility='visible';
+      canvas.dataset.rendered=loaded;
+      canvas.dataset.detail=quick?'motion':'full';
       if(performance.now()-submitted>160)slow=true;
       if(gl.fenceSync){pending=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();}
       $('boot').hidden=true;
@@ -493,32 +573,8 @@
       if(dead||studio)return;
       const r=main.getBoundingClientRect();
       w=Math.max(1,r.width);h=Math.max(1,r.height);
-      const ratio=Math.min(window.devicePixelRatio||1,2.25);
-      if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
-      if(canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio))renderer.setSize(w,h,false);
+      ratio=Math.min(window.devicePixelRatio||1,2,Math.sqrt(3200000/(w*h)));
       draw();
-    }
-    let loadedKit=null,loadedBody=null;
-    function setKit(){
-      const paintKey=previewKit?.paint;
-      const body=current+String(cut),next=body+selected+'-'+(paintKey||'stock');
-      if(loadedKit===next)return;
-      const changed=loadedBody!==body;
-      if(changed){
-        clearPrimary();primary=populate(current,false,cut);parkOthers();
-      }
-      const base=current==='mt07'?variants[selected]||palette.orange:garage[current].slice(3,5);
-      const [paint,ivory]=palette[paintKey]||base;
-      if(current==='mt07')for(const key of Object.keys(variants))groups[key].visible=key===selected;
-      mats.paint.color.setHex(paint);mats.ivory.color.setHex(ivory);
-      mats.mark.color.setHex(paint===palette.snow[0]?0x90332b:0xede0c3);
-      hall.lightScale.value=garage[current][0]/11.38;
-      presets=cameras();
-      if(changed||current==='mt07'&&buttons('look')[0].getAttribute('aria-pressed')==='true'){
-        v=presets[cut?'cut':'all'].slice();motion=null;pressed('look',cut?'cut':'all');
-      }
-      loadedKit=next;loadedBody=body;
-      renderer.shadowMap.needsUpdate=true;draw();
     }
     function focus(key){
       const end=presets[key==='all'&&cut?'cut':key].slice();
@@ -556,17 +612,15 @@
     function inspectHit(e){
       const start=tap;tap=null;
       if(!start||e.type!=='pointerup'||start.pointerId!==e.pointerId||Math.hypot(e.x-start.x,e.y-start.y)>6||sleeping)return;
+      if(!ready||!expanded||!previewKit||!panel)return;
       const box=canvas.getBoundingClientRect();
       ray.setFromCamera({x:2*(e.x-box.left)/box.width-1,y:1-2*(e.y-box.top)/box.height},camera);
-      const hit=ray.intersectObjects(Object.values(groups).filter(root=>root.visible),true)[0];
-      if(!hit&&!previewKit&&!expanded){
-        const bay=ray.intersectObjects([...parked.values()].filter(o=>o.visible),true).find(h=>h.object.parent?.parent?.userData.model);
-        if(bay)changeVehicle(bay.object.parent.parent.userData.model);
-        return;
-      }
-      if(!hit||!expanded||!previewKit||!panel||current!=='mt07')return;
-      const block=hit.object.parent.name;
-      const slot=block==='cab'?'cabin':block==='tracks'?'drive':block==='body'&&hit.point.y<4.388?'hull':'roof';
+      const hit=ray.intersectObjects([...slots.values()].filter(root=>root.visible),true)[0];
+      if(!hit)return;
+      const block=hit.object.name,part=hit.object.parent.name;
+      const [length,,height]=garage[current],{y,z}=hit.point;
+      const slot=slotFor(part)||(block==='cab'?'cabin':block==='tracks'||y<height*.318?'drive':
+        y>height*(current==='mt07'?.753:.703)?'roof':z>length*.282?'cabin':z<-length*.273?'extra':'hull');
       if(panel.slot(slot)&&compact.matches&&inspecting)togglePreview();
     }
     function touch(){
@@ -584,6 +638,7 @@
       if(tap&&Math.hypot(tap.x-e.x,tap.y-e.y)>6)tap=null;
       const [x,y,size]=touch();pointers.set(e.pointerId,e);
       const [u,l,span]=touch(),rate=4/Math.max(355,Math.min(w,h));
+      interactive();
       if(pointers.size===2||e.shiftKey){
         const delta=new T.Vector3((x-u)*metres,(l-y)*metres,0).applyQuaternion(camera.quaternion);
         v[2]=clamp(v[2]+delta.x,-2.62,2.62);
@@ -599,12 +654,13 @@
     canvas.addEventListener('wheel',e=>{
       if(e.ctrlKey||e.metaKey)return;
       e.preventDefault();
+      interactive();
       orbit(0,0,Math.exp(-clamp(e.deltaY*(e.deltaMode===1?20:1),-225,225)*.00146));
     },{passive:false});
     const ro=new ResizeObserver(resize);ro.observe(main);
     document.addEventListener('visibilitychange',draw);
     function destroy(){
-      dead=true;cancelAnimationFrame(raf);ro.disconnect();
+      dead=true;worker?.terminate();clearTimeout(settle);cancelAnimationFrame(raf);ro.disconnect();
       if(pending&&!gl.isContextLost())gl.deleteSync(pending);
       document.removeEventListener('visibilitychange',draw);
       const pool=new Set([tex,scene.environment,hall.key.shadow,...Object.values(mats)]);
@@ -637,7 +693,7 @@
     try{
       context=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'high-performance'});
       if(!context){fallback();return;}
-      const files=['../room/three.min.js','vehicle-model.js?v=h1','stage.js?v=h1','fleet.js?v=h1','visibility.js?v=h1'];
+      const files=['../room/three.min.js','stage.js?v=h3','geometry.js?v=h3'];
       await Promise.all(files.map(src=>new Promise((resolve,reject)=>{
         const script=document.createElement('script');
         script.onload=resolve;script.onerror=reject;script.src=src;document.head.appendChild(script);

@@ -104,11 +104,7 @@
     function visual(v,part=null){
       inspect.hidden=!togglePreview||!rendered(v?.model);
       if(!v||!rendered(v.model)){preview(null);return;}
-      const spec={...fleet.visual(garage,v.id),model:v.model,project:!v.id};
-      const paint=garage.parts.find(p=>p.vehicle&&p.vehicle===v.id&&p.slot==='paint');
-      if(v.model!=='mt07'&&!paint?.visual)spec.paint=null;
-      if(part?.slot==='roof')spec.kit=part.vehicle?'none':part.visual||'none';
-      if(part?.slot==='paint')spec.paint=(!part.vehicle&&part.visual)||(v.model==='mt07'?'orange':null);
+      const spec=fleet.appearance(garage,v,part);
       preview(spec,(part?'Примерка · ':'')+(v.name||''));
     }
     function location(name){
@@ -192,7 +188,16 @@
         if(!remove&&old)content.append(el('p','warn','Снятая деталь «'+old.name+'» останется здесь после замены.'));
         if(remove)content.append(el('p','muted','Деталь останется на месте снятия.'));
         if(!canPreview)content.append(el('p','muted','Внешний вид этой детали в 3D не показан.'));
-        else if(p.visual&&!remove)content.append(row('Примерка',p.slot==='paint'?fleet.paints[p.visual]:fleet.kits[p.visual]));
+        else if(p.visual&&!remove)content.append(row('Примерка',fleet.visuals[p.slot]?.[p.visual]));
+      }
+      if(canPreview){
+        let after=true;
+        const compare=button('Показать как сейчас','compare',()=>{
+          after=!after;
+          visual(v,after?p:null);
+          compare.textContent=after?'Показать как сейчас':'Показать после '+(remove?'снятия':'установки');
+        });
+        content.append(compare);
       }
       if(!remove)content.append(row('К оплате',cost(p)));
       if(price){
@@ -368,7 +373,7 @@
     }
     function dirty(){return busy||!!notes.size||!!(project?.name.trim()||project?.note.trim());}
     function slot(key){
-      if(busy||vehicle()?.model!=='mt07'||!Object.hasOwn(fleet.slots,key))return false;
+      if(busy||!rendered(vehicle()?.model)||!Object.hasOwn(fleet.slots,key))return false;
       filter=key;go('parts');return true;
     }
     return {update,escape,dirty,slot};

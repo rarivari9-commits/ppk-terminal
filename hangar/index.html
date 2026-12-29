@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b151b">
   <title>Ангар · Транспорт EVO-5</title>
-  <link rel="stylesheet" href="motorpool.css?v=h1">
-  <link rel="stylesheet" href="workshop.css?v=h1">
-  <script defer src="../room/evo/transport.js?v=h1"></script>
-  <script defer src="workshop.js?v=h2"></script>
-  <script defer src="motorpool.js?v=h2"></script>
+  <link rel="stylesheet" href="motorpool.css?v=h3">
+  <link rel="stylesheet" href="workshop.css?v=h3">
+  <script defer src="../room/evo/transport.js?v=h3"></script>
+  <script defer src="workshop.js?v=h3"></script>
+  <script defer src="motorpool.js?v=h3"></script>
 </head>
 <body>
   <main>
@@ -20,9 +20,21 @@
       <aside id="tips" hidden>Тяни, чтобы повернуть · Колесо или два пальца для приближения</aside>
     </div>
     <header>
-      <div class="title">
-        <p><i></i> EVO-5 &nbsp; / &nbsp; <span id="series">АНГАР</span></p>
-        <h1><b id="code">Тягач с краном</b> <span id="identity">8 × 8</span></h1>
+      <div class="selector">
+        <button id="prev" aria-label="Предыдущая машина"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+        <button id="picker" aria-expanded="false" aria-controls="fleet">
+          <span class="overline"><i></i><span id="series">АНГАР</span><span id="identity">8 × 8</span></span>
+          <b id="code">Тягач с краном</b>
+          <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <button id="next" aria-label="Следующая машина"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+        <nav id="fleet" aria-label="Транспорт" hidden>
+          <button data-model="crane"><span>01</span>Тягач с краном</button>
+          <button data-model="scout"><span>02</span>Бронемашина</button>
+          <button data-model="apc"><span>03</span>Бронетранспортёр</button>
+          <button data-model="rally"><span>04</span>Раллийный внедорожник</button>
+          <button data-model="mt07"><span>05</span>МТ-07</button>
+        </nav>
       </div>
       <div class="tools">
         <button id="enterGarage" aria-controls="workshop" aria-expanded="false" hidden>Мой гараж</button>
@@ -31,7 +43,7 @@
           <button data-mode="model" aria-pressed="true">3D</button>
           <button data-mode="photo" aria-pressed="false">Фото</button>
         </div>
-        <span id="still" hidden>WebGL недоступен</span>
+        <span id="still" hidden>Фото · без 3D</span>
         <button id="full" aria-label="На весь экран" title="На весь экран" hidden>
           <svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg>
         </button>
@@ -46,26 +58,38 @@
       <button id="reset" aria-label="Сбросить ракурс" title="Сбросить ракурс"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg></button>
     </div>
     <footer>
+      <section id="attachments" hidden aria-label="Примерка">
+        <div class="fitting">
+          <b>Примерка</b><span>Без списаний</span>
+          <button id="strip">Снять всё</button>
+          <button id="fold" aria-label="Свернуть примерку"><svg viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg></button>
+        </div>
+        <div class="parts" role="group" aria-label="Узлы">
+          <button data-part="rack">Корзина</button>
+          <button data-part="lamps">Фары</button>
+          <button data-part="chains">Цепи</button>
+          <button data-part="guard">Дуга</button>
+          <button data-part="supplies">Кофры</button>
+        </div>
+        <div id="paints" role="group" aria-label="Окраска"></div>
+      </section>
       <p id="build" aria-live="polite" hidden></p>
-      <nav id="kits" hidden aria-label="Комплектация">
-        <button data-type="expedition" aria-pressed="true"><i></i>Экспедиция</button>
-        <button data-type="survey" aria-pressed="false"><i></i>Связь</button>
-        <button data-type="service" aria-pressed="false"><i></i>Мастерская</button>
+      <nav id="kits" hidden aria-label="Крыша МТ-07">
+        <button data-type="none">Без модуля</button>
+        <button data-type="expedition">Экспедиция</button>
+        <button data-type="survey">Связь</button>
+        <button data-type="service">Мастерская</button>
       </nav>
-      <nav id="fleet" aria-label="Транспорт">
-        <button data-model="crane"><span>01</span>Тягач</button>
-        <button data-model="scout"><span>02</span>Бронемашина</button>
-        <button data-model="apc"><span>03</span>БТР</button>
-        <button data-model="rally"><span>04</span>Ралли</button>
-        <button data-model="mt07"><span>05</span>МТ-07</button>
-      </nav>
+      <div class="bottom">
+        <button id="fit" aria-controls="attachments" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Примерка<span id="count"></span></button>
       <div class="angles"  role="group" aria-label="Ракурс">
         <button data-look="all" aria-pressed="true">Обзор</button>
         <button data-look="cab" aria-pressed="false">Кабина</button>
         <button data-look="tracks" aria-pressed="false">Ходовая</button>
         <button data-look="roof" aria-pressed="false">Крыша</button>
       </div>
-      <p class="credit">По эскизам haguruma_c · 01–04</p>
+      </div>
+      <p class="credit">По эскизам haguruma_c</p>
       <p id="caption"  aria-live="polite"></p>
     </footer>
   </main>

@@ -149,7 +149,7 @@
           function modelLink(){
             inspect.hidden=!['mt07','scout','apc','crane','rally'].includes(model.value);
             if(inspect.hidden)inspect.removeAttribute('href');
-            else inspect.href='../../hangar/?v=h1#'+model.value;
+            else inspect.href='../../hangar/?v=h3#'+model.value;
           }
           const setName=()=>{name.value=model.value==='custom'?'':F.models[model.value];};
           setName();
@@ -180,38 +180,46 @@
           });
           const cost=help('Сумма включает работу. Деньги спишутся при подтверждении установки. Введите 0 для бесплатной детали.');
           cost.classList.add('fm-wide');
-          const styles=()=>slot.value==='roof'?F.kits:slot.value==='paint'?F.paints:null;
+          const styles=()=>F.visuals[slot.value];
           function options(){
             const variants=styles();
             option.hidden=!variants;
-            visual.replaceChildren(new Option('Без изменения 3D-модели',''));
+            visual.replaceChildren();
             for(const [id,title] of Object.entries(variants||{}))visual.add(new Option(title,id));
+            visual.add(new Option('Только описание, без 3D',''));
           }
           function explain(){
             const here=F.place(loc.value);
             hint.textContent=!here||!g.location?'Деталь останется в месте выдачи до отдельного переноса.':
               available(here)?'Деталь окажется там же, где конвоир.':'Конвоир — '+g.location+'. Деталь — '+here+'. Установка недоступна, пока конвоир, машина и деталь в разных местах.';
             hint.classList.toggle('fm-away',!!(here&&g.location&&!available(here)));
-            if(slot.value==='roof'&&Object.hasOwn(F.kits,visual.value)){
-              hint.append(' Такое крепление подходит только для МТ-07. ',sample);
-              sample.href='../../hangar/?v=h1#'+visual.value;
+            if(visual.value){
+              const mt=Object.hasOwn(F.kits,visual.value);
+              const model=mt?'mt07':g.vehicles.find(v=>F.rendered(v.model))?.model||'crane';
+              const param=slot.value==='paint'?'paint':'part';
+              sample.href='../../hangar/?v=h3'+(mt?'':'&'+param+'='+visual.value)+'#'+(mt?visual.value:model);
+              hint.append(mt?' Только для МТ-07. ':visual.value==='chains'?' Цепи для колёс или грунтозацепы для МТ-07. ':' ',sample);
             }
           }
-          function suggest(){
+          function presetName(){
             const title=styles()?.[visual.value];
-            const preset=title?(slot.value==='paint'?'Окраска · ':'')+title:'';
+            return title?(slot.value==='paint'?'Окраска · ':'')+title:'';
+          }
+          function suggest(){
+            const preset=presetName();
             if(!name.value||name.value===name.dataset.preset)name.value=preset;
             name.dataset.preset=preset;
           }
           slot.onchange=()=>{options();suggest();};
           visual.onchange=suggest;
           panel.addEventListener('input',explain);panel.addEventListener('change',explain);
-          options();
+          options();suggest();
           panel.append(label('Узел',slot),option,label('Название',name),label('Место выдачи',loc),hint,
             label('Стоимость',price),label('Валюта',currency),cost,label('Особенности детали',note(500),true),footer);
           wire(panel,key,data=>{
             commit({action:'issue',...data,price:price.valueAsNumber},'Деталь выдана. Место хранения — '+F.place(loc.value)+'.');
           },options);
+          name.dataset.preset=presetName();
           explain();
         }
       }
@@ -226,7 +234,7 @@
       return shell;
     }
     function partName(p){
-      const visual=p.slot==='paint'?F.paints[p.visual]:F.kits[p.visual];
+      const visual=F.visuals[p.slot]?.[p.visual];
       return [F.slots[p.slot],p.name,visual&&visual!==p.name&&!p.name.endsWith(' · '+visual)?visual:''].filter(Boolean).join(' · ');
     }
     function review(order){

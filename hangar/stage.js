@@ -13,7 +13,8 @@ window.PPKHangar=function(T,scene,tex){
   key.castShadow=true;
   Object.assign(key.shadow.camera,{left:-10,right:10,top:10,bottom:-10,near:.5,far:36});
   key.shadow.camera.updateProjectionMatrix();
-  key.shadow.mapSize.set(2048,2048);
+  const mapSize=innerWidth<740?1024:2048;
+  key.shadow.mapSize.set(mapSize,mapSize);
   key.shadow.normalBias=.018;key.shadow.bias=-.00015;
   group.add(key,rim,hemi);
   const headlights={value:1},lightScale={value:1};
@@ -119,7 +120,7 @@ window.PPKHangar=function(T,scene,tex){
   base.rotation.x=-PI*.5;group.add(base);
   const receiver=new T.Mesh(new T.PlaneGeometry(23,23),new T.ShadowMaterial({opacity:.32,depthWrite:false}));
   receiver.rotation.x=-PI*.5;receiver.position.y=.005;receiver.receiveShadow=true;group.add(receiver);
-  // One batch per primitive; world-space grunge, light falloff and shading are static.
+  // Spatial batches per primitive; world-space grunge, light falloff and shading are static.
   const boxes=[],rods=[],bulbs=[],halos=[];
   const vec=(...a)=>new T.Vector3(...a),Y=vec(0,1,0);
   let frame=new T.Matrix4();
@@ -459,12 +460,42 @@ window.PPKHangar=function(T,scene,tex){
   function batch(g,m,list){
     const o=new T.InstancedMesh(g,m,list.length);
     list.forEach(([matrix,color],i)=>{o.setMatrixAt(i,matrix);o.setColorAt(i,color)});
-    group.add(o);
+    group.add(o);return o;
   }
-  batch(new T.BoxGeometry(),structure,boxes);
-  batch(new T.CylinderGeometry(1,1,1,12),structure,rods);
+  let fullDetail=true;
+  const props=[];
+  function detail(full){
+    if(fullDetail===full)return;
+    fullDetail=full;
+    for(const [mesh,all,near] of props)mesh.count=full?all:near;
+  }
+  // The shelves around the camera used to share one bounding sphere.
+  // Partition them once, so off-screen stock never enters the vertex shader.
+  function cells(geo,list){
+    const tiles=new Map();
+    for(const entry of list){
+      const m=entry[0].elements;
+      const span=Math.max(Math.abs(m[0]),Math.abs(m[5]),Math.abs(m[10]));
+      const key=span>5?'wide':Math.floor(m[12]/9)+','+Math.floor(m[14]/9);
+      if(!tiles.has(key))tiles.set(key,[]);
+      tiles.get(key).push(entry);
+    }
+    // On motion, skip stock labels, thin struts and packing tape.
+    for(const entries of tiles.values()){
+      const major=[],minor=[];
+      for(const row of entries){
+        const m=row[0].elements;
+        const w=Math.hypot(m[0],m[1],m[2]),h=Math.hypot(m[4],m[5],m[6]),d=Math.hypot(m[8],m[9],m[10]);
+        (Math.max(w,h,d)>2.6||Math.max(w*h,w*d,h*d)>.24?major:minor).push(row);
+      }
+      const mesh=batch(geo,structure,major.concat(minor));
+      props.push([mesh,entries.length,major.length]);
+    }
+  }
+  cells(new T.BoxGeometry(),boxes);
+  cells(new T.CylinderGeometry(1,1,1,8),rods);
   batch(new T.BoxGeometry(),lampMat,bulbs);
   batch(new T.PlaneGeometry(),glowMat,halos);
-  return {spots,group,key,hemi,rim,headlights,lightScale};
+  return {group,key,hemi,rim,headlights,lightScale,detail};
 };
 })();
