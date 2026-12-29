@@ -31,6 +31,9 @@
   }
   const help=text=>el('p','muted fm-help',text);
   const note=(maxLength,rows=2)=>Object.assign(el('textarea'),{name:'note',maxLength,rows});
+  const previewLink=text=>Object.assign(el('a','fm-preview',text),{
+    target:'_blank',rel:'noopener noreferrer',title:'Открыть ангар в новой вкладке'
+  });
   const time=iso=>{
     const stamp=new Date(iso);
     return Number.isNaN(stamp.valueOf())?'':stamp.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
@@ -59,7 +62,12 @@
     function wire(form,key,handler,afterRestore){
       form.dataset.operation=key;
       forms.set(key,form);
-      const values=()=>Object.fromEntries(new FormData(form));
+      const values=()=>{
+        const data=Object.fromEntries(new FormData(form));
+        // An unchecked, previously saved mark is also a draft change.
+        for(const n of form.elements)if(n.name&&n.type==='checkbox')data[n.name]=n.checked;
+        return data;
+      };
       const initial=JSON.stringify(values());
       function track(){
         const data=values();
@@ -79,9 +87,9 @@
         if(draft.slot&&form.elements.namedItem('slot'))form.elements.namedItem('slot').value=draft.slot;
         afterRestore?.();
         for(const n of form.elements){
-          if(!n.name)continue;
-          if(n.type==='checkbox')n.checked=Object.hasOwn(draft,n.name);
-          else if(Object.hasOwn(draft,n.name))n.value=draft[n.name];
+          if(!n.name||!Object.hasOwn(draft,n.name))continue;
+          if(n.type==='checkbox')n.checked=draft[n.name];
+          else n.value=draft[n.name];
         }
       }
       form.onsubmit=e=>{
@@ -147,13 +155,11 @@
         footer.append(action,reset);
         if(key==='vehicle'){
           const model=select('model',F.models,'mt07');
-          const inspect=Object.assign(el('a','fm-preview','Осмотреть в ангаре ↗'),{
-            target:'_blank',rel:'noopener noreferrer'
-          });
+          const inspect=previewLink('Осмотреть в ангаре');
           function modelLink(){
-            inspect.hidden=!['mt07','scout','apc','crane','rally'].includes(model.value);
+            inspect.hidden=!F.rendered(model.value);
             if(inspect.hidden)inspect.removeAttribute('href');
-            else inspect.href='../../hangar/?v=h4#'+model.value;
+            else inspect.href='../../hangar/?v=h5#'+model.value;
           }
           const setName=()=>{name.value=model.value==='custom'?'':F.models[model.value];};
           setName();
@@ -179,9 +185,7 @@
           const currency=select('currency',Object.fromEntries([...balances].map(([id,c])=>[id,c.name])),'transport');
           const hint=help();
           hint.classList.add('fm-wide');
-          const sample=Object.assign(el('a','fm-preview','Открыть образец в 3D ↗'),{
-            target:'_blank',rel:'noopener noreferrer'
-          });
+          const sample=previewLink('Открыть образец в 3D');
           const cost=help('Сумма включает работу. Деньги спишутся при подтверждении установки. Введите 0 для бесплатной детали.');
           cost.classList.add('fm-wide');
           const styles=()=>F.visuals[slot.value];
@@ -202,7 +206,7 @@
               const exact=F.exclusive[visual.value];
               const model=exact||g.vehicles.find(v=>F.rendered(v.model)&&F.fits(v.model,slot.value,visual.value))?.model||'crane';
               const param=slot.value==='paint'?'paint':'part';
-              sample.href='../../hangar/?v=h4'+(mt?'':'&'+param+'='+visual.value)+'#'+(mt?visual.value:model);
+              sample.href='../../hangar/?v=h5'+(mt?'':'&'+param+'='+visual.value)+'#'+(mt?visual.value:model);
               hint.append(exact?' Только для модели «'+F.models[exact]+'». ':visual.value==='terrain'?' Для колёсных машин. ':visual.value==='chains'?' Цепи для колёс или грунтозацепы для МТ-07. ':' ',sample);
             }
           }
@@ -242,6 +246,56 @@
       const visual=F.visuals[p.slot]?.[p.visual];
       return [F.slots[p.slot],p.name,visual&&visual!==p.name&&!p.name.endsWith(' · '+visual)?visual:''].filter(Boolean).join(' · ');
     }
+    // Both the inspection and repair forms preview only the catalogue
+    // configuration. The URL must never contain a plate, account or note.
+    function marks(car,unit){
+      const current=F.damageList(car),keys=Object.keys(F.damage);
+      const wrap=el('div','fm-wide fm-marks'+(unit?' fm-repaired':''));
+      const checks=new Map();
+      function group(title,ids){
+        if(!ids.length)return;
+        const field=el('fieldset'),cells=el('div','fm-mark-grid');
+        field.append(el('legend','',title),cells);
+        for(const id of ids){
+          const label=el('label','fm-mark');
+          const check=Object.assign(el('input'),{type:'checkbox',name:id,checked:!unit&&current.includes(id)});
+          checks.set(id,check);
+          label.append(check,el('span','',F.damageName(car.model,id)));
+          cells.append(label);
+        }
+        wrap.append(field);
+      }
+      if(unit){
+        group('Снять отметки после ремонта',current.filter(k=>F.damageUnit[k]===unit));
+        if(!checks.size)return null;
+        wrap.append(help('Остальные отметки сохранятся.'));
+      }else{
+        group('Повреждения',keys.filter(k=>F.damageUnit[k]));
+        group('Состояние поверхности',keys.filter(k=>!F.damageUnit[k]));
+        wrap.append(help('Отметки и проценты состояния меняются независимо.'));
+      }
+      const changed=()=>Object.fromEntries([...checks].filter(([k,n])=>n.checked!==current.includes(k)).map(([k,n])=>[k,n.checked]));
+      const cleared=()=>current.filter(k=>checks.get(k)?.checked);
+      let refresh=()=>{};
+      if(F.rendered(car.model)){
+        const inspect=previewLink(unit?'Осмотреть после ремонта':'Осмотреть с отметками');
+        const spec=F.appearance(g,car);
+        refresh=()=>{
+          const query=new URLSearchParams({v:'h5'});
+          if(car.model==='mt07')query.set('kit',spec.kit);
+          if(spec.paint)query.set('paint',spec.paint);
+          for(const value of Object.values(spec.parts))query.append('part',value);
+          for(const id of keys){
+            const checked=checks.get(id)?.checked;
+            if(unit?current.includes(id)&&!checked:checked)query.append('damage',id);
+          }
+          inspect.href='../../hangar/?'+query+'#'+car.model;
+        };
+        wrap.addEventListener('change',refresh);
+        wrap.append(inspect);
+      }
+      return {wrap,changed,cleared,refresh};
+    }
     function review(order){
       const box=el('article','fm-review'),form=el('form','fm-response');
       const car=findCar(order.vehicle),part=findPart(order.part);
@@ -265,11 +319,13 @@
       box.append(el('p',blocked?'fm-away':'fm-cost',caption+(blocked?' '+blocked:'')));
       const comment=Object.assign(note(500),{name:'comment',placeholder:'Для отказа укажите причину'});
       const actions=el('div','fm-actions');
-      let after;
+      let after,fixes;
       if(repair){
         const prev=car?.condition?.[order.unit];
         after=readingInput('after');
         form.append(help('Сейчас · '+F.reading(order.unit,prev)),label('Состояние после ремонта, %',after));
+        if(car)fixes=marks(car,order.unit);
+        if(fixes)form.append(fixes.wrap);
       }
       const ok=button(repair?'Завершить ремонт':project?'Одобрить проект':install?'Подтвердить установку':'Подтвердить снятие',null,'primary small');
       ok.disabled=!!blocked;
@@ -290,9 +346,12 @@
         if(repair&&approve){
           if(!after.value){after.setCustomValidity('Укажите состояние после ремонта.');after.reportValidity();after.setCustomValidity('');return;}
           payload.after=after.valueAsNumber;
+          const cleared=fixes?.cleared();
+          if(cleared?.length)payload.cleared=cleared;
         }
         commit(payload,approve?'Заявка подтверждена.':'Заявка отклонена.');
       });
+      fixes?.refresh();
       box.append(form);return box;
     }
     function readingInput(k,initial){
@@ -321,7 +380,8 @@
       record.placeholder='Что произошло, что осмотрели или заменили';
       const actions=el('div','fm-wide fm-actions');
       actions.append(button('Записать в техкарту',null,'small primary'),button('Сбросить',()=>{drafts.delete(key);sync();onChange();}));
-      form.append(balance,label('Запись в журнал',record,true),actions);
+      const inspection=marks(entry);
+      form.append(balance,inspection.wrap,label('Запись в журнал',record,true),actions);
       form.addEventListener('input',update);
       wire(form,key,values=>{
         const data={};
@@ -329,12 +389,15 @@
           const value=n.value===''?null:n.valueAsNumber;
           if(value!==(before[id]??null))data[id]=value;
         }
-        if(!Object.keys(data).length&&!values.note.trim()){
-          record.setCustomValidity('Измените показание или добавьте запись.');record.reportValidity();record.setCustomValidity('');return;
+        const payload={action:'condition',id:entry.id,data,note:values.note.trim()};
+        const damage=inspection.changed();
+        if(Object.keys(damage).length)payload.damage=damage;
+        if(!payload.damage&&!Object.keys(data).length&&!payload.note){
+          record.setCustomValidity('Измените показание, отметку или добавьте запись.');record.reportValidity();record.setCustomValidity('');return;
         }
-        commit({action:'condition',id:entry.id,data,note:values.note.trim()},'Техкарта сохранена.');
+        commit(payload,'Техкарта сохранена.');
       });
-      update();panel.append(form);
+      inspection.refresh();update();panel.append(form);
       return panel;
     }
     function asset(entry,kind){
@@ -345,6 +408,10 @@
       const badge=el('span','fm-place'+(here?' fm-here':''),entry.location);
       copy.append(el('strong','',title));
       if(isCar&&F.models[entry.model]!==entry.name)copy.append(help(F.models[entry.model]));
+      if(isCar){
+        const flags=F.damageList(entry);
+        if(flags.length)copy.append(el('small','fm-away',flags.map(k=>F.damageName(entry.model,k)).join(' · ')));
+      }
       if(!isCar)copy.append(help(money(entry.price,entry.currency)));
       head.append(copy,badge);row.append(head);
       if(entry.note)row.append(el('p','fm-note',entry.note));
@@ -409,6 +476,7 @@
         const action={repair:'ремонт',install:'установка',remove:'снятие',project:'проект'}[o.action];
         item.append(el('strong','',[labels[o.status],action,o.name||findPart(o.part)?.name,o.location].filter(Boolean).join(' · ')),help(time(o.closed||o.created)));
         if(o.action==='repair'&&o.after!=null)item.append(help(F.reading(o.unit,o.before)+' → '+F.reading(o.unit,o.after)));
+        if(o.action==='repair'&&o.cleared?.length)item.append(help('Сняты отметки · '+o.cleared.map(k=>F.damageName(o.model,k)).join(' · ')));
         if(o.note)item.append(el('p','fm-note',o.note));
         if(o.comment)item.append(help(o.comment));
         panel.append(item);
@@ -448,6 +516,17 @@
     }
     function finish(action){
       drafts.delete(keyOf(action));
+      if(action.action==='condition'&&action.damage){
+        // Do not carry a pending repair choice across a manual removal
+        // and a later recurrence of the same damage.
+        for(const order of waiting){
+          if(order.vehicle!==action.id||order.action!=='repair')continue;
+          const key='review-'+order.id,draft=drafts.get(key);
+          if(!draft)continue;
+          for(const k of Object.keys(action.damage))delete draft[k];
+          if(!Object.values(draft).some(Boolean))drafts.delete(key);
+        }
+      }
       if(action.action==='review'&&action.approve){
         // A confirmed repair supersedes an unsaved reading for that unit only.
         const order=waiting.find(o=>o.id===action.id&&o.action==='repair');
@@ -455,6 +534,7 @@
           const key='condition-'+order.vehicle,draft=drafts.get(key);
           if(draft){
             delete draft[order.unit];
+            for(const id of action.cleared||[])delete draft[id];
             if(!Object.keys(draft).length)drafts.delete(key);
           }
         }

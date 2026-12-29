@@ -20,6 +20,27 @@
   const exclusive={expedition:'mt07',survey:'mt07',service:'mt07',snowtrack:'mt07',
     canopy:'crane',snorkel:'rally',optics:'scout',rescue:'apc',thermal:'mt07'};
   const systems={motor:'Двигатель',running:'Ходовая',body:'Корпус',electric:'Электрика'};
+  // L and R are always relative to the direction of travel.
+  // Empty legacy readings do not imply any kind of visible damage.
+  const damage={
+    dentL:'Вмятина слева',dentR:'Вмятина справа',lampL:'Разбита левая фара',lampR:'Разбита правая фара',
+    flatL:'Спущена передняя левая шина',flatR:'Спущена передняя правая шина',dirt:'Грязь',ice:'Обледенение'
+  };
+  const damageUnit={dentL:'body',dentR:'body',lampL:'electric',lampR:'electric',flatL:'running',flatR:'running',dirt:'',ice:''};
+  function damageList(v){
+    return Array.isArray(v?.damage)?Object.keys(damage).filter(k=>v.damage.includes(k)):[];
+  }
+  function damageName(model,key){
+    if(model==='mt07'){
+      if(key==='flatL')return 'Повреждена левая гусеница';
+      if(key==='flatR')return 'Повреждена правая гусеница';
+    }
+    if(!rendered(model)){
+      if(key==='flatL')return 'Ходовая слева';
+      if(key==='flatR')return 'Ходовая справа';
+    }
+    return Object.hasOwn(damage,key)?damage[key]:'';
+  }
   const readings={...systems,fuel:'Топливо',load:'Груз',capacity:'Грузоподъёмность'};
   const cargo=k=>k==='load'||k==='capacity';
   function reading(k,v){
@@ -46,7 +67,7 @@
     const {roof,paint,...parts}=mounted;
     const kit=Object.hasOwn(kits,roof)?roof:'none';
     if(roof&&kit==='none')parts.roof=roof;
-    return {model:v.model,kit,paint:paint||null,parts,project:!v.id};
+    return {model:v.model,kit,paint:paint||null,parts,damage:damageList(v),project:!v.id};
   }
   const aliases=new Map([['бункер большой мамочки',places[1]],['б.б.м.',places[1]],['чайно-таун',places[0]],
     ['ульм',places[2]],['завод ульм',places[2]],['завод "ульм"',places[2]],...places.map(p=>[p.toLowerCase(),p])]);
@@ -75,7 +96,7 @@
     return {kit:mounted.find(p=>p.slot==='roof')?.visual||'none',
             paint:mounted.find(p=>p.slot==='paint')?.visual||'orange'};
   }
-  const fleet={systems,readings,reading,cargo,exclusive,empty,places,place,same,slots,kits,paints,models,reason,visual,visuals,fits,appearance,rendered};
+  const fleet={damage,damageUnit,damageList,damageName,systems,readings,reading,cargo,exclusive,empty,places,place,same,slots,kits,paints,models,reason,visual,visuals,fits,appearance,rendered};
   for(const entry of Object.values(fleet))Object.freeze(entry);
   globalThis.PPKFleet=Object.freeze(fleet);
 })();

@@ -115,3 +115,8 @@
 .ws-ui .ws-level{display:block;grid-column:1/-1;height:6px;background:linear-gradient(to right,#ffce85 var(--reading),#90734b44 var(--reading));mask-image:repeating-linear-gradient(90deg,black 0 calc(5% - 2px),transparent calc(5% - 2px) 5%)}
 .ws-ui .ws-payload{border-top:1px solid var(--ws-line);padding:10px 0;display:grid;gap:6px}
 .ws-ui button.ws-compare{color:var(--ws-gold);border:1px solid var(--ws-line)}
+
+.ws-defects{display:grid;gap:4px;margin:12px 0 7px;font-size:14px;color:#ffd2a8}
+.ws-ui .ws-defect{display:flex;align-items:center;text-align:left;justify-content:space-between;padding:8px 10px;
+  min-height:38px;border-left:2px solid #e59b5e;background:#ffb9780c;color:#ffe0c0;font-size:14px}
+.ws-defect svg{flex:none;width:15px;height:15px}

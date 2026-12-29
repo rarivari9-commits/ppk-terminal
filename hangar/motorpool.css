@@ -159,3 +159,35 @@ body.docked main{width:calc(100% - var(--dock))}
   .parts button[data-part=power]{grid-column:auto}
   .parts button:nth-child(n+7){grid-column:span 2}
 }
+
+/* Reuse the fitting tray so inspections never take room away from the vehicle. */
+.fit-pages{display:flex;gap:4px}
+.fitting .fit-pages button{padding-inline:10px}
+#attachments.inspection>.parts,#attachments.inspection>.drive,#attachments.inspection>#paints{display:none}
+#conditions{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#conditions .pair{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#conditions b{grid-column:1/-1;padding-block:4px;font:12px var(--mono);letter-spacing:.04em;text-transform:uppercase;color:#e3cba9}
+#conditions button{padding:5px 3px;border:1px solid var(--line);font-size:14px;min-height:40px}
+#conditions button[aria-pressed=true]{color:#ffcca7;background:#612f1c;box-shadow:inset 0 -2px #ff9562}
+#conditions .pair:last-child button[aria-pressed=true]{color:#dfefed;background:#27434b;box-shadow:inset 0 -2px #a5dadf}
+#damagePage.active::after{content:'';width:6px;height:6px;background:#ff9761;border-radius:50%}
+@container(max-width:720px){
+  #conditions{grid-template-columns:1fr 1fr;gap:5px 10px}
+  #conditions button{min-height:34px;font-size:13px}
+  #conditions b{font-size:11px;padding-block:1px}
+  .fitting span{display:none}
+  .fitting .fit-pages button{padding-inline:5px;font-size:13px}
+}
+@container(max-width:440px){
+  .fitting{gap:4px}
+  .fitting button,.fitting .fit-pages button{padding-inline:3px;gap:3px;font-size:12px}
+  .fitting .fit-pages{gap:1px}
+  #fold svg{width:16px}
+}
+@container(max-width:355px){
+  .fitting button,.fitting .fit-pages button{font-size:11px;padding-inline:1px}
+}
+@media(max-height:500px){
+  #conditions{gap:3px 6px}
+  #conditions button{min-height:27px}
+}

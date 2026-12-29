@@ -9,6 +9,7 @@
 .fm-desk .fm-help,.fm-desk small{font-size:.84rem;line-height:1.45;color:var(--sub)}
 .fm-desk .fm-away,.fm-desk .danger,.record-list .fm-count{color:#8e431d}
 .fm-preview{display:inline-block;color:var(--active);text-underline-offset:3px;font-weight:600}
+.fm-preview::after{content:"";display:inline-block;width:.58em;height:.58em;vertical-align:.04em;margin-left:.45em;border:solid currentColor;border-width:2px 2px 0 0;background:linear-gradient(135deg,transparent 42%,currentColor 43% 57%,transparent 58%)}
 .record-list .fm-count{font-weight:600}
 .fm-filter{width:100%;margin-top:12px;color:var(--active);text-align:left}
 .fm-filter[aria-pressed=true]{background:#e5efdf;border-color:var(--active)}
@@ -50,6 +51,19 @@
 .fm-transfer{grid-template-columns:minmax(150px,1fr) auto;gap:10px}
 .fm-transfer+.fm-help{margin-top:8px}
 .fm-log{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding:9px 0;font-size:.89rem}
+.fm-marks{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.fm-marks fieldset{margin:0;padding:0;border:0;min-width:0}
+.fm-marks legend{font-size:.86rem;font-weight:650;padding:0 0 6px}
+.fm-mark-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.fm-mark{display:flex;align-items:center;gap:9px;min-height:44px;padding:8px 10px;font-weight:500;line-height:1.35;cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:4px}
+.fm-mark input{width:17px;height:17px;min-height:0;flex:none;margin:0;padding:0;accent-color:var(--accent);cursor:pointer}
+.fm-mark:hover{border-color:var(--sub)}
+.fm-mark:has(:checked){background:#f8e9da;border-color:#bf8b69;color:#803813}
+.fm-repaired .fm-mark input{accent-color:var(--active)}
+.fm-repaired .fm-mark:has(:checked){background:#e5efdf;border-color:#829e86;color:var(--active)}
+.fm-mark:only-child{grid-column:1/-1}
+.fm-marks .fm-preview{justify-self:start;font-size:.87rem;padding:4px 0;scroll-margin-block:20px 125px}
+.fm-marks .fm-preview:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @container(max-width:580px){
  .fm-access-fields,.fm-transfer,.fm-log{grid-template-columns:minmax(0,1fr);gap:7px}
  .fm-access-last{align-items:center}
@@ -59,6 +73,8 @@
 }
 @container(max-width:440px){
  .fm-grant{grid-template-columns:minmax(0,1fr)}
+ .fm-mark{font-size:.8rem;gap:6px;padding:7px}
+ .fm-repaired .fm-mark-grid{grid-template-columns:minmax(0,1fr)}
  .fm-access-last .small,.fm-actions .primary{flex:1 1 auto}
  .fm-actions button{flex-grow:1}
  .fm-desk .small{min-height:44px;padding:8px 10px}

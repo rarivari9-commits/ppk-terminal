@@ -17,7 +17,7 @@ window.PPKHangar=function(T,scene,tex){
   key.shadow.mapSize.set(mapSize,mapSize);
   key.shadow.normalBias=.018;key.shadow.bias=-.00015;
   group.add(key,rim,hemi);
-  const headlights={value:1},lightScale={value:1};
+  const beams={value:new T.Vector2(1,1)},headlights={value:1},lightScale={value:1};
   let seed=31852;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   if(!tex){
@@ -85,7 +85,7 @@ window.PPKHangar=function(T,scene,tex){
   floorMap.anisotropy=4;floorMap.colorSpace=T.SRGBColorSpace;
   const finish='\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}';
   const concrete=new T.ShaderMaterial({
-    uniforms:{grit:{value:tex},slab:{value:floorMap},headlights,lightScale},
+    uniforms:{grit:{value:tex},slab:{value:floorMap},headlights,lightScale,beams},
     vertexShader:`
       varying vec3 p;varying vec2 u;
       void main(){u=uv;p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}
@@ -93,7 +93,7 @@ window.PPKHangar=function(T,scene,tex){
     fragmentShader:`
       varying vec3 p; varying vec2 u;
       uniform sampler2D grit,slab;
-      uniform float headlights, lightScale;
+      uniform float headlights, lightScale; uniform vec2 beams;
       void main(){
         vec2 st=p.xz;
         vec3 g=texture2D(grit,st*.079).rgb;
@@ -113,7 +113,7 @@ window.PPKHangar=function(T,scene,tex){
         lit+=vec3(.8,.92,1.)*(.013+.13*edge+(.15+.3*edge)*light*(.21+g.b)+.15*sideLight)*(.2+.8*smoothstep(.06,.25,a.g));
         float l=abs(st.x)-1.4*lightScale;
         float z=st.y-(4.8*lightScale+1.6);
-        lit+=vec3(1.,.92,.75)*headlights*.23*exp(-.37*z*z-1.11*l*l)*smoothstep(-2.,-.3,z);
+        lit+=vec3(1.,.92,.75)*headlights*mix(beams.y,beams.x,smoothstep(-.26,.26,st.x))*.23*exp(-.37*z*z-1.11*l*l)*smoothstep(-2.,-.3,z);
         gl_FragColor=vec4(lit,1.);`+finish
   });
   const base=new T.Mesh(new T.PlaneGeometry(54,56),concrete);
@@ -496,6 +496,6 @@ window.PPKHangar=function(T,scene,tex){
   cells(new T.CylinderGeometry(1,1,1,8),rods);
   batch(new T.BoxGeometry(),lampMat,bulbs);
   batch(new T.PlaneGeometry(),glowMat,halos);
-  return {group,key,hemi,rim,headlights,lightScale,detail};
+  return {group,key,hemi,rim,headlights,lightScale,beams,detail};
 };
 })();

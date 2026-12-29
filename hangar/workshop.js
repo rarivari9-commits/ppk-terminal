@@ -58,7 +58,7 @@
     if(!iso||!Number.isFinite(Date.parse(iso)))return '';
     return new Date(iso).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
   }
-  function mount({host,send,preview,close,togglePreview}){
+  function mount({host,send,preview,close,togglePreview,inspectDamage}){
     const fleet=window.PPKFleet;
     let owner=null,garage=fleet.empty(),page='garage',vehicleId='',partId='',cancelId='',project=null;
     let busy=false,epoch=0,displayed=false,filter='';
@@ -133,7 +133,26 @@
       const state=v.condition||{},card=el('details','tech');
       const info=el('summary','tech-summary');
       info.append(el('strong','','Техкарта'),el('span','muted',state.fuel!=null?'Топливо · '+fleet.reading('fuel',state.fuel):'Узлы и ремонт'));
+      const marks=fleet.damageList(v);
+      if(marks.length){
+        info.lastChild.textContent='Отметки осмотра · '+marks.length;
+        info.lastChild.className='ws-amber';
+      }
       card.append(info);
+      if(marks.length){
+        const flags=el('div','defects');
+        flags.append(el('strong','','При осмотре'));
+        for(const key of marks){
+          const name=fleet.damageName(v.model,key);
+          if(!rendered(v.model)||!inspectDamage||!inspectDamage())flags.append(el('span','copy',name));
+          else{
+            const link=button(name,'defect',()=>inspectDamage(key));
+            link.setAttribute('aria-label','Осмотреть · '+name);
+            link.append(icon('arrow'));flags.append(link);
+          }
+        }
+        card.append(flags);
+      }
       for(const [k,title] of Object.entries(fleet.readings)){
         if(fleet.cargo(k))continue;
         const line=row(title,fleet.reading(k,state[k]),'reading');
@@ -317,6 +336,7 @@
       else if(o.action==='project')n.append(row('Модель',fleet.models[o.model]));
       if(o.location)n.append(row('Место',o.location));
       if(o.action==='repair'&&o.after!=null)n.append(row('Состояние',fleet.reading(o.unit,o.before)+' → '+fleet.reading(o.unit,o.after)));
+      if(o.cleared?.length)n.append(row('Устранено',o.cleared.map(k=>fleet.damageName(o.model,k)).join(' · ')));
       if(o.price)n.append(row(o.status==='approved'?'Списано':'Стоимость',cost(o)));
       if(o.note)n.append(details('Мой комментарий',o.note));
       if(o.comment)n.append(el('p','reply',(o.status==='cancelled'?'':'Мастер · ')+o.comment));

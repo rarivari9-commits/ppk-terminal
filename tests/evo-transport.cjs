@@ -34,7 +34,19 @@ assert.deepEqual(F.visual(garage,v.id),{kit:'survey',paint:'blue'});
 assert.ok(F.reason(garage,{...v,id:'other'},p));
 assert.ok(F.reason({...garage,enabled:false},v,p));
 assert.equal(F.empty().parts.length,0);
-const {bake,maps}=globalThis.PPKGeometry;
+const {bake,maps,shapeKey}=globalThis.PPKGeometry;
+require('../hangar/running.js');
+require('../hangar/dents.js');
+assert.deepEqual(F.damageList(v),[]);
+assert.deepEqual(F.damageList({damage:['flatR','unknown','flatR','constructor']}),['flatR']);
+assert.match(F.damageName('mt07','flatL'),/гусеница/);
+assert.match(F.damageName('rally','flatL'),/шина/);
+assert.equal(F.damageUnit.lampR,'electric');
+assert.equal(F.damageUnit.ice,'');
+assert.equal(shapeKey('', ['ice','lampL','dirt']),'');
+assert.equal(shapeKey('panels',['flatR','dentL']),'dentL');
+assert.equal(shapeKey('proxy-terrain',['flatL','dentL']),'flatL');
+assert.equal(shapeKey('power',['flatL','dentR']),'');
 for(const file of ['crane','armor','rally','mt07'])require('../hangar/models/'+file+'.js');
 function check(batches,map,ground=false,offset=0){
   let tris=0,nv=0,z=99;
@@ -78,6 +90,11 @@ const common={armor:'panels',engine:'power',roof:'rack',cabin:'lamps',drive:'cha
 for(const model of ['crane','scout','apc','rally','mt07']){
   const vehicle={...v,model},special=individual[model],drive=model==='mt07'?'snowtrack':'terrain';
   const fitted={...common,special};
+  const marked={...vehicle,damage:['lampL','dirt']};
+  const snapshot=F.appearance(garage,marked);
+  assert.deepEqual(snapshot.damage,marked.damage);
+  snapshot.damage.pop();
+  assert.equal(marked.damage.length,2);
   for(const k of Object.values(individual))assert.equal(F.fits(model,'special',k),k===special);
   for(const k of ['terrain','snowtrack'])assert.equal(F.fits(model,'drive',k),k===drive);
   assert.ok(F.fits(model,'engine','power'));
@@ -113,6 +130,23 @@ for(const model of ['crane','scout','apc','rally','mt07']){
     for(const k of Object.values(fitted)){
       const tris=check(bake(model,cut,k));
       if(!cut||!(k==='rack'||k===special||model==='mt07'&&k==='supplies'))assert.ok(tris>0,map+' '+k);
+    }
+    // Shape changes may subdivide a painted panel in a batch that also
+    // contains removable parts. Their ranges must still restore exactly.
+    const marks=['flatL','flatR','dentL','dentR'];
+    for(const [key,batches] of [['',base],['low',proxy]]){
+      const backup=batches.map(b=>b.p.slice());
+      PPKRunning.damage(model,key,batches,marks);
+      assert.ok(batches.some((b,i)=>b.p.some((f,j)=>f!==backup[i][j])),map+' deformation');
+      PPKDents.damage(model,key,batches,marks,cut);
+      check(batches,null,true,offset);
+      assert.ok(checkSwap(batches,[drive,'power',special]).has(drive));
+    }
+    for(const part of ['panels',drive,'chains']){
+      const batches=bake(model,cut,part);
+      PPKRunning.damage(model,part,batches,marks);
+      PPKDents.damage(model,part,batches,marks,cut);
+      check(batches,null,false,part==='chains'?0:offset);
     }
     console.log(map,full,low);
   }

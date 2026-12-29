@@ -151,16 +151,27 @@ function bake(id,cut,key,low=false){
 }
 function script(name){
   if(!pending.has(name))pending.set(name,new Promise((resolve,reject)=>{
-    const src='models/'+name+'.js?v=h4';
+    const src=name==='running'||name==='dents'?name+'.js?v=h5':'models/'+name+'.js?v=h4';
     if(typeof importScripts==='function'){importScripts(src);resolve();return;}
     const tag=document.createElement('script');
     tag.onload=resolve;tag.onerror=reject;tag.src=src;document.head.appendChild(tag);
   }));
   return pending.get(name);
 }
-async function request({id,cut,keys}){
+// Only rebuild batches that contain the changed metal or running gear.
+// Fresh batches keep the underlying vehicle and occlusion data reversible.
+function shapeKey(key,flags){
+  const base=key===''||key==='low';
+  const wheels=base||['terrain','snowtrack','proxy-terrain','proxy-snowtrack','chains'].includes(key);
+  return flags.filter(k=>wheels&&k.startsWith('flat')||(base||key==='panels')&&k.startsWith('dent')).join(',');
+}
+async function request({id,cut,keys,damage=[]}){
   if(!['apc','scout','crane','rally','mt07'].includes(id))throw Error('Модель недоступна');
   const files=[file(id)];
+  const flat=damage.includes('flatL')||damage.includes('flatR');
+  const dent=damage.includes('dentL')||damage.includes('dentR');
+  if(flat)files.push('running');
+  if(dent)files.push('dents');
   for(const key of keys){
     const map=aoKey(id,cut,key);
     if(map)files.push(map+'.ao');
@@ -169,7 +180,10 @@ async function request({id,cut,keys}){
   const result={};
   for(const key of keys){
     const small=key==='low'||key.startsWith('proxy-');
-    result[key]=bake(id,cut,key==='low'?'':key.replace(/^proxy-/,''),small);
+    const batches=result[key]=bake(id,cut,key==='low'?'':key.replace(/^proxy-/,''),small);
+    const mask=shapeKey(key,damage);
+    if(flat&&mask.includes('flat'))globalThis.PPKRunning.damage(id,key,batches,damage);
+    if(dent&&mask.includes('dent'))globalThis.PPKDents.damage(id,key,batches,damage,cut);
   }
   return result;
 }
@@ -190,7 +204,7 @@ function fitIndices(source,target,ranges,keys){
   target.set(source.subarray(read),write);
   return write+source.length-read;
 }
-globalThis.PPKGeometry={builders,maps,raw,bake,request,groundOffset,fitIndices};
+globalThis.PPKGeometry={builders,maps,raw,bake,request,shapeKey,groundOffset,fitIndices};
 if(typeof importScripts==='function')onmessage=async({data})=>{
   try{
     const result=await request(data);
