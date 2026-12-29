@@ -100,12 +100,15 @@
       const b=button('','pill',fn);b.append(icon('back'),el('span','',pages[page]));
       return b;
     }
+    const rendered=model=>['mt07','scout','apc','crane','rally'].includes(model);
     function visual(v,part=null){
-      inspect.hidden=!togglePreview||v?.model!=='mt07';
-      if(!v||v.model!=='mt07'){preview(null);return;}
-      const spec={...fleet.visual(garage,v.id)};
+      inspect.hidden=!togglePreview||!rendered(v?.model);
+      if(!v||!rendered(v.model)){preview(null);return;}
+      const spec={...fleet.visual(garage,v.id),model:v.model};
+      const paint=garage.parts.find(p=>p.vehicle&&p.vehicle===v.id&&p.slot==='paint');
+      if(v.model!=='mt07'&&!paint?.visual)spec.paint=null;
       if(part?.slot==='roof')spec.kit=part.vehicle?'none':part.visual||'none';
-      if(part?.slot==='paint')spec.paint=part.vehicle?'orange':part.visual||'orange';
+      if(part?.slot==='paint')spec.paint=(!part.vehicle&&part.visual)||(v.model==='mt07'?'orange':null);
       preview(spec,(part?'Примерка · ':'')+v.name);
     }
     function location(name){
@@ -119,7 +122,7 @@
       content.append(field('Транспорт',pick));
       content.append(row(fleet.models[v.model],v.location));
       if(!here(v.location))content.append(el('p','warn','Машина в другом месте. Работы возможны только рядом с ней.'));
-      if(v.model!=='mt07')content.append(el('p','muted','У этой машины пока нет 3D-модели. На экране показан демонстрационный МТ-07.'));
+      if(!rendered(v.model))content.append(el('p','muted','У этой машины пока нет 3D-модели. На экране показана выставочная машина.'));
     }
     function partButton(p){
       const b=button('','item',()=>go(page,p.id)),body=el('span','lines');
@@ -179,7 +182,7 @@
       const balance=money(p.currency),price=remove?0:p.price;
       const shortfall=price>0&&(!balance||balance.amount<price);
       const allow=!reason&&!shortfall;
-      const canPreview=v?.model==='mt07'&&!reason&&(p.visual||old?.visual);
+      const canPreview=rendered(v?.model)&&!reason&&(p.visual||old?.visual);
       visual(v,canPreview?p:null);
       content.append(backButton(()=>go(page)),el('h3','item-name',p.name),location(p.location),row('Узел',fleet.slots[p.slot]));
       if(p.note)content.append(el('p','copy',p.note));
@@ -223,7 +226,7 @@
         project.model=key;go('project');
       });
       content.append(el('h3','','Новый транспорт'),field('Модель из каталога или свой проект',pick));
-      if(model!=='mt07')content.append(el('p','muted','В каталоге 3D пока доступно только для МТ-07.'));
+      if(!rendered(model))content.append(el('p','muted','Для этого проекта доступно текстовое описание.'));
       content.append(el('p','muted','Условия получения согласуйте с мастером в игре. За подачу заявки талоны не списываются.'));
       if(blocked())return;
       const name=entry('projectName',project.name,80,false,s=>project.name=s,true);

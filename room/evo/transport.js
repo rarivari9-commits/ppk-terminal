@@ -7,7 +7,7 @@
   const slots={roof:'Крыша',cabin:'Кабина',drive:'Ходовая',hull:'Корпус',paint:'Окраска',extra:'Доп. оборудование'};
   const kits={expedition:'Экспедиционный багажник',survey:'Антенна связи',service:'Ремонтный кран'};
   const paints={orange:'Оранжевый',snow:'Белый',olive:'Оливковый',graphite:'Графитовый',blue:'Синий'};
-  const models={mt07:'МТ-07',vehicle:'Автомобиль',trailer:'Прицеп',trawler:'Тральщик',titan:'Титан',custom:'Свой проект'};
+  const models={mt07:'МТ-07',scout:'Бронемашина 8×8',apc:'Бронетранспортёр 8×8',crane:'Тягач с краном 8×8',rally:'Раллийный внедорожник 4×4',vehicle:'Автомобиль',trailer:'Прицеп',trawler:'Тральщик',titan:'Титан',custom:'Свой проект'};
   const aliases=new Map([['бункер большой мамочки',places[1]],['б.б.м.',places[1]],['чайно-таун',places[0]],
     ['ульм',places[2]],['завод ульм',places[2]],['завод "ульм"',places[2]],...places.map(p=>[p.toLowerCase(),p])]);
   const place=s=>{

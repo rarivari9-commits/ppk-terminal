@@ -3,13 +3,13 @@
   // The graph transitions retain the Kenney glitch_001 grains (CC0).
   // https://kenney.nl/assets/interface-sounds
   const clips = ['entry', 'return'].map(name => {
-    const audio = new Audio(name + '.mp3?v=29');
+    const audio = new Audio('../room/evo-net/' + name + '.mp3?v=29');
     audio.preload = 'auto';
     return audio;
   });
   // Original contact recording with shaped resonances. Six 160 ms cells for
   // keys, then six for the deeper detents. One small request, no fetch on drag.
-  const bytes = fetch('cues/contacts-33.wav')
+  const bytes = fetch('../room/evo-net/cues/contacts-33.wav')
     .then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
   const Context = window.AudioContext || window.webkitAudioContext;
   let ctx, output, bank, serial = 0;

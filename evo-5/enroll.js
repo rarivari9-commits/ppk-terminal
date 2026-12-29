@@ -600,7 +600,7 @@
           b.toggleAttribute('data-preview',plans[j]===s);
         });
         if(!s)return;
-        const src=M.scenarioImage(s.id);
+        const src=M.scenarioImage(s.id).replace('../media/','../room/media/');
         if(src){
           article.append(window.PPKSceneArt.create(s.id,src,f.scenario===s.id));
         }else{
@@ -834,7 +834,7 @@
       config();
       if(book.attempt||book.status||operatorId)status();
     }
-    function poll(){if(book.status==='pending'&&!document.hidden&&!root.querySelector('dialog[open]'))status();}
+    function poll(){if(book.status==='pending'&&!window.evoProjecting&&!document.hidden&&!root.querySelector('dialog[open]'))status();}
     const timer=setInterval(poll,45000);
     return {discard,poll,unsaved:cache.unsaved,destroy(){
       active=false;clearInterval(timer);clearTimeout(pendingValidation);kit?.destroy();

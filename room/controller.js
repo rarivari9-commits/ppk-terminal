@@ -90,13 +90,45 @@
   // A step away parks the powered device, keeping the iframe and its DOM alive.
   let dockedEvo=null;
   const ownerKey=u=>u?.role==='player'?String(u.id):'guest';
-  // Dock exactly one browsing context. Changing its id keeps the graph, form
-  // draft and history intact. A hidden preview must not poll, play, or focus.
+  // The lens can display the seven public nodes without starting an application,
+  // opening a browsing context, fetching an account or running a network timer.
+  const standby=document.createElement('span');
+  let showingStandby=false;
+  function showStandby(){
+    if(!showingStandby){
+      const graph=standbyGraph();
+      projector.attach(standby);
+      projector.receive(standby,{page:'home',ready:true,graph});
+      showingStandby=true;
+    }
+    projector.project(true);
+  }
+  function standbyGraph(){
+    const pairs=[[0,1],[1,2],[2,0],[3,4],[4,6],[6,5],[5,3]];
+    const wide=[[.258,.205],[.111,.641],[.395,.708],[.602,.268],[.854,.187],[.646,.702],[.887,.617]];
+    const glyphs=[
+        [0x078,0x0cc,0x0cc,0x0cc,0x078,0x000,0x0fc,0x186,0x102,0x102],
+        [0x000,0x1ce,0x252,0x252,0x1ce,0x000,0x1ce,0x252,0x252,0x000],
+        [0x000,0x3ff,0x201,0x3ff,0x102,0x13a,0x102,0x102,0x1fe,0x000],
+        [0x008,0x004,0x3fe,0x004,0x008,0x040,0x080,0x1ff,0x080,0x040],
+        [0x0f0,0x1fe,0x102,0x102,0x10a,0x152,0x122,0x102,0x1fe,0x000],
+        [0x000,0x0fc,0x102,0x102,0x3ff,0x201,0x2cd,0x201,0x3ff,0x186],
+        [0x000,0x000,0x204,0x3ff,0x3fe,0x148,0x178,0x180,0x300,0x000]
+    ];
+
+    const names=['Личное дело','Другие конвоиры','Архив','Торговля','Задания','Транспорт','Оружие'];
+    let anchors=wide;
+    try{
+      const cached=JSON.parse(localStorage.getItem('ppk.evo.positions.v2.horizontal'));
+      if(cached?.length===wide.length&&cached.every(p=>Array.isArray(p)&&p.length===2&&p.every(q=>Number.isFinite(q)&&q>0&&q<1)))anchors=cached;
+    }catch{}
+    return {wide:true,edges:pairs,nodes:anchors.map(([x,y],i)=>({x,y,bits:glyphs[i],warm:i>2,label:names[i]}))};
+  }
   const ui=window.PPKEvoDisplay.panel,projector=window.PPKEvoProjection;
   let dockTimer=0,monitorTimer=0,dockUser=null,visibleDock=false;
-  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=mt08',location.href);
+  const sourceURL=()=>new URL(window.PPK_EVO_URL||'../evo-5/index.html?v=h1',location.href);
   function releaseEvo(){
-    projector.attach(null);dockedEvo?.remove();dockedEvo=null;
+    projector.attach(null);showingStandby=false;dockedEvo?.remove();dockedEvo=null;
     visibleDock=false;ui.jobs=0;PPKEvoDisplay.show();
   }
   function toDock(data){
@@ -108,7 +140,7 @@
     toDock({type:'ppk:terminal:profile',profile:{name:u?.displayName||u?.login||'гость',guest:!u,
       training:false,sound:false,effects:state.effects&&!state.lowPower,volume:outputLevel()}});
   }
-  function syncDock(){
+  function syncDock(start=false){
     if(projector.travelling)return;
     const atStation=journey!=='watching'&&journey!=='terminal';
     const visible=sceneReady&&!projector.parked&&state.evoAccepted&&ui.hinge&&ui.power&&!document.hidden&&atStation;
@@ -119,7 +151,11 @@
       }
       visibleDock=false;return;
     }
+    if(!dockedEvo&&start!==true){
+      showStandby();visibleDock=true;return;
+    }
     if(!dockedEvo){
+      showingStandby=false;visibleDock=false;
       dockUser=window.PPKCollection?.stationUser?.()||null;
       const target=sourceURL();
       if(target.origin!==location.origin)return;
@@ -747,7 +783,9 @@
     if(serial!==journeySerial)return;
     if (terminalFrame) {
       clearTimeout(terminalLoadTimer);
-      if(terminalFrame.dataset.evo && terminalFrame.dataset.ready) {
+      if(terminalFrame.dataset.evo && terminalFrame.dataset.ready && terminalFrame.contentWindow.PPKEvoCanUnload?.()){
+        terminalFrame.remove();showingStandby=false;visibleDock=false;
+      } else if(terminalFrame.dataset.evo && terminalFrame.dataset.ready) {
         dockedEvo=terminalFrame;
         dockedEvo.dataset.owner=ownerKey(terminalUser);
         dockUser=terminalUser;visibleDock=false;projector.attach(dockedEvo);
@@ -926,8 +964,9 @@
   }
   async function openEvoScreen(scan=false){
     if(!canInteract('evoScreen') || journey || projector.towardShelf)return;
+    if(projector.failed)releaseEvo();
+    if(!dockedEvo){syncDock(true);scene('refreshEvo');}
     if(dockedEvo&&!dockedEvo.dataset.ready){
-      if(projector.failed){releaseEvo();syncDock();}
       if(dockedEvo)projector.queueOpen(scan?()=>openEvoScreen(true):null);
       return;
     }

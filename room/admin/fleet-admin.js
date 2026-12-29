@@ -143,22 +143,34 @@
         footer.append(action,reset);
         if(key==='vehicle'){
           const model=select('model',F.models,'mt07');
+          const inspect=Object.assign(el('a','fm-preview','Осмотреть в ангаре ↗'),{
+            target:'_blank',rel:'noopener noreferrer'
+          });
+          function modelLink(){
+            inspect.hidden=!['mt07','scout','apc','crane','rally'].includes(model.value);
+            if(inspect.hidden)inspect.removeAttribute('href');
+            else inspect.href='../../hangar/?v=h1#'+model.value;
+          }
           const setName=()=>{name.value=model.value==='custom'?'':F.models[model.value];};
           setName();
           let previous=name.value;
           model.onchange=()=>{
+            modelLink();
             if(!name.value||name.value===previous)setName();
             previous=F.models[model.value];
           };
+          footer.append(inspect);
           panel.append(label('Модель',model),label('Название',name),label('Где стоит машина',loc,true),
             label('Описание и особенности',note(2500,3),true),footer);
           wire(panel,key,data=>{
             commit({action:'vehicle',...data},'Транспорт выдан. Место стоянки — '+F.place(loc.value)+'.');
           });
+          previous=F.models[model.value];
+          modelLink();
         }else{
           const slot=select('slot',F.slots,'roof');
           const visual=el('select');visual.name='visual';
-          const option=label('Вид на модели МТ-07',visual);
+          const option=label('Вид на модели',visual);
           const price=Object.assign(el('input'),{type:'number',inputMode:'numeric',min:0,max:1e9,step:1,required:true,name:'price',value:'0'});
           const currency=select('currency',Object.fromEntries([...balances].map(([id,c])=>[id,c.name])),'transport');
           const hint=help();
@@ -182,7 +194,7 @@
             hint.classList.toggle('fm-away',!!(here&&g.location&&!available(here)));
             if(slot.value==='roof'&&Object.hasOwn(F.kits,visual.value)){
               hint.append(' Такое крепление подходит только для МТ-07. ',sample);
-              sample.href='../evo-net/garage.html?v=mt08#'+visual.value;
+              sample.href='../../hangar/?v=h1#'+visual.value;
             }
           }
           function suggest(){

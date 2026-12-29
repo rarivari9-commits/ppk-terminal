@@ -7,6 +7,7 @@
   });
   const framed = window.parent !== window;
   const origin = location.origin;
+  const returnPath = document.currentScript?.dataset.return || '../index.html';
   const destination = origin === 'null' ? '*' : origin;
   let bound = false, resolveReady;
   const ready = new Promise(resolve => { resolveReady = resolve; });
@@ -31,7 +32,7 @@
     leave() {
       if (bound || (framed && window.PPKGraph)) send('ppk:terminal:leave');
       else if (location.protocol==='blob:') history.back();
-      else location.assign('../index.html');
+      else location.assign(returnPath);
     },
     record(id, title) {
       if (bound && typeof id === 'string') send('ppk:terminal:record',{id,title});

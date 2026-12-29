@@ -1,4 +1,4 @@
-@font-face{font-family:Station;src:url(plex.woff2) format('woff2');font-style:normal;font-weight:600;font-display:swap}
+@font-face{font-family:Station;src:url(../room/evo-net/plex.woff2) format('woff2');font-style:normal;font-weight:600;font-display:swap}
 :root{--signal:#75d7ff;--dim:#78adca;--line:#76c2e94f;--ice:#c7f1ff;--ink:#030c15;--display:Station,"Arial Narrow",sans-serif;--code:"Cascadia Mono",Consolas,"Liberation Mono",monospace;--gutter:clamp(22px,3vw,60px);font:16px/1.5 var(--code);background:#01070c;color:var(--ice);color-scheme:dark;accent-color:var(--signal)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;scrollbar-color:#497791 #06101a;scrollbar-width:thin}
 [hidden]{display:none!important}

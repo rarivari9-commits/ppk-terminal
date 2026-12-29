@@ -602,7 +602,7 @@
       }
       const links=el('div','ev-links');
       const url=el('a','primary','Открыть EVO-5 ↗');
-      Object.assign(url,{href:'../evo-net/?v=mt08',target:'_blank',rel:'noopener noreferrer'});
+      Object.assign(url,{href:'../../evo-5/?v=h1',target:'_blank',rel:'noopener noreferrer'});
       url.addEventListener('click',hide);
       links.append(url);
       const demo=()=>s.data.characters.find(row=>row.accountId===account.accountId);

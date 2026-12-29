@@ -1,11 +1,11 @@
-// One image queue per room, shared with the two same-origin displays. Loading
-// a device directly also works, without fetching the other device's pictures.
+// Keep archive images in the room. Trade art belongs to the active EVO-5 document.
+
 (() => {
   'use strict';
   const script=document.currentScript;
   const room=new URL('.',script.src);
   const device=script.dataset.device;
-  if(device && parent!==window) {
+  if(device==='terminal' && parent!==window) {
     try {
       if(parent.PPKPictures?.base===room.href) {
         window.PPKPictures=parent.PPKPictures;
@@ -107,12 +107,7 @@
     if(enabled || !/^https?:$/.test(location.protocol) || !Image.prototype.decode ||
        navigator.deviceMemory<=2 || connection?.saveData || /2g/.test(connection?.effectiveType))return;
     enabled=true;
-    if(device!=='terminal') {
-      for(const name of ['hall.webp','selena.webp','portrait.webp','hangar.webp','heiress.webp','wreck.webp','wraith.webp',
-        'signal.webp','seed.webp','tribe.webp','hoarfrost.webp','truck.webp','highway.webp','crossroads.webp'])
-        enqueue(here('media/origin-'+name));
-      trade().catch(()=>{}); // On failure the first selection can retry.
-    }
+    // Trade and enrolment artwork load only in the view that consumes them.
     if(device!=='evo')archive(window.PPK_ARCHIVE);
     // Standalone terminals already refresh this feed as they start.
     if(!device && window.PPK_COLLECTION_API && !window.PPKDiskDrive)published();
@@ -128,7 +123,6 @@
   });
   // The room calls start() only after confirming its existing renderer runs
   // in hardware. A direct link has no room context, so check conservatively.
-  // The standalone reader downloads all public attachments via its offline worker.
   if(device==='terminal' && parent===window && navigator.serviceWorker)return;
   if(device) {
     try {

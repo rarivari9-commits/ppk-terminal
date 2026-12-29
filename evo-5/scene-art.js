@@ -85,7 +85,7 @@
     svg.innerHTML=markup;
     parent.append(svg);
   }
-  const extra=file=>'../media/origin-'+file+'.webp';
+  const extra=file=>'../room/media/origin-'+file+'.webp';
   function ready(img){
     if(img.decode)return img.decode();
     return new Promise((ok,fail)=>{

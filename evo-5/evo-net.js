@@ -91,7 +91,7 @@
     return {accountId:c.accountId,version:c.version,garage:c.garage,inventory:{wallet:c.inventory?.wallet||[]}};
   }
   function syncGarage(){
-    if(!paused)garageWindow()?.connect(garageOwner(),mutateGarage,training);
+    if(!paused&&!window.evoProjecting)garageWindow()?.connect(garageOwner(),mutateGarage,training);
   }
   async function mutateGarage(intent,owner,version){
     const c=garageOwner();
@@ -257,7 +257,7 @@
       model.addEventListener('load',syncGarage);
       model.style.cssText='display:block;width:100%;height:100%;border:0';
       model.allowFullscreen=true;
-      model.src='garage.html?v=mt08'+(training?'&training=1':'');
+      model.src='../hangar/index.html?v=h1'+(training?'&training=1':'');
       page.append(model);
     } else if(section==='armory'){
       const bay=el('section','workshop');
@@ -708,7 +708,7 @@
     if(!window.evoProjecting&&(initial||resume)&&room&&!reduced&&section==='home')window.PPKMatrix.connect?.();
     initial=false;
     if(resume){refresh();registration?.poll();}
-    if(section==='garage')syncGarage();
+    if(section==='garage'){if(window.evoProjecting)garageWindow()?.suspend();else syncGarage();}
   }
   window.addEventListener('message',e=>{
     if(e.source!==window.parent||e.origin!==location.origin)return;
@@ -734,12 +734,13 @@
     page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
     if(!saving){++rev;controller?.abort();controller=null;}
   });
+  window.PPKEvoCanUnload=()=>!saving&&!formPending&&!dirty&&!modal()&&(section==='home'||(section==='garage'&&!garageWindow()?.dirty()));
   session.ready.then(profile);
   window.addEventListener('ppk:terminal-profile',event=>profile(event.detail));
   window.addEventListener('online',()=>refresh(true));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
   window.addEventListener('pageshow',event=>{if(event.persisted)refresh(true);});
-  setInterval(()=>refresh(),20000);
+  setInterval(()=>{if(!window.evoProjecting&&!paused&&!document.hidden)refresh();},20000);
   if(parent===window&&location.hash==='#garage')section='garage';
   draw();refresh(true);
   document.fonts.ready.then(()=>{

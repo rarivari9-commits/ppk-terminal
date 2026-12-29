@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>EVO-5 · Сеть конвоиров</title>
+  <link rel="preload" href="../room/evo-net/plex.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="evo-net.css?v=39">
+  <link rel="stylesheet" href="../room/evo/body.css?v=31">
+  <link rel="stylesheet" href="../room/evo/inventory.css?v=34">
+  <link rel="stylesheet" href="../room/evo/market.css?v=34">
+  <link rel="stylesheet" href="../room/evo/garage.css?v=31">
+  <script defer src="../room/evo/garage.js?v=31"></script>
+  <link rel="stylesheet" href="../room/evo/qualifications.css?v=35">
+  <link rel="stylesheet" href="enroll.css?v=51">
+  <script defer src="../room/public-room.js?v=25"></script>
+  <script defer src="../room/image-warm.js?v=h1" data-device="evo"></script>
+  <script defer src="../room/private-api.js"></script>
+  <script defer src="../room/terminal-session.js?v=h1" data-return="../room/"></script>
+  <script defer src="../room/evo/body.js?v=31"></script>
+  <script defer src="../room/evo/market-model.js?v=34"></script>
+  <script defer src="../room/evo/inventory-model.js?v=34"></script>
+  <script defer src="../room/evo/market.js?v=34"></script>
+  <script defer src="../room/evo/inventory.js?v=34"></script>
+  <script defer src="../room/evo/swipe.js?v=31"></script>
+  <script defer src="../room/evo/needs.js?v=51"></script>
+  <script defer src="catalog.js?v=32"></script>
+  <script defer src="../room/hologram.js?v=29"></script>
+  <script defer src="pulse.js?v=33"></script>
+  <script defer src="matrix.js?v=37"></script>
+  <script defer src="graph.js?v=39"></script>
+  <script defer src="../room/evo/qualifications-data.js?v=31"></script>
+  <script defer src="../room/evo/enrollment-model.js?v=51"></script>
+  <script defer src="../room/evo/qualifications.js?v=35"></script>
+  <link rel="stylesheet" href="scene-art.css?v=35">
+  <link rel="stylesheet" href="frost.css?v=35">
+  <link rel="stylesheet" href="journey.css?v=35">
+  <link rel="stylesheet" href="signal.css?v=36">
+  <script defer src="frost.js?v=35"></script>
+  <script defer src="exposures.js?v=36"></script>
+  <script defer src="journey.js?v=35"></script>
+  <script defer src="scene-art.js?v=36"></script>
+  <script defer src="enroll.js?v=51"></script>
+  <link rel="stylesheet" href="showcase.css?v=32">
+  <script defer src="showcase.js?v=33"></script>
+  <script defer src="stock.js?v=33"></script>
+  <link rel="stylesheet" href="orders.css?v=50">
+  <script defer src="orders.js?v=50"></script>
+  <link rel="stylesheet" href="crew.css?v=51">
+  <script defer src="crew.js?v=51"></script>
+  <script defer src="evo-net.js?v=h1"></script>
+</head>
+<body>
+  <div class="glass" aria-hidden="true"><canvas id="terrain"></canvas></div>
+  <div class="sight" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <header class="rail">
+    <svg class="brand" role="img" aria-label="EVO-5" viewBox="0 0 124 25" fill="currentColor">
+      <path d="M4 1H30L26 6H3ZM2 10H22L18 15H1ZM1 19H22L18 24H0ZM30 1H36L40 17L52 1H59L42 24H36ZM64 1H80L84 6L81 19L75 24H59L55 19L58 6ZM65 6L63 8L61 17L63 19H74L76 17L78 8L76 6Z" fill-rule="evenodd"/>
+      <path d="M86 10H97L96 15H85ZM102 1H124L123 6H107L106 10H118L122 14L121 20L116 24H97L98 19H114L116 15H99Z"/>
+    </svg>
+    <div id="route">Сеть конвоиров</div>
+    <div class="radio-state"><svg id="pulse" viewBox="0 0 102 28" aria-hidden="true"><path d="M0 14H24L27 12L30 17L33 13L36 14H43L46 16L49 10L52 25L55 2L58 20L61 9L64 16L67 14H74Q78 8 82 14H102"/></svg><span id="status">Приём…</span></div>
+    <button id="hub" hidden aria-label="Вернуться к узлам сети" aria-keyshortcuts="Escape">
+      <svg viewBox="0 0 46 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path class="trail" d="M42 8 34 16 42 24M34 8 26 16 34 24M26 8 18 16 26 24"/>
+        <path d="M18 3H9L2 10V22L9 29H18M6 16H13"/>
+        <path stroke="none" fill="currentColor" d="M9 13H15V19H9Z"/>
+      </svg>
+      <span>К сети</span>
+    </button>
+  </header>
+  <main>
+    <section id="nodes" aria-label="Сеть конвоиров">
+      <canvas id="threads" aria-hidden="true"></canvas>
+      <button class="node" data-go="self"><span class="core"></span><strong>Зарегистрировать конвоира</strong></button>
+      <button class="node" data-go="team"><span class="core"></span><strong>Другие конвоиры</strong></button>
+      <button class="node" data-go="files"><span class="core"></span><strong>Архив</strong></button>
+      <button class="node station" data-go="trade"><span class="core"></span><strong>Торговля</strong></button>
+      <button class="node station" data-go="tasks"><span class="core"></span><strong>Задания</strong><span class="job-count" hidden></span></button>
+      <button class="node station" data-go="garage" aria-label="Транспорт. Гараж и мастерская"><span class="core"></span><strong>Транспорт</strong></button>
+      <button class="node station" data-go="armory" aria-label="Кастомизация оружия"><span class="core"></span><strong>Оружие</strong></button>
+    </section>
+    <div id="page" hidden></div>
+    <div id="alert" role="status" hidden></div>
+  </main>
+  <footer class="rail">
+    <div id="telemetry" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b>ЧД</b></div>
+    <button type="button" class="evo-guidance" id="training" aria-keyshortcuts="ArrowDown" hidden>
+      <kbd>↓</kbd>
+      <span><strong>Отодвинуться от EVO-5</strong><small>Экран сохранится</small></span>
+    </button>
+    <span id="operator">Гость</span>
+  </footer>
+  <div class="raster" aria-hidden="true"></div>
+</body>
+</html>
