@@ -29,7 +29,7 @@
       await api.request('logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     } catch { api.forget(); inform('Вход сброшен на этом устройстве. Сервер не подтвердил выход.'); }
     finally {
-      logout.disabled=false;data.character=null;data.tasks=[];data.operator=null;data.operatorId=null;operator='';
+      logout.disabled=false;data.character=null;syncGarage();data.tasks=[];data.operator=null;data.operatorId=null;operator='';
       go('home');setStatus();refresh(true);
     }
   });
@@ -81,6 +81,43 @@
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal
     });
   }
+  function garageWindow(){
+    return section==='garage'?page.querySelector('iframe.motorpool')?.contentWindow?.PPKMotorpool:null;
+  }
+  function garageOwner(){
+    if(sample||offline||room?.asGuest?.()||!data.character?.accepted)return null;
+    const c=data.character;
+    if(room?.stationUser&&room.stationUser()?.id!==c.accountId)return null;
+    return {accountId:c.accountId,version:c.version,garage:c.garage,inventory:{wallet:c.inventory?.wallet||[]}};
+  }
+  function syncGarage(){
+    if(!paused)garageWindow()?.connect(garageOwner(),mutateGarage,training);
+  }
+  async function mutateGarage(intent,owner,version){
+    const c=garageOwner();
+    if(!c||section!=='garage'||saving||paused)throw Error('Мастерская сейчас недоступна.');
+    if(c.accountId!==owner||c.version!==version)throw Error('Данные изменились. Проверьте условия заявки.');
+    saving=true;++rev;controller?.abort();controller=null;
+    const req=new AbortController(),timer=setTimeout(()=>req.abort(),18000);
+    try{
+      const payload={...intent,version:c.version};
+      if(room&&!room.evoGarage)throw Error('Обновите страницу комнаты, чтобы открыть мастерскую.');
+      const result=await (room?room.evoGarage(payload,req.signal):api.request('evo/garage',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:req.signal}));
+      const next=result?.character;
+      if(next?.accountId!==c.accountId||next?.version!==version+1||!next.garage||garageOwner()?.accountId!==owner)
+        throw Error('Состояние гаража изменилось. Обновите данные.');
+      data.character=next;connected=true;setStatus();
+      return garageOwner();
+    }catch(error){
+      if(error.status===401){data.character=null;syncGarage();}
+      setTimeout(()=>refresh(true),0);
+      if(error.name==='AbortError')throw Error('Нет подтверждения от мастерской. Проверьте заявки перед повтором.');
+      throw error;
+    }finally{
+      clearTimeout(timer);saving=false;
+    }
+  }
   async function refresh(force=false) {
     if(offline||sample){setStatus();return;}
     if(paused||saving||formPending||document.querySelector('dialog[open]')||(!force && (controller||dirty||document.hidden)))return;
@@ -107,7 +144,7 @@
         section==='files'&&(!connected||JSON.stringify(next.documents)!==JSON.stringify(data.documents));
       const lost=!!data.character&&!next.character;
       if(lost||next.character?.accountId!==data.character?.accountId)activePanel=0;
-      data=next; connected=true;updateDisplay();
+      data=next; connected=true;updateDisplay();syncGarage();
       if(Object.hasOwn(data,'operator'))operator=data.operator||'';
       setStatus();
       if($('alert').dataset.network){delete $('alert').dataset.network;inform('');}
@@ -134,7 +171,7 @@
     } catch(e) {
       if(seq!==rev)return;
       connected=false;
-      if(e.status===401){data.character=null;data.tasks=[];data.operator=null;data.operatorId=null;operator='';if(['self','trade','tasks'].includes(section))draw();}
+      if(e.status===401){data.character=null;data.tasks=[];data.operator=null;data.operatorId=null;operator='';syncGarage();if(['self','trade','tasks'].includes(section))draw();}
       setStatus();updateDisplay();
       if(crew)crew.update(data.roster,false);
       else if(page.querySelector('.pending-link')||section==='files')draw();
@@ -148,7 +185,9 @@
     }
   }
   function discard() {
-    if(saving||formPending||(registration&&!registration.discard()))return false;
+    if(saving||formPending)return false;
+    if(garageWindow()?.dirty()&&!confirm('Закрыть гараж и потерять черновик заявки?'))return false;
+    if(registration&&!registration.discard())return false;
     if(dirty&&!confirm('Выйти без сохранения раскладки вещей?'))return false;
     dirty=false;
     return true;
@@ -214,10 +253,11 @@
       else tasks();
     } else if(section==='garage'){
       const model=el('iframe','motorpool');
-      model.title='Осмотр вездехода МТ-07';
+      model.title='Гараж и мастерская';
+      model.addEventListener('load',syncGarage);
       model.style.cssText='display:block;width:100%;height:100%;border:0';
       model.allowFullscreen=true;
-      model.src='garage.html?v=mt07-1'+(training?'&training=1':'');
+      model.src='garage.html?v=mt08'+(training?'&training=1':'');
       page.append(model);
     } else if(section==='armory'){
       const bay=el('section','workshop');
@@ -668,6 +708,7 @@
     if(!window.evoProjecting&&(initial||resume)&&room&&!reduced&&section==='home')window.PPKMatrix.connect?.();
     initial=false;
     if(resume){refresh();registration?.poll();}
+    if(section==='garage')syncGarage();
   }
   window.addEventListener('message',e=>{
     if(e.source!==window.parent||e.origin!==location.origin)return;
@@ -688,6 +729,7 @@
     if(e.data?.type!=='ppk:evo:sleep')return;
     document.querySelectorAll('audio,video').forEach(node=>node.pause());
     orders?.clearCode();scanPending=false;
+    garageWindow()?.suspend();
     paused=true;$('training').hidden=true;window.PPKGraph.play(false,true);window.PPKMatrix.state(false,true,true);
     page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
     if(!saving){++rev;controller?.abort();controller=null;}
@@ -698,6 +740,7 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
   window.addEventListener('pageshow',event=>{if(event.persisted)refresh(true);});
   setInterval(()=>refresh(),20000);
+  if(parent===window&&location.hash==='#garage')section='garage';
   draw();refresh(true);
   document.fonts.ready.then(()=>{
     if(section==='home')window.PPKGraph.resize();

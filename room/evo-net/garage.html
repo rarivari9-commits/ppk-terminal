@@ -5,10 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b151b">
   <title>МТ-07 • Осмотр транспорта — EVO-5</title>
-  <link rel="stylesheet" href="motorpool.css?v=1">
+  <link rel="stylesheet" href="motorpool.css?v=mt08">
+  <link rel="stylesheet" href="workshop.css?v=mt08">
   <script defer src="../three.min.js"></script>
-  <script defer src="vehicle-model.js?v=1"></script>
-  <script defer src="motorpool.js?v=1"></script>
+  <script defer src="../evo/transport.js?v=mt08"></script>
+  <script defer src="workshop.js?v=mt08"></script>
+  <script defer src="vehicle-model.js?v=mt08"></script>
+  <script defer src="motorpool.js?v=mt08"></script>
 </head>
 <body>
   <main>
@@ -20,10 +23,11 @@
     </div>
     <header>
       <div class="title">
-        <p><i></i> EVO-5 &nbsp; / &nbsp; ПРОТОТИП</p>
-        <h1>МТ-07 <span>Гусеничный вездеход</span></h1>
+        <p><i></i> EVO-5 &nbsp; / &nbsp; <span id="series">ПРОТОТИП</span></p>
+        <h1><b id="code">МТ-07</b> <span id="identity">Гусеничный вездеход</span></h1>
       </div>
       <div class="tools">
+        <button id="enterGarage" aria-controls="workshop" aria-expanded="false" hidden>Мой гараж</button>
         <div class="switch" id="display" role="group" aria-label="Режим просмотра">
           <button data-mode="model" aria-pressed="true">3D</button>
           <button data-mode="photo" aria-pressed="false">Рендер</button>
@@ -43,6 +47,7 @@
       <button id="reset" aria-label="Сбросить ракурс" title="Сбросить ракурс"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg></button>
     </div>
     <footer>
+      <p id="build" aria-live="polite" hidden></p>
       <nav aria-label="Комплектация">
         <button data-type="expedition" aria-pressed="true"><i></i>Экспедиция</button>
         <button data-type="survey" aria-pressed="false"><i></i>Связь</button>
@@ -57,5 +62,6 @@
       <p id="caption" aria-live="polite"></p>
     </footer>
   </main>
+  <aside id="workshop" aria-label="Мастерская" hidden></aside>
 </body>
 </html>

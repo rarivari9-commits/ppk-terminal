@@ -47,6 +47,8 @@
   }
   const base='/api/admin/evo';
   const displayName=row=>row.profile.name || row.profile.callSign || row.login;
+  const pendingGarage=row=>row.garage?.orders?.filter(o=>o.status==='pending').length || 0;
+  const garageLabel=row=>pendingGarage(row)?'Транспорт · '+pendingGarage(row):'Транспорт';
   const draftWarning='Несохранённые изменения будут потеряны. Продолжить?';
   function needsEditor(record,mark) {
     const pane=el('section','ev-needs');
@@ -146,7 +148,7 @@
         if (seq!==revision) return;
         previous?.characters.dispose();
         const s={data,notice:status(),section:wanted?'characters':previous?.section || 'characters',saving:false};
-        s.characters=editor(s,false,wanted||previous?.characters.selection());
+        s.characters=editor(s,false,wanted||previous?.characters.selection(),!wanted&&previous?.characters.atGarage());
         wanted=null;
         s.documents=editor(s,true,previous?.documents.selection());
         s.access=access(s);
@@ -170,7 +172,7 @@
     }
 
     // Keep both editors mounted while navigating, including partially filled inventory forms.
-    function editor(s,docs,initial) {
+    function editor(s,docs,initial,atGarage=false) {
       const records=docs?s.data.documents:s.data.characters;
       const key=docs?'id':'accountId';
       const node=el('div','split archive-split ev-split');
@@ -192,8 +194,14 @@
       }
       const card=el('section','card ev-sheet');
       node.append(aside,card);
-      let current=null,changed=false,inventory,loadEditor,healthEditor;
-      function dirty() { return changed || Boolean(inventory?.querySelector('.load-fields')); }
+      let current=null,changed=false,inventory,loadEditor,healthEditor,garage;
+      function sheetDirty() { return changed || Boolean(inventory?.querySelector('.load-fields')); }
+      function dirty() { return sheetDirty() || !!garage?.dirty(); }
+      const withOrders=button('',()=>{
+        withOrders.setAttribute('aria-pressed',String(withOrders.getAttribute('aria-pressed')!=='true'));
+        directory();
+      },'small fm-filter');
+      if(!docs)head.append(withOrders);
       function updateSeasons() {
         if (!docs) return;
         const value=filter.value;
@@ -203,15 +211,23 @@
       }
       function directory() {
         const query=search.value.trim().toLocaleLowerCase('ru');
+        if(!docs){
+          const count=records.reduce((n,row)=>n+pendingGarage(row),0);
+          withOrders.hidden=!count;
+          if(!count)withOrders.setAttribute('aria-pressed','false');
+          withOrders.textContent='Заявки на транспорт · '+count;
+        }
         list.replaceChildren();
         for (const row of records) {
           if (docs && filter.value && filter.value!==row.season) continue;
+          if (!docs && withOrders.getAttribute('aria-pressed')==='true' && !pendingGarage(row)) continue;
           const fields=docs?[row.title,row.season]:[row.login,row.profile.name,row.profile.callSign,row.profile.role];
           if (!fields.join(' ').toLocaleLowerCase('ru').includes(query)) continue;
           const b=button('',()=>choose(row),'');
           const caption=el('span','record-label');
           caption.append(el('strong','',docs?row.title:displayName(row)),
             el('small','',docs?row.season:row.login===displayName(row)?'Аккаунт № '+row.accountId:row.login));
+          if(!docs&&pendingGarage(row))caption.append(el('small','fm-count',garageLabel(row)));
           const active=docs?!row.hidden:row.accepted && row.active;
           const state=docs?(active?'Открыт':'Скрыт'):!row.active?'Отключён':row.accepted?'Принят':row.version?'Черновик':'Нет листа';
           b.append(caption,el('span',active?'badge':'badge off',state));
@@ -222,17 +238,18 @@
       }
       function choose(row) {
         if (s.saving || loading) return false;
+        const reviewing=!docs&&withOrders.getAttribute('aria-pressed')==='true';
         if (!row || row[key]!==current?.[key]) {
           if (dirty() && !confirm(draftWarning)) return false;
-          draw(row);
-        }
+          draw(row,'',reviewing||garage?.visible());
+        }else if(reviewing)garage?.show();
         if (matchMedia('(max-width:780px)').matches) card.scrollIntoView({block:'start'});
         return true;
       }
-      function draw(row,message='') {
+      function draw(row,message='',showGarage=false) {
         changed=false;
         loadEditor?.destroy?.(); healthEditor?.destroy?.();
-        loadEditor=healthEditor=inventory=null;
+        loadEditor=healthEditor=inventory=garage=null;
         current=row?structuredClone(row):null;
         directory();
         card.replaceChildren();
@@ -278,7 +295,7 @@
           if(dirty()&&!confirm(draftWarning))return;
           remove(docs?'document':'character',{id:current[key],version:current.version},
             docs?current.title:displayName(current),docs?'Документ исчезнет из архива сезонов.':
-              'Анкета, состояние и инвентарь исчезнут из EVO-5. Аккаунт и находки сохранятся.');
+              'Анкета, состояние, инвентарь и гараж исчезнут из EVO-5. Аккаунт и находки сохранятся.');
         },'small danger ev-delete');
         footer.append(info,erase,saveButton);
         const saveBar=el('div','ev-save');
@@ -286,9 +303,11 @@
         card.append(header,content,saveBar);
         if (message) notice.set(message,false,4000);
         function updateState() {
-          erase.hidden=!current.version;
-          info.textContent=changed?'Есть изменения':current.version?'Версия '+current.version:'Черновик';
-          info.classList.toggle('ev-modified',changed);
+          erase.hidden=!current.version||!!garage?.visible();
+          const draft=garage?.dirty();
+          info.textContent=changed?'Есть изменения':draft?'Есть правки в «Транспорте»':current.version?'Версия '+current.version:'Черновик';
+          info.classList.toggle('ev-modified',changed||!!draft);
+          saveButton.hidden=!!(garage?.visible()&&current.version&&!changed);
           saveButton.textContent=docs?(visible.checked?'Опубликовать':'Сохранить скрытым'):'Сохранить лист';
         }
         function mark() {
@@ -364,15 +383,17 @@
           needs=needsEditor(current,mark);
           const body=el('div','ev-body');
           inventory=el('div','ev-load');
-          const panes={profile:data,needs:needs.pane,body,inventory};
-          const menu=tabs({profile:'Анкета',needs:'Нужды',body:'Тело',inventory:'Инвентарь и торговля'},'profile',key=>{
+          const fleet=el('section','fm-desk');
+          const panes={profile:data,needs:needs.pane,body,inventory,garage:fleet};
+          const menu=tabs({profile:'Анкета',needs:'Нужды',body:'Тело',inventory:'Инвентарь и торговля',garage:garageLabel(current)},showGarage?'garage':'profile',key=>{
             for (const [id,pane] of Object.entries(panes)) pane.hidden=key!==id;
+            updateState();
           });
           choosePane=menu.activate;
-          content.append(menu.nav,data,needs.pane,body,inventory);
+          content.append(menu.nav,data,needs.pane,body,inventory,fleet);
           window.PPKPersonFile.mount(dossier,current,{request,mark,select:choosePane});
           window.PPKSwipe.bind(content,{
-            enabled:()=>data.hidden&&needs.pane.hidden&&!s.saving,
+            enabled:()=>data.hidden&&needs.pane.hidden&&fleet.hidden&&!s.saving,
             read:()=>body.hidden?1:0,
             select:index=>menu.activate(index?'inventory':'body')
           });
@@ -385,6 +406,48 @@
             loadEditor=window.PPKInventory.mount(inventory,current.inventory,{race,editable:true,canMove:true,onChange:next=>{current.inventory=next;mark();}});
           }
           instruments();
+          if(window.PPKFleetAdmin&&window.PPKFleet){
+            const desk=window.PPKFleetAdmin.mount(fleet,current,commitGarage,updateState);
+            garage={
+              ...desk,visible:()=>!fleet.hidden,show:()=>choosePane('garage'),
+              sync:()=>{
+                menu.nav.querySelector('[data-page=garage]').textContent=garageLabel(current);
+                desk.sync();
+              }
+            };
+          }else fleet.append(el('p','ev-warning','Не удалось загрузить транспорт. Обновите страницу.'));
+          function commitGarage(action,message) {
+            if(sheetDirty()){
+              if(inventory.querySelector('.load-fields'))choosePane('inventory');
+              notice.set('Сначала сохраните изменения листа. Данные в «Транспорте» останутся в форме.',true);
+              return;
+            }
+            run(async()=>{
+              notice.set('Обновляю гараж…');
+              const {accountId,version}=current;
+              const {character:saved}=await request('/api/admin/garage',{...action,accountId,version});
+              if(session!==s)return;
+              if(!saved?.garage||saved.accountId!==accountId||saved.version<=version)
+                throw Error('Нет подтверждения изменения. Обновите лист перед повторной попыткой.');
+              saved.applicationId??=current.applicationId;
+              saved.stats??=current.stats;
+              saved.reputation??=current.reputation;
+              replaceRow(saved);
+              // Only this operation's draft is complete. Keep other form inputs intact.
+              current.version=saved.version;
+              current.garage=saved.garage;
+              if(JSON.stringify(saved.inventory)!==JSON.stringify(current.inventory)){
+                current.inventory=structuredClone(saved.inventory);
+                instruments();
+              }
+              garage.finish(action);
+              garage.sync();
+              directory();
+              updateState();
+              reload.hidden=true;
+              notice.set(message,false,4700);
+            });
+          }
           fields.querySelector('[name=race]').addEventListener('change',instruments);
           if (!current.active) content.prepend(el('p','ev-warning','Вход для этого аккаунта отключён в разделе «Игроки».'));
         }
@@ -398,7 +461,7 @@
             const updated=(docs?data.documents:data.characters).find(item=>item[key]===current[key]);
             if (!updated) throw new Error('Запись недоступна. Обновите список.');
             replaceRow(updated);
-            draw(updated,'Загружена сохранённая версия.');
+            draw(updated,'Загружена сохранённая версия.',garage?.visible());
           });
         }
         function replaceRow(updated) {
@@ -459,6 +522,8 @@
             if (session!==s) return;
             const saved=docs?result.document:result.character;
             if(!docs){
+              saved.garage??=current.garage;
+              current.garage=saved.garage;
               saved.applicationId??=current.applicationId;
               saved.reputation??=current.reputation;
               current.reputation=saved.reputation;
@@ -469,6 +534,7 @@
             }
             replaceRow(saved);
             current.version=saved.version;
+            garage?.sync();
             if(current.removedVersion){delete current.removedVersion;content.querySelector('.ev-warning')?.remove();}
             if (docs) current.id=saved.id;
             changed=false;
@@ -483,10 +549,11 @@
       search.addEventListener('input',directory);
       filter.addEventListener('change',directory);
       updateSeasons();
-      draw(records.find(row=>row[key]===initial) || records.find(row=>!docs && row.accountId===s.data.demo?.accountId) || records[0]);
+      draw(records.find(row=>row[key]===initial) || records.find(row=>!docs && row.accountId===s.data.demo?.accountId) || records[0],'',atGarage);
       return {node,dirty,choose,selection:()=>current?.[key],
+        atGarage:()=>!!garage?.visible(),
         dispose(){loadEditor?.destroy?.();healthEditor?.destroy?.();},
-        discard(){changed=false;inventory=null;}};
+        discard(){changed=false;inventory=garage=null;}};
     }
     function access(s) {
       const node=el('article','card ev-access');
@@ -535,7 +602,7 @@
       }
       const links=el('div','ev-links');
       const url=el('a','primary','Открыть EVO-5 ↗');
-      Object.assign(url,{href:'../evo-net/?v=51',target:'_blank',rel:'noopener noreferrer'});
+      Object.assign(url,{href:'../evo-net/?v=mt08',target:'_blank',rel:'noopener noreferrer'});
       url.addEventListener('click',hide);
       links.append(url);
       const demo=()=>s.data.characters.find(row=>row.accountId===account.accountId);

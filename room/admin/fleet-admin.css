@@ -1,0 +1,71 @@
+.fm-desk,.fm-queue,.fm-grants,.fm-item,.fm-review,.fm-response,.fm-access,.fm-copy,.fm-details{min-width:0}
+.fm-desk{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;line-height:1.45;overflow-wrap:anywhere}
+.fm-desk :is(section,article,form,div,label,button,summary){min-width:0}
+.fm-desk :is(button,input,textarea,select,summary){scroll-margin-block:20px 125px}
+.fm-desk :is(input,textarea,select){max-width:100%}
+.fm-desk button:disabled{cursor:default}
+.fm-desk button:disabled:hover{background:initial}
+.fm-desk button.primary:disabled:hover{background:var(--ink)}
+.fm-desk .fm-help,.fm-desk small{font-size:.84rem;line-height:1.45;color:var(--sub)}
+.fm-desk .fm-away,.fm-desk .danger,.record-list .fm-count{color:#8e431d}
+.fm-preview{display:inline-block;color:var(--active);text-underline-offset:3px;font-weight:600}
+.record-list .fm-count{font-weight:600}
+.fm-filter{width:100%;margin-top:12px;color:var(--active);text-align:left}
+.fm-filter[aria-pressed=true]{background:#e5efdf;border-color:var(--active)}
+.fm-grid,.fm-transfer,.fm-access-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
+.fm-wide{grid-column:1/-1}
+.fm-actions,.fm-head,.fm-access-last,.fm-choices{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fm-access-last,.fm-head{justify-content:space-between}
+.fm-access{display:grid;gap:10px;padding:14px 15px 15px;background:#e8efe2;border-left:3px solid var(--active);border-radius:4px}
+.fm-access:has(.ev-toggle input:not(:checked)){background:#efeee5;border-left-color:#828a80}
+.fm-access-fields{grid-template-columns:minmax(0,1fr) auto;gap:16px}
+.fm-access .ev-toggle{padding-inline-end:6px}
+.fm-access .ev-toggle input{flex-shrink:0}
+.fm-desk .small{min-height:40px}
+.fm-choices .small{color:var(--active);border:1px solid #9cad9d}
+.fm-choices .small[aria-expanded=true]{background:var(--active);color:#fff;border-color:var(--active)}
+.fm-grant,.fm-queue,.fm-review,.fm-response,.fm-item,.fm-copy{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.fm-grant{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px;border:1px solid var(--line);border-radius:5px;padding:14px 15px}
+.fm-grant .ev-field:has(select[name=slot]):has(+label[hidden]){grid-column:1/-1}
+.fm-review{padding:14px 16px;background:#f7ecdb;border-left:3px solid #bb7038;border-radius:4px}
+.fm-review strong{font-size:1.025rem}
+.fm-cost{font-weight:600;color:var(--active);font-size:.9rem}
+.fm-note{white-space:pre-wrap;max-height:14rem;overflow:auto;line-height:1.47;font-size:.92rem}
+.fm-stock>h3{margin-bottom:10px}
+.fm-item{border-top:1px solid var(--line);padding:11px 0;gap:7px}
+.fm-item:last-child{padding-bottom:0}
+.fm-head{align-items:flex-start}
+.fm-copy{gap:2px;flex:1 1 50%}
+.fm-place{max-width:100%;font-size:.81rem;padding:3px 8px;border-radius:3px;background:#eee9df;color:var(--sub);font-weight:600}
+.fm-place.fm-here{color:var(--active);background:#e4eedf}
+.fm-installed{padding-inline-start:20px;margin:0;font-size:.89rem}
+.fm-installed li+li{margin-top:5px}
+.fm-details{border-top:1px solid var(--line);padding-top:10px}
+.fm-details summary{cursor:pointer;font-size:.91rem;color:var(--active);font-weight:600;min-height:28px;padding-block:4px}
+.fm-details summary:hover{color:var(--accent)}
+.fm-details summary:focus-visible{outline:2px solid var(--accent)}
+.fm-details[open]>summary{margin-bottom:10px}
+.fm-item .fm-details{border-top:0;padding:0}
+.fm-item .fm-details summary{font-size:.83rem}
+.fm-transfer{grid-template-columns:minmax(150px,1fr) auto;gap:10px}
+.fm-transfer+.fm-help{margin-top:8px}
+.fm-log{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding:9px 0;font-size:.89rem}
+@container(max-width:580px){
+ .fm-access-fields,.fm-transfer,.fm-log{grid-template-columns:minmax(0,1fr);gap:7px}
+ .fm-access-last{align-items:center}
+ .fm-access,.fm-review,.fm-grant{padding:12px}
+ .fm-log{gap:3px}
+ .fm-choices button{flex:1}
+}
+@container(max-width:440px){
+ .fm-grant{grid-template-columns:minmax(0,1fr)}
+ .fm-access-last .small,.fm-actions .primary{flex:1 1 auto}
+ .fm-actions button{flex-grow:1}
+ .fm-desk .small{min-height:44px;padding:8px 10px}
+ .fm-details summary{min-height:37px;padding-block:7px}
+ .fm-head{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+ .fm-place{justify-self:start}
+}
+@media(max-width:540px){
+ .ev-tabs:has([data-page=garage]) [data-page=garage]{grid-column:1/-1}
+}

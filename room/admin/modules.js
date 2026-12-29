@@ -36,7 +36,7 @@
     enrollment:'Анкеты',character:'Листы EVO-5',document:'Прошлые сезоны',task:'Задания',session:'Входы'};
   const names={enable:'Вход разрешён',disable:'Вход отключён',password:'Пароль заменён',login:'Вход в систему',
     task_accept:'Конвоир принял задание',task_unlock:'Задание получено по коду',task_rate:'Оценка заказчика',
-    task_fail:'Задание провалено',needs:'Изменение нужд',
+    task_fail:'Задание провалено',needs:'Изменение нужд',garage:'Управление транспортом',garage_request:'Заявка на транспорт',
     issue:'Выдача кода',revoke:'Отзыв кода',redeem:'Активация кода',move:'Перемещение вещей',take:'Получение предмета',
     submit:'Анкета отправлена',revision:'Возврат на доработку',config:'Настройки анкет',
     accept:'Анкета принята',unaccept:'Принятие отозвано',gear:'Инвентарь и торговля',health:'Изменение состояния',
@@ -44,7 +44,7 @@
     restore:'Восстановление',edit:'Изменение',undo:'Откат',redo:'Возврат действия',stage:'Смена этапа'};
   const fields={active:'доступ',display_name:'позывной',title:'название',color:'цвет',description:'описание',
     neuro:'НейроЧД',commission:'оценка комиссии',comment:'комментарий',accepted:'статус анкеты',profile:'анкета',injuries:'состояние',inventory:'инвентарь',body:'текст',
-    hidden:'публикация',season:'сезон',stage:'этап',needs:'нужды',
+    hidden:'публикация',season:'сезон',stage:'этап',needs:'нужды',garage:'транспорт',
     code_digest:'код задания',accepted_at:'время принятия',completed_at:'время завершения',
     delivery:'доставка',outpost:'аванпост',client:'заказчик',category:'категория',rating:'оценка',review:'отзыв',
     amount:'сумма',payment:'вид оплаты',reward:'вознаграждение',images:'изображения',unlocked:'получение',command:'команда',draft:'черновик',published:'текст в эфире'};

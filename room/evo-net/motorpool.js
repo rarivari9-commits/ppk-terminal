@@ -2,6 +2,10 @@
   'use strict';
   const $=id=>document.getElementById(id);
   const main=document.querySelector('main'),canvas=$('model'),photo=$('photo');
+  const palette={
+    orange:[0xea681b,0xdfd4b8],snow:[0xd9d4c3,0xbc321c],olive:[0x53604a,0xb7a982],
+    graphite:[0x3e454b,0xe19248],blue:[0x284e6e,0xcac9be]
+  };
   const variants={
     expedition:[0xea681b,0xdfd4b8,'Экспедиционный багажник и груз под брезентом'],
     survey:[0xd9d4c3,0xbc321c,'Параболическая антенна и аппаратура связи'],
@@ -15,11 +19,96 @@
   function pressed(key,id){
     for(const b of buttons(key))b.setAttribute('aria-pressed',String(b.dataset[key]===id));
   }
+  // Receive a restricted view of the current player's sheet from EVO-5.
+  // Local and stand-alone copies have no access to the parent session.
+  const host=$('workshop'),open=$('enterGarage');
+  const compact=matchMedia('(max-width:930px),(max-height:440px)');
+  let panel=null,owner=null,dispatch=null,expanded=false,sessionKey,inspecting=false;
+  let previewKit=null,lastDemo=selected,sleeping=false;
+  function preview(spec,label=''){
+    previewKit=spec;
+    main.classList.toggle('private-view',!!spec);
+    $('series').textContent=spec?'МОЙ ГАРАЖ':'ПРОТОТИП';
+    $('code').textContent=spec?(label||'МТ-07'):'МТ-07';
+    $('identity').textContent=spec?'МТ-07':'Гусеничный вездеход';
+    select(spec?.kit||lastDemo);
+  }
+  function layout(){
+    const dock=expanded&&!sleeping&&!(compact.matches&&inspecting);
+    const cover=dock&&compact.matches;
+    host.hidden=!dock;host.inert=!dock;
+    main.inert=cover;
+    document.body.classList.toggle('docked',dock);
+    document.body.classList.toggle('covered',cover);
+    open.hidden=dock||!dispatch&&(parent!==window||location.protocol==='file:');
+    open.textContent=!dispatch?'В EVO-5':expanded?'К мастерской':'Мой гараж';
+    open.setAttribute('aria-expanded',String(dock));
+    if(!cover&&!sleeping)view?.resize();
+  }
+  function togglePreview(){
+    inspecting=!inspecting;layout();
+    if(inspecting)open.focus({preventScroll:true});
+    else host.querySelector('.ws-preview')?.focus({preventScroll:true});
+  }
+  function close(){
+    expanded=inspecting=false;layout();preview(null);
+    if(!sleeping)open.focus({preventScroll:true});
+  }
+  function createPanel(){
+    const key=sessionKey;
+    panel=window.PPKWorkshop.mount({host,preview,close,togglePreview,send:async intent=>{
+      if(!owner||sleeping||sessionKey!==key)throw Error('Сеанс изменился.');
+      const result=await dispatch(intent,owner.accountId,owner.version);
+      if(sessionKey!==key||!owner)throw Error('Сеанс изменился.');
+      owner=result;return result;
+    }});
+  }
+  function show(){
+    expanded=true;inspecting=false;layout();
+    if(!panel)createPanel();
+    panel.update(owner,true);
+    if(compact.matches)host.querySelector('.ws-exit')?.focus({preventScroll:true});
+  }
+  open.onclick=()=>{
+    if(!dispatch&&window===parent&&location.protocol!=='file:'){location.href='index.html?v=mt08#garage';return;}
+    if(inspecting)togglePreview();else show();
+  };
+  if(parent===window&&location.protocol!=='file:'){
+    open.hidden=false;open.textContent='В EVO-5';
+  }
+  compact.addEventListener('change',()=>{inspecting=false;layout();});
+  const connect=(character,send,training)=>{
+    const first=!dispatch,switched=owner?.accountId!==character?.accountId;
+    if(switched){
+      sessionKey={};
+      panel?.update(null);panel=null;host.replaceChildren();
+      expanded=inspecting=false;preview(null);
+    }
+    const resume=sleeping;
+    sleeping=false;owner=character;dispatch=send;
+    if(!training)$('tips').hidden=true;
+    if((first||switched)&&owner&&(owner.garage?.enabled||owner.garage?.vehicles?.length)){
+      show();
+    }else{
+      layout();
+      if(expanded)panel?.update(owner,resume);
+    }
+  };
+  window.PPKMotorpool=Object.freeze({
+    connect,dirty:()=>!!panel?.dirty(),
+    suspend(){sleeping=true;layout();if(previewKit)preview(null);}
+  });
+
   function select(key){
     selected=key;
     pressed('type',key);
-    $('caption').textContent=photo.alt=variants[key][2];
-    if(studio)photo.src=window.PPKGarageImages?.[key]||('mt07-'+key+'.webp');
+    const details=variants[key]?.[2]||'Свободная крыша';
+    const name=previewKit?window.PPKFleet.paints[previewKit.paint]+' · '+(window.PPKFleet.kits[key]||'Без модуля'):'';
+    $('build').hidden=!previewKit||studio;
+    $('build').textContent=name;
+    $('caption').textContent=previewKit?'Образец · цвет на рендере фиксирован':details;
+    photo.alt=details;
+    if(studio)photo.src=window.PPKGarageImages?.[key]||('mt07-'+key+'.webp?v=mt08');
     view?.setKit();
   }
   function mode(still){
@@ -37,7 +126,7 @@
   }
   photo.onerror=()=>{$('boot').hidden=false;$('boot').textContent='Изображение недоступно';};
   photo.onload=()=>{$('boot').hidden=true;};
-  for(const b of buttons('type'))b.onclick=()=>select(b.dataset.type);
+  for(const b of buttons('type'))b.onclick=()=>select(lastDemo=b.dataset.type);
   for(const b of buttons('mode'))b.onclick=()=>mode(b.dataset.mode==='photo');
   for(const b of buttons('look'))b.onclick=()=>view?.focus(b.dataset.look);
   $('full').hidden=!document.fullscreenEnabled;
@@ -52,6 +141,13 @@
     $('full').setAttribute('aria-label',label);$('full').title=label;
   });
   document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!document.fullscreenElement&&expanded){
+      e.preventDefault();
+      if(compact.matches&&inspecting)togglePreview();
+      else if(!panel?.escape())close();
+      return;
+    }
+    if(host.contains(e.target))return;
     if(e.key==='Escape'&&!document.fullscreenElement&&parent!==window)
       parent.postMessage('ppk:garage:back',location.origin==='null'?'*':location.origin);
     if(!studio&&view&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&view.key(e.key))e.preventDefault();
@@ -257,7 +353,7 @@
     // Do not queue camera flights behind an unfinished frame on a slow GPU.
     const gl=renderer.getContext();
     let pending=null,slow=false,submitted=0,metres=.01;
-    const visible=()=>!document.hidden&&!studio&&!dead;
+    const visible=()=>!document.hidden&&!studio&&!sleeping&&!dead&&!document.body.classList.contains('covered');
     const draw=()=>{if(!raf&&visible())raf=requestAnimationFrame(frame);};
     function frame(t){
       raf=0;if(!visible())return;
@@ -305,12 +401,14 @@
     }
     let loadedKit=null;
     function setKit(){
-      if(loadedKit===selected)return;
-      loadedKit=selected;
-      const [paint,ivory]=variants[selected];
+      const paintKey=previewKit?.paint;
+      const next=selected+'-'+(paintKey||'stock');
+      if(loadedKit===next)return;
+      loadedKit=next;
+      const [paint,ivory]=palette[paintKey]||variants[selected]||palette.orange;
       for(const key of Object.keys(variants))groups[key].visible=key===selected;
       mats.paint.color.setHex(paint);mats.ivory.color.setHex(ivory);
-      mats.mark.color.setHex(selected==='survey'?0x90332b:0xede0c3);
+      mats.mark.color.setHex(paint===palette.snow[0]?0x90332b:0xede0c3);
       renderer.shadowMap.needsUpdate=true;draw();
     }
     function focus(key){
@@ -343,7 +441,21 @@
       mats.lamp.color.setHex(on?0xfff1d2:0x38414a);
       $('lights').setAttribute('aria-pressed',String(on));draw();
     };
-    const pointers=new Map();
+    // A short tap on the visible assembly selects its actual mounting area.
+    const ray=new T.Raycaster(),pointers=new Map();
+    let tap=null;
+    function inspectHit(e){
+      const start=tap;tap=null;
+      if(!start||e.type!=='pointerup'||start.pointerId!==e.pointerId||Math.hypot(e.x-start.x,e.y-start.y)>6||
+         !expanded||!previewKit||!panel||sleeping)return;
+      const box=canvas.getBoundingClientRect();
+      ray.setFromCamera({x:2*(e.x-box.left)/box.width-1,y:1-2*(e.y-box.top)/box.height},camera);
+      const hit=ray.intersectObjects(Object.values(groups).filter(root=>root.visible),true)[0];
+      if(!hit)return;
+      const block=hit.object.parent.name;
+      const slot=block==='cab'?'cabin':block==='tracks'?'drive':block==='body'&&hit.point.y<4.388?'hull':'roof';
+      if(panel.slot(slot)&&compact.matches&&inspecting)togglePreview();
+    }
     function touch(){
       const [p,q]=pointers.values();
       return q?[(p.x+q.x)/2,(p.y+q.y)/2,Math.max(4,Math.hypot(p.x-q.x,p.y-q.y))]:[p.x,p.y,1];
@@ -351,10 +463,12 @@
     canvas.onpointerdown=e=>{
       if(e.button!==0||pointers.size>=2)return;
       canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
+      tap=!pointers.size&&!e.shiftKey?e:null;
       pointers.set(e.pointerId,e);motion=null;
     };
     canvas.onpointermove=e=>{
       if(!pointers.has(e.pointerId))return;
+      if(tap&&Math.hypot(tap.x-e.x,tap.y-e.y)>6)tap=null;
       const [x,y,size]=touch();pointers.set(e.pointerId,e);
       const [u,l,span]=touch(),rate=4/Math.max(355,Math.min(w,h));
       if(pointers.size===2||e.shiftKey){
@@ -365,7 +479,9 @@
         orbit(0,0,span/size);
       }else orbit((u-x)*rate,(l-y)*rate*.72);
     };
-    canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>pointers.delete(e.pointerId);
+    canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=e=>{
+      if(pointers.delete(e.pointerId))inspectHit(e);
+    };
     canvas.ondblclick=()=>focus('all');
     canvas.addEventListener('wheel',e=>{
       if(e.ctrlKey||e.metaKey)return;

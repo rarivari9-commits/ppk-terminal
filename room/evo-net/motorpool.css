@@ -88,4 +88,51 @@ main.studio #view{background:#0b161b}
   .title p{font-size:9px}
   .switch button{padding-inline:.53em}
 }
-@media(max-width:400px){.title p{max-width:89px;font-size:0}.title p::after{content:'ПРОТОТИП';font-size:10px;letter-spacing:.1em}}
+/* One full-height sheet alongside the model. The two surfaces share the
+   viewport on small terminals so the player never edits behind the model. */
+body{--dock:clamp(335px,33vw,456px);overflow:hidden}
+body.docked main{width:calc(100% - var(--dock))}
+#workshop{position:absolute;inset:0 0 0 auto;width:var(--dock);z-index:3}
+#enterGarage{height:clamp(38px,5.4vmin,58px);border:1px solid #ffc47a88;background:#291c10a8;color:var(--amber);pointer-events:auto;border-radius:4px}
+#enterGarage:hover{background:#73471e90}
+#code{font-weight:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom;max-width:100%}
+.title{min-width:0}
+.title p{white-space:nowrap}
+.private-view .title{max-width:min(53%,560px)}
+.private-view h1{font-size:clamp(20px,3.8vmin,44px)}
+.private-view #identity{display:none}
+.private-view nav{display:none}
+.private-view #build{font:600 clamp(12px,1.58vmin,17px)/1.4 var(--mono);color:#e6d6c1;text-shadow:0 1px 5px #020911}
+.private-view #caption{max-width:100%;margin-left:auto;font-size:13px}
+body.docked #identity{display:none}
+@media(min-width:931px) and (max-width:1320px){
+  body.docked footer{flex-direction:column-reverse;gap:6px}
+  body.docked #tips{bottom:24%}
+  body.docked :is(nav,.angles) button{font-size:13px;height:39px}
+}
+@media(max-width:930px),(max-height:440px){
+  body.docked main{width:100%}
+  body.covered main{visibility:hidden}
+  #workshop{width:100%}
+}
+@media(max-width:640px){
+  #enterGarage{font-size:12px;padding:0 9px}
+  .title p{max-width:none;font-size:0}
+  .title #series{font-size:10px;letter-spacing:.1em}
+  .private-view #code{max-width:100%}
+  .private-view #build{font-size:12px;text-align:center}
+}
+@media(max-width:530px){
+  .tools{flex-wrap:wrap;justify-content:flex-end;max-width:51%}
+  #enterGarage{order:2;height:35px}
+  .tools:has(#enterGarage:not([hidden])) #still{max-width:100%;font-size:9px}
+  .tools:has(#enterGarage:not([hidden])) #full{display:none}
+  .rail{top:calc(var(--gap) + 99px)}
+  .private-view .title{max-width:45%}
+  .title h1{font-size:clamp(16px,5vw,25px)}
+}
+@media(max-width:530px) and (max-height:500px){
+  .rail{top:51%;transform:translateY(-42%)}
+  .tools:has(#enterGarage:not([hidden])) .switch{display:none}
+}
+

@@ -1,0 +1,378 @@
+// The sheet and the garage share a revision. The editor sends one operation
+// at a time and keeps unfinished, unrelated forms local until they are applied.
+(() => {
+  'use strict';
+  function el(tag,css='',text){
+    const n=document.createElement(tag);
+    if(css)n.className=css;
+    if(text!=null)n.textContent=text;
+    return n;
+  }
+  function button(text,handler,css='small'){
+    const n=el('button',css,text);
+    n.type=handler?'button':'submit';
+    if(handler)n.onclick=handler;
+    return n;
+  }
+  function label(name,control,wide=false){
+    const n=el('label','ev-field'+(wide?' fm-wide':''),name);
+    n.append(control);
+    return n;
+  }
+  function input(name,maxLength=80,placeholder=''){
+    return Object.assign(el('input'),{type:'text',name,maxLength,placeholder,autocomplete:'off',required:true});
+  }
+  function select(name,options,value){
+    const n=el('select');
+    n.name=name;
+    for(const [id,title] of Object.entries(options))n.add(new Option(title,id));
+    if(value!=null&&Object.hasOwn(options,value))n.value=value;
+    return n;
+  }
+  const help=text=>el('p','muted fm-help',text);
+  const note=(maxLength,rows=2)=>Object.assign(el('textarea'),{name:'note',maxLength,rows});
+  const time=iso=>{
+    const stamp=new Date(iso);
+    return Number.isNaN(stamp.valueOf())?'':stamp.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+  };
+  function details(key,title){
+    const host=el('details','fm-details');
+    host.dataset.panel=key;
+    host.append(el('summary','',title));
+    return host;
+  }
+  function mount(host,record,commit,onChange){
+    const F=window.PPKFleet;
+    let g,balances,waiting,forms=new Map();
+    const drafts=new Map();
+    const available=place=>F.same(place,g.location);
+    const money=(price,id)=>price?price.toLocaleString('ru-RU')+' · '+(balances.get(id)?.name||id):'Без оплаты';
+    const findCar=id=>g.vehicles.find(v=>v.id===id);
+    const findPart=id=>g.parts.find(p=>p.id===id);
+    const keyOf=a=>a.action==='move'?'move-'+a.kind+'-'+a.id:a.action==='review'?'review-'+a.id:a.action;
+    const open=key=>host.querySelector('[data-panel="'+key+'"]');
+    function placeField(value){
+      const n=input('location',80,'Выбрать или вписать');
+      n.setAttribute('list','fm-places');n.value=value;
+      return n;
+    }
+    function wire(form,key,handler,afterRestore){
+      form.dataset.operation=key;
+      forms.set(key,form);
+      const values=()=>Object.fromEntries(new FormData(form));
+      const initial=JSON.stringify(values());
+      function track(){
+        const data=values();
+        if(JSON.stringify(data)===initial)drafts.delete(key);else drafts.set(key,data);
+        onChange();
+      }
+      form.addEventListener('input',track);
+      form.addEventListener('change',track);
+      const draft=drafts.get(key);
+      if(draft){
+        // The visual selector depends on the slot. Rebuild it before restoring
+        // the selected part. Input values never become text markup.
+        if(draft.slot&&form.elements.namedItem('slot'))form.elements.namedItem('slot').value=draft.slot;
+        afterRestore?.();
+        for(const n of form.elements){
+          if(!n.name)continue;
+          if(n.type==='checkbox')n.checked=Object.hasOwn(draft,n.name);
+          else if(Object.hasOwn(draft,n.name))n.value=draft[n.name];
+        }
+      }
+      form.onsubmit=e=>{
+        e.preventDefault();
+        for(const n of form.elements){
+          if(n.required&&!n.value.trim()&&!n.disabled){
+            n.setCustomValidity('Заполните поле.');
+            n.reportValidity();n.setCustomValidity('');return;
+          }
+        }
+        handler(values(),e.submitter);
+      };
+    }
+    function ifCancels(count,reason=''){
+      if(!count)return true;
+      return confirm([reason,'Открытые заявки будут отменены ('+count+'). Неотправленные комментарии к ним исчезнут. Продолжить?'].filter(Boolean).join('\n'));
+    }
+    function access(){
+      const shell=el('section','fm-access'),row=el('form','fm-access-fields');
+      const toggle=el('label','ev-toggle');
+      const enabled=Object.assign(el('input'),{type:'checkbox',name:'enabled',checked:g.enabled});
+      toggle.append(enabled,el('span','','Разрешить кастомизацию'));
+      const location=placeField(g.location);
+      location.required=false;
+      const save=button('Применить',null,'primary small');
+      const tip=help();
+      const last=el('div','fm-access-last');
+      last.append(toggle,save);
+      row.append(label('Где сейчас конвоир',location),last);
+      wire(row,'access',()=>{
+        const next=F.place(location.value);
+        if((!enabled.checked||!F.same(next,g.location))&&!ifCancels(waiting.length))return;
+        commit({action:'access',enabled:enabled.checked,location:next},'Доступ и место конвоира сохранены.');
+      });
+      function update(){
+        const place=F.place(location.value);
+        save.disabled=enabled.checked===g.enabled&&place===g.location;
+        tip.textContent=!save.disabled?'Примените изменения. Машины и детали останутся на своих местах.':
+          !g.enabled?'Игрок может осматривать гараж. Заявки отключены. Администратор по-прежнему может выдавать транспорт и детали.':
+          !g.location?'Для заявок укажите место конвоира. Можно вписать собственное название.':
+          'Для установки конвоир, машина и деталь должны находиться в одном месте. Подтвердите заявку после отыгрыша.';
+      }
+      row.addEventListener('input',update);row.addEventListener('change',update);update();
+      shell.append(row,tip);
+      return shell;
+    }
+    function grants(){
+      const shell=el('div','fm-grants'),choices=el('div','fm-choices');
+      const panels={};
+      const links={};
+      for(const [key,title] of [['vehicle','Выдать транспорт'],['issue','Выдать деталь']]){
+        const toggle=button(title,()=>choose(panels[key].hidden?key:''),'small');
+        choices.append(toggle);links[key]=toggle;
+        const panel=panels[key]=el('form','fm-grid fm-grant');
+        panel.id='fm-'+key;toggle.setAttribute('aria-controls',panel.id);
+        const name=input('name',80,key==='vehicle'?'Название машины':'Название детали');
+        const loc=placeField(g.location);
+        const action=button('Подтвердить выдачу',null,'primary small');
+        const footer=el('div','fm-actions fm-wide');
+        const reset=button('Сбросить',()=>{
+          drafts.delete(key);sync();onChange();
+        });
+        footer.append(action,reset);
+        if(key==='vehicle'){
+          const model=select('model',F.models,'mt07');
+          const setName=()=>{name.value=model.value==='custom'?'':F.models[model.value];};
+          setName();
+          let previous=name.value;
+          model.onchange=()=>{
+            if(!name.value||name.value===previous)setName();
+            previous=F.models[model.value];
+          };
+          panel.append(label('Модель',model),label('Название',name),label('Где стоит машина',loc,true),
+            label('Описание и особенности',note(2500,3),true),footer);
+          wire(panel,key,data=>{
+            commit({action:'vehicle',...data},'Транспорт выдан. Место стоянки — '+F.place(loc.value)+'.');
+          });
+        }else{
+          const slot=select('slot',F.slots,'roof');
+          const visual=el('select');visual.name='visual';
+          const option=label('Вид на модели МТ-07',visual);
+          const price=Object.assign(el('input'),{type:'number',inputMode:'numeric',min:0,max:1e9,step:1,required:true,name:'price',value:'0'});
+          const currency=select('currency',Object.fromEntries([...balances].map(([id,c])=>[id,c.name])),'transport');
+          const hint=help();
+          hint.classList.add('fm-wide');
+          const sample=Object.assign(el('a','fm-preview','Открыть образец в 3D ↗'),{
+            target:'_blank',rel:'noopener noreferrer'
+          });
+          const cost=help('Сумма включает работу. Деньги спишутся при подтверждении установки. Введите 0 для бесплатной детали.');
+          cost.classList.add('fm-wide');
+          const styles=()=>slot.value==='roof'?F.kits:slot.value==='paint'?F.paints:null;
+          function options(){
+            const variants=styles();
+            option.hidden=!variants;
+            visual.replaceChildren(new Option('Без изменения 3D-модели',''));
+            for(const [id,title] of Object.entries(variants||{}))visual.add(new Option(title,id));
+          }
+          function explain(){
+            const here=F.place(loc.value);
+            hint.textContent=!here||!g.location?'Деталь останется в месте выдачи до отдельного переноса.':
+              available(here)?'Деталь окажется там же, где конвоир.':'Конвоир — '+g.location+'. Деталь — '+here+'. Установка недоступна, пока конвоир, машина и деталь в разных местах.';
+            hint.classList.toggle('fm-away',!!(here&&g.location&&!available(here)));
+            if(slot.value==='roof'&&Object.hasOwn(F.kits,visual.value)){
+              hint.append(' Такое крепление подходит только для МТ-07. ',sample);
+              sample.href='../evo-net/garage.html?v=mt08#'+visual.value;
+            }
+          }
+          function suggest(){
+            const title=styles()?.[visual.value];
+            const preset=title?(slot.value==='paint'?'Окраска · ':'')+title:'';
+            if(!name.value||name.value===name.dataset.preset)name.value=preset;
+            name.dataset.preset=preset;
+          }
+          slot.onchange=()=>{options();suggest();};
+          visual.onchange=suggest;
+          panel.addEventListener('input',explain);panel.addEventListener('change',explain);
+          options();
+          panel.append(label('Узел',slot),option,label('Название',name),label('Место выдачи',loc),hint,
+            label('Стоимость',price),label('Валюта',currency),cost,label('Особенности детали',note(500),true),footer);
+          wire(panel,key,data=>{
+            commit({action:'issue',...data,price:price.valueAsNumber},'Деталь выдана. Место хранения — '+F.place(loc.value)+'.');
+          },options);
+          explain();
+        }
+      }
+      function choose(id){
+        shell.dataset.grant=id;
+        for(const [key,panel] of Object.entries(panels)){
+          panel.hidden=key!==id;links[key].setAttribute('aria-expanded',String(!panel.hidden));
+        }
+      }
+      choose(host.querySelector('.fm-grants')?.dataset.grant||'');
+      shell.append(choices,...Object.values(panels));
+      return shell;
+    }
+    function partName(p){
+      const visual=p.slot==='paint'?F.paints[p.visual]:F.kits[p.visual];
+      return [F.slots[p.slot],p.name,visual&&visual!==p.name&&!p.name.endsWith(' · '+visual)?visual:''].filter(Boolean).join(' · ');
+    }
+    function review(order){
+      const box=el('article','fm-review'),form=el('form','fm-response');
+      const car=findCar(order.vehicle),part=findPart(order.part);
+      const project=order.action==='project',install=order.action==='install';
+      const action=project?'Проект':install?'Установка':'Снятие';
+      const title=project?order.name:part?.name||order.name;
+      const subject=project?F.models[order.model]:[car?.name,F.slots[order.slot]].filter(Boolean).join(' · ');
+      const head=el('div','fm-head');
+      head.append(el('strong','',action+' · '+title),el('small','',time(order.created)));
+      box.append(head,help([subject,order.location].filter(Boolean).join(' · ')));
+      if(order.note)box.append(el('p','fm-note',order.note));
+      if(part?.note)box.append(help('Деталь · '+part.note));
+      const prev=install&&g.parts.find(p=>p.vehicle===order.vehicle&&p.slot===order.slot);
+      if(prev)box.append(help('После замены «'+prev.name+'» останется на складе в месте установки.'));
+      const due=order.price||0,amount=balances.get(order.currency)?.amount||0;
+      const caption=project?'После одобрения конвоир получит транспорт в месте заявки.':
+        due?'К списанию '+money(due,order.currency)+'. На счёте '+amount.toLocaleString('ru-RU')+'.':'Без оплаты';
+      const blocked=!record.accepted||!record.active?'Подтвердить заявку можно только для активного аккаунта с принятым листом.':
+        due>amount?'Недостаточно средств.':'';
+      box.append(el('p',blocked?'fm-away':'fm-cost',caption+(blocked?' '+blocked:'')));
+      const comment=Object.assign(note(500),{name:'comment',placeholder:'Для отказа укажите причину'});
+      const actions=el('div','fm-actions');
+      const ok=button(project?'Одобрить проект':install?'Подтвердить установку':'Подтвердить снятие',null,'primary small');
+      ok.disabled=!!blocked;
+      const no=button('Отклонить',null,'small danger');
+      actions.append(ok,no);
+      form.append(label('Ответ игроку',comment),actions);
+      wire(form,'review-'+order.id,(_,submitter)=>{
+        const approve=submitter===ok;
+        const response=comment.value.trim();
+        if(!submitter||(approve&&blocked))return;
+        if(!approve&&!response){
+          comment.setCustomValidity('Укажите причину отказа.');
+          comment.reportValidity();comment.setCustomValidity('');return;
+        }
+        if(approve&&due&&!confirm('Подтвердить установку «'+title+'» и списать '+money(due,order.currency)+' со счёта конвоира?'))return;
+        commit({action:'review',id:order.id,approve,comment:response},approve?'Заявка подтверждена.':'Заявка отклонена.');
+      });
+      box.append(form);return box;
+    }
+    function asset(entry,kind){
+      const isCar=kind==='vehicle',row=el('article','fm-item');
+      const head=el('div','fm-head'),copy=el('div','fm-copy');
+      const here=available(entry.location);
+      const title=isCar?entry.name:partName(entry);
+      const badge=el('span','fm-place'+(here?' fm-here':''),entry.location);
+      copy.append(el('strong','',title));
+      if(isCar&&F.models[entry.model]!==entry.name)copy.append(help(F.models[entry.model]));
+      if(!isCar)copy.append(help(money(entry.price,entry.currency)));
+      head.append(copy,badge);row.append(head);
+      if(entry.note)row.append(el('p','fm-note',entry.note));
+      if(isCar){
+        const installed=g.parts.filter(p=>p.vehicle===entry.id);
+        if(installed.length){
+          const list=el('ul','fm-installed');
+          for(const p of installed){
+            const item=el('li','',partName(p));
+            if(p.note)item.append(help(p.note));
+            list.append(item);
+          }
+          row.append(list);
+        }else row.append(help('Нет установленных деталей.'));
+      }
+      const linked=waiting.filter(o=>isCar?o.vehicle===entry.id:o.part===entry.id);
+      const key='move-'+kind+'-'+entry.id;
+      const panel=details(key,isCar?'Переместить машину':'Переместить или отозвать');
+      const form=el('form','fm-transfer');
+      const target=placeField(here?'':g.location);
+      target.placeholder='Куда перенести';
+      const buttons=el('div','fm-actions');
+      const move=button('Переместить',null,'small primary');
+      buttons.append(move);
+      if(!isCar)buttons.append(button('Отозвать деталь',()=>{
+        const prompt='Отозвать деталь «'+entry.name+'» со склада «'+entry.location+'»?';
+        if(linked.length?!ifCancels(linked.length,prompt):!confirm(prompt))return;
+        commit({action:'revoke',id:entry.id},'Деталь отозвана.');
+      },'small danger'));
+      form.append(label('Новое место',target),buttons);
+      wire(form,key,()=>{
+        if(F.same(target.value,entry.location)){
+          target.setCustomValidity('Выберите другое место.');
+          target.reportValidity();target.setCustomValidity('');return;
+        }
+        if(!ifCancels(linked.length))return;
+        commit({action:'move',id:entry.id,kind,location:F.place(target.value)},'Место обновлено.');
+      });
+      panel.append(form);
+      if(isCar)panel.append(help('Установленные детали переместятся вместе с машиной. Конвоир и запасные детали останутся на месте.'));
+      row.append(panel);
+      return row;
+    }
+    function log(){
+      const panel=details('log','История гаража');
+      if(!g.history.length)panel.append(help('Операций пока нет.'));
+      for(const item of g.history){
+        const row=el('div','fm-log');
+        row.append(el('small','',time(item.at)),el('span','',item.text));
+        panel.append(row);
+      }
+      return panel;
+    }
+    function closed(){
+      const orders=g.orders.filter(o=>o.status!=='pending');
+      if(!orders.length)return [];
+      const panel=details('closed','Закрытые заявки · '+orders.length);
+      const labels={approved:'Подтверждена',rejected:'Отклонена',cancelled:'Отменена'};
+      for(const o of orders){
+        const item=el('article','fm-item');
+        const action={install:'установка',remove:'снятие',project:'проект'}[o.action];
+        item.append(el('strong','',[labels[o.status],action,o.name||findPart(o.part)?.name,o.location].filter(Boolean).join(' · ')),help(time(o.closed||o.created)));
+        if(o.note)item.append(el('p','fm-note',o.note));
+        if(o.comment)item.append(help(o.comment));
+        panel.append(item);
+      }
+      return [panel];
+    }
+    function sync(){
+      forms=new Map();
+      if(!record.version){
+        host.replaceChildren(help('Сначала сохраните лист. После этого можно задать место конвоира, включить мастерскую и выдать транспорт.'));
+        return;
+      }
+      g=record.garage||F.empty();
+      waiting=g.orders.filter(o=>o.status==='pending');
+      balances=new Map(record.inventory.wallet.map(c=>[c.id,c]));
+      const places=el('datalist');
+      places.id='fm-places';
+      const loose=g.parts.filter(p=>!p.vehicle);
+      const points=[...F.places,g.location,...g.vehicles.map(v=>v.location),...loose.map(p=>p.location)];
+      for(const point of new Set(points.filter(Boolean)))places.append(new Option(point,point));
+      const orders=el('section','fm-queue');
+      if(waiting.length){
+        orders.append(el('h3','','Ждут подтверждения · '+waiting.length),...waiting.map(review));
+      }else orders.hidden=true;
+      const vehicles=el('section','fm-stock');
+      vehicles.append(el('h3','','Транспорт · '+g.vehicles.length));
+      for(const vehicle of g.vehicles)vehicles.append(asset(vehicle,'vehicle'));
+      if(!g.vehicles.length)vehicles.append(help('Транспорт ещё не выдан.'));
+      const stock=el('section','fm-stock');
+      stock.append(el('h3','','Свободные детали · '+loose.length));
+      for(const part of loose)stock.append(asset(part,'part'));
+      if(!loose.length)stock.append(help('На складе нет свободных деталей.'));
+      const opened=new Set([...host.querySelectorAll('details[open]')].map(n=>n.dataset.panel));
+      host.replaceChildren(places,access(),orders,grants(),vehicles,stock,...closed(),log());
+      for(const panel of host.querySelectorAll('details'))panel.open=opened.has(panel.dataset.panel);
+      for(const id of drafts.keys())if(!forms.has(id))drafts.delete(id);
+    }
+    function finish(action){
+      drafts.delete(keyOf(action));
+      if(action.action==='move'){
+        const panel=open(keyOf(action));
+        if(panel)panel.open=false;
+      }
+    }
+    sync();
+    return {dirty:()=>drafts.size>0,finish,sync};
+  }
+  window.PPKFleetAdmin=Object.freeze({mount});
+})();
