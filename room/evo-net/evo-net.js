@@ -492,9 +492,18 @@
     if(!sample)info.append(window.PPKCrew.service(character));
     monitor.querySelector('.bio5-panel').prepend(window.PPKCrew.needs(character.needs));
     info.append(el('div','diagnostic',sample||character.neuro?'НейроЧД · Точная диагностика':'Самочувствие · По ощущениям'));
-    if(!sample&&window.PPKRegistration)info.append(button('Анкета и оценка комиссии',()=>window.PPKRegistration.dossier(page,enrollmentApi()),'en-btn'));
+    if(!sample&&window.PPKRegistration){
+      const dossier=button('Открыть анкету',()=>window.PPKRegistration.dossier(page,enrollmentApi(),data.character),'en-btn');
+      dossier.setAttribute('aria-haspopup','dialog');info.append(dossier);
+    }
     info.append(details);
-    if(p.bio)info.append(el('p','field-note bio',p.bio));
+    if(p.bio){
+      const bio=el('p','field-note bio',p.bio);
+      if(p.bio.length>420){
+        const story=el('details','en-part en-sheet-story');
+        story.append(el('summary','','Биография'),bio);info.append(story);
+      }else info.append(bio);
+    }
     if(sample) info.append(el('p','muted-text','Пример для знакомства с EVO-5. Вещи и баланс сбросятся при выходе к узлам.'));
     const savebar=el('div','saveline');
     const revert=button('Отменить',()=>{if(discard()){draw();refresh(true);}});

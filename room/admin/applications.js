@@ -126,7 +126,8 @@
       return custom.length;
     }
     function review(r){
-      const f=r.form,sc=r.scenario,checking=r.status==='pending';
+      const f=r.form,sc=r.scenario,checking=r.status==='pending',legacy=sc.id==='legacy';
+      const assessed=window.PPKQualificationData.complete;
       const text=(title,body,count=false)=>{
         if(body)page.append(el('h3',title+(count?' · '+E.count(body)+' зн.':'')),el('p',body,'app-text'));
       };
@@ -134,9 +135,12 @@
       identity.append(el('span',statuses[r.status]+' · версия '+r.version,'kicker'),el('h2',f.name||f.callSign),
         el('strong','Discord · '+f.discord),note(r.login?'Логин · '+r.login:'Гостевая анкета'),
         note('Получена '+date(r.createdAt)+' · Изменена '+date(r.updatedAt)));
-      identity.append(btn(checking?'К решению комиссии':'К оценкам',()=>rating.scrollIntoView({block:'start'})));
+      if(r.status==='accepted'&&r.accountId)identity.append(btn('Открыть лист EVO-5',()=>ctx.openCharacter(r.accountId),'small primary'));
+      if(checking||assessed(f.assessment))identity.append(btn(checking?'К решению комиссии':'К оценкам',()=>rating.scrollIntoView({block:'start'})));
       if(f.portrait)top.append(art(f.portrait,'Портрет'));
       top.append(identity);page.append(top);
+      if(legacy)page.append(note('Перенесено из архива. Исходная анкета составлена до появления электронной формы.'));
+      if(r.status==='accepted')page.append(note('Здесь хранится исходная анкета. Текущие сведения, нужды и инвентарь доступны в листе EVO-5.'));
       if(checking&&r.comment)text('Предыдущий комментарий комиссии',r.comment);
       const facts=div('app-facts'),calculated=E.carry(f);
       for(const [label,value] of [
@@ -146,24 +150,29 @@
         const cell=div('');cell.append(el('small',label),el('strong',value));facts.append(cell);
       }
       page.append(facts);
-      if(calculated!==f.carry)page.append(el('p','Расчётная нагрузка '+calculated+' кг. Игрок запросил '+f.carry+' кг.','ev-warning'));
+      if(!legacy&&calculated!==f.carry)page.append(el('p','Расчётная нагрузка '+calculated+' кг. Игрок запросил '+f.carry+' кг.','ev-warning'));
       text('Внешность',f.appearance);
       text('Сценарий · '+sc.title,sc.description);
       if(sc.bonus)page.append(note(sc.bonus));
       text('Выбор конвоира',f.scenarioText);
       text('Характер',f.character,true);
-      const skill=div('');Q.summary(skill,f.specialties);page.append(skill);
+      if(f.specialties?.length){const skill=div('');Q.summary(skill,f.specialties);page.append(skill);}
+      text('Специализация',f.specialty);
       text('Биография',f.bio,true);
       text('Дополнительно',f.extra);
+      text('Цитаты',f.quotes);
+      text('Музыкальная тема',f.music);
+      text('Транспорт и оборудование',f.equipment);
       if(f.images.length){
         const gallery=div('app-gallery');
         f.images.forEach((url,n)=>gallery.append(art(url,'Вложение '+(n+1))));page.append(gallery);
       }
-      page.append(el('h3','Инвентарь'));
+      page.append(el('h3',r.status==='accepted'?'Инвентарь на момент оформления':'Инвентарь'));
       const custom=contents(f);
       page.append(el('h3',checking?'Заключение комиссии программы «Объединение»':'Оценки'),rating);
       if(!checking){
-        Q.compare(rating,f.assessment,r.commission);
+        if(assessed(f.assessment))Q.compare(rating,f.assessment,assessed(r.commission)?r.commission:null);
+        else rating.append(note('В исходной анкете оценки не указаны.'));
         text('Комментарий комиссии',r.comment);
         return;
       }

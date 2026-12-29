@@ -111,6 +111,8 @@
 .crew-need[data-alert=mid]{--readout:#ffca75}
 .crew-need[data-alert=high]{--readout:#ff9385}
 .crew-need.crew-muted{--readout:var(--dim)}
+.crew-need-name{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 8px}
+.crew-need-name small{font-size:max(12px,.86em);color:var(--readout)}
 .crew-need .crew-icon{grid-row:span 2;color:var(--readout);width:1.55em;height:1.55em}
 .crew-need b{color:var(--readout);font-weight:600;letter-spacing:.04em}
 .crew-gauge{

@@ -26,7 +26,7 @@
   const archiveEditor = window.PPKArchiveEditor(request);
   const evoEditor = window.PPKEvoEditor(request,remove);
   const modules=window.PPKAdminModules.mount({request,state,el,field,action,navigate,open,form,remove,
-    invalidate,success,secret,close:()=>modal.close()});
+    invalidate,success,secret,openCharacter:id=>{if(evoEditor.target(id))navigate('evo');},close:()=>modal.close()});
   const sections=['players','library','terminal','evo',...modules.keys()];
   let flashTimer;
   function success(text){

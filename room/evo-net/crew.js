@@ -20,7 +20,7 @@
     thirst:'M12 2Q5 11 5 15a7 7 0 1 0 14 0q0-4-7-13M9 15q0 3 3 3',
     bladder:'M7 3v5c-5 2-4 9 2 10l1 3m7-18v5c5 2 4 9-2 10l-1 3M8 13q2-2 4 0t4 0',
     fatigue:'M3 6h16v12H3zM22 10v4M7 10v4m4-4v4',
-    sleepiness:'M19 16A9 9 0 0 1 8 4 9 9 0 1 0 19 16M14 4h6l-6 6h6',
+    sleepiness:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
     driver:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M3 11l7 1m4 0 7-1m-9 3v7',
     pilot:'M2 14l8-5V5l2-3 2 3v4l8 5-8-1v5l2 3-4-1-4 1 2-3v-5z',
     radio:'M9 5a5 5 0 0 0 0 8m6-8a5 5 0 0 1 0 8M6 2a9 9 0 0 0 0 14M18 2a9 9 0 0 1 0 14M8 22l4-13 4 13M10 18h4',
@@ -63,36 +63,33 @@
     unit.append(window.PPKOrders.reputation(member.reputation),statistics(member.stats));
     return unit;
   }
-  const needsLabels=[
-    ['satiety','Сытость'],['thirst','Жажда'],['bladder','Позыв в туалет'],
-    ['fatigue','Усталость'],['sleepiness','Сонливость']
-  ];
   function needs(values={}){
     const panel=el('section','crew-needs');
     const head=el('h2','','Нужды');
     panel.append(head);
     let known=0;
-    for(const [key,label] of needsLabels){
-      const n=values?.[key];
-      const measured=Number.isInteger(n)&&n>=0&&n<=100;
+    for(const {key,title,convert,describe} of window.PPKNeeds){
+      const n=convert(values?.[key]);
+      const {text,alert}=describe(n);
       const row=el('div','crew-need');
       row.dataset.need=key;
       const gauge=el('div','crew-gauge');
       gauge.setAttribute('aria-hidden','true');
-      const value=el('b','',measured?n+'%':'—');
-      if(measured){
+      const value=el('b','',n===null?'—':n+'%');
+      const label=el('span','crew-need-name',title);
+      if(n!==null){
         known++;
-        const risk=key==='satiety'?100-n:n;
-        if(risk>=65)row.dataset.alert=risk>=85?'high':'mid';
+        if(alert)row.dataset.alert=alert;
+        label.append(el('small','',text));
         gauge.style.setProperty('--reading',n+'%');
       }else{
         row.classList.add('crew-muted');
-        value.setAttribute('aria-label','Нет данных');
+        value.setAttribute('aria-label',text);
       }
-      row.append(icon(key),el('span','',label),value,gauge);
+      row.append(icon(key),label,value,gauge);
       panel.append(row);
     }
-    if(!known)head.append(el('small','','Нет данных'));
+    head.append(el('small','',known?'Чем выше, тем лучше':'Нет данных'));
     return panel;
   }
 

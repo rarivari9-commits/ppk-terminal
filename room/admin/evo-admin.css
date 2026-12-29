@@ -44,7 +44,9 @@
 .ev-needs{container-type:inline-size}
 .ev-needs>.muted{margin:5px 0 14px;max-width:72ch;font-size:.88rem}
 .ev-need{display:grid;grid-template-columns:9rem minmax(0,1fr) 5.6rem auto;align-items:center;gap:14px;padding:10px 0;border-top:1px solid var(--line);--gauge:var(--active)}
-.ev-need label{cursor:pointer}
+.ev-need label{cursor:pointer;gap:4px}
+.ev-need-state{color:var(--gauge);font-size:.77rem;font-weight:500;line-height:1.3}
+.ev-unset .ev-need-state{color:var(--sub)}
 .ev-need-scale{min-width:0}
 .ev-need-ends,.ev-need-value{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--sub)}
 .ev-need-ends{font:.77rem/1.3 "Segoe UI",Arial,sans-serif}
@@ -103,3 +105,28 @@ main:has(#evo-tab:not([hidden]) .ev-split:not([hidden]) .ev-load:not([hidden])){
 .record-life{display:flex;gap:8px;flex-wrap:wrap}
 .record-life .danger{color:#8f301f;border-color:#ccae9a}
 .record-life .danger:hover{background:#f9e3d6}
+
+.ev-file,.ev-parts,.ev-chapter,.ev-results{min-width:0;overflow-wrap:anywhere}
+.ev-file{--q-accent:var(--active);--q-compare:var(--accent);--display:Georgia,serif}
+.ev-source{display:flex;align-items:center;gap:16px;padding:2px 0 16px}
+.ev-source-copy{display:grid;min-width:0;gap:5px}
+.ev-source .kicker{margin:0}
+.ev-source .muted,.ev-chapter .muted{font-size:.87rem}
+.ev-photos{display:flex;flex-wrap:wrap;gap:10px}
+.ev-photos:empty{display:none}
+.ev-photo{padding:0;overflow:hidden;flex:0 0 min(100px,28%);cursor:zoom-in}
+.ev-photo img{width:100%;display:block;aspect-ratio:4/5;object-fit:cover;object-position:50% 24%}
+.ev-photos .ev-photo{flex-basis:min(175px,45%)}
+.ev-photos img{aspect-ratio:4/3;object-fit:contain;background:#eeebe2}
+.ev-photo-view{width:fit-content;max-width:95vw;max-height:95dvh;padding:10px}
+.ev-photo-view button{display:block;margin:0 0 8px auto}
+.ev-photo-view img{display:block;max-height:calc(95dvh - 75px);max-width:100%;object-fit:contain}
+.ev-chapter{border-top:1px solid var(--line);scroll-margin-top:16px}
+.ev-chapter summary{padding:14px 0;cursor:pointer;font-size:.95rem;font-weight:600;color:var(--active)}
+.ev-chapter summary::marker{font-size:.8em}
+.ev-chapter summary:hover{color:var(--accent)}
+.ev-chapter summary:focus-visible{outline:2px solid var(--accent)}
+.ev-chapter>.ev-content{padding:1px 0 18px}
+.ev-chapter .small{justify-self:start}
+.ev-chapter textarea{max-height:65dvh;min-height:74px}
+@media(max-width:540px){.ev-source{gap:10px;align-items:flex-start}}

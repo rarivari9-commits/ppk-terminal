@@ -48,30 +48,28 @@
   const base='/api/admin/evo';
   const displayName=row=>row.profile.name || row.profile.callSign || row.login;
   const draftWarning='Несохранённые изменения будут потеряны. Продолжить?';
-  const needScales=[
-    ['satiety','Сытость','Сильный голод','Сытость'],
-    ['thirst','Жажда','Нет жажды','Сильная жажда'],
-    ['bladder','Позыв в туалет','Нет','Срочно'],
-    ['fatigue','Усталость','Полон сил','Истощение'],
-    ['sleepiness','Сонливость','Бодрость','Засыпает']
-  ];
   function needsEditor(record,mark) {
     const pane=el('section','ev-needs');
     const fields=[];
-    pane.append(el('h3','','Нужды'),el('p','muted','Показатели видны только конвоиру и администратору. Задайте процент или оставьте поле пустым, если состояние неизвестно.'));
+    pane.append(el('h3','','Нужды'),el('p','muted','Чем выше процент, тем лучше состояние. Если оно неизвестно, оставьте поле пустым. Показатели видны только конвоиру и администратору.'));
     record.needs??={};
-    for (const [key,title,low,high] of needScales) {
+    for (const {key,title,critical,good,convert,describe} of window.PPKNeeds) {
       const line=el('div','ev-need');
       const number=Object.assign(el('input'),{type:'number',inputMode:'numeric',min:0,max:100,step:1,
         name:key,id:'ev-need-'+key,placeholder:'—',autocomplete:'off'});
       const name=el('label','',title);
       name.htmlFor=number.id;
+      const state=el('small','ev-need-state');
+      state.id='ev-state-'+key;
+      name.append(state);
+      state.setAttribute('aria-hidden','true');
       const slider=Object.assign(el('input'),{type:'range',min:0,max:100,step:1});
       slider.setAttribute('aria-label',title+' в процентах');
       const scale=el('div','ev-need-scale'),ends=el('div','ev-need-ends');
       ends.id='ev-scale-'+key;
-      ends.append(el('span','',low),el('span','',high));
-      for (const field of [number,slider]) field.setAttribute('aria-describedby',ends.id);
+      ends.append(el('span','','0% · '+critical),el('span','','100% · '+good));
+      number.setAttribute('aria-describedby',state.id+' '+ends.id);
+      slider.setAttribute('aria-describedby',ends.id);
       const exact=el('div','ev-need-value');
       exact.append(number,el('span','','%'));
       const clear=button('Очистить',()=>{
@@ -84,21 +82,22 @@
       function update(change=true){
         const valid=number.validity.valid;
         const value=valid&&number.value!==''?number.valueAsNumber:null;
-        if(valid)record.needs[key]=value;
+        if(valid)record.needs[key]=convert(value);
+        const {text,alert}=describe(value);
+        state.textContent=valid?text:'Целое от 0 до 100';
         slider.value=value??0;
-        slider.setAttribute('aria-valuetext',value===null?'Не указано':value+'%');
+        slider.setAttribute('aria-valuetext',value===null?state.textContent:value+'% · '+text);
         clear.disabled=value===null&&valid;
         line.classList.toggle('ev-unset',value===null);
-        const urgency=value===null?0:key==='satiety'?100-value:value;
-        line.classList.toggle('ev-low',urgency>=65);
-        line.classList.toggle('ev-critical',urgency>=85);
+        line.classList.toggle('ev-low',!!alert);
+        line.classList.toggle('ev-critical',alert==='high');
         if(change)mark();
       }
       slider.oninput=()=>{number.value=slider.value;update();};
       slider.onchange=slider.onclick=()=>{if(number.value!==slider.value){number.value=slider.value;update();}};
       slider.onkeydown=e=>{if(e.key==='Home'&&number.value===''){number.value=0;update();}};
       number.oninput=()=>update();
-      number.value=record.needs[key]??'';
+      number.value=convert(record.needs[key])??'';
       fields.push(number);
       update(false);
     }
@@ -207,7 +206,7 @@
         list.replaceChildren();
         for (const row of records) {
           if (docs && filter.value && filter.value!==row.season) continue;
-          const fields=docs?[row.title,row.season]:[row.login,row.profile.name,row.profile.callSign];
+          const fields=docs?[row.title,row.season]:[row.login,row.profile.name,row.profile.callSign,row.profile.role];
           if (!fields.join(' ').toLocaleLowerCase('ru').includes(query)) continue;
           const b=button('',()=>choose(row),'');
           const caption=el('span','record-label');
@@ -360,7 +359,8 @@
           refreshPublic();
           fields.addEventListener('input',refreshPublic);
           visible.addEventListener('change',refreshPublic);
-          data.append(fields,preview,sizes,bind('bio','Биография',20000,'text',5));
+          const dossier=el('section','ev-file');
+          data.append(fields,preview,sizes,dossier);
           needs=needsEditor(current,mark);
           const body=el('div','ev-body');
           inventory=el('div','ev-load');
@@ -370,6 +370,7 @@
           });
           choosePane=menu.activate;
           content.append(menu.nav,data,needs.pane,body,inventory);
+          window.PPKPersonFile.mount(dossier,current,{request,mark,select:choosePane});
           window.PPKSwipe.bind(content,{
             enabled:()=>data.hidden&&needs.pane.hidden&&!s.saving,
             read:()=>body.hidden?1:0,
@@ -458,6 +459,7 @@
             if (session!==s) return;
             const saved=docs?result.document:result.character;
             if(!docs){
+              saved.applicationId??=current.applicationId;
               saved.reputation??=current.reputation;
               current.reputation=saved.reputation;
               saved.stats??=current.stats;
@@ -533,7 +535,7 @@
       }
       const links=el('div','ev-links');
       const url=el('a','primary','Открыть EVO-5 ↗');
-      Object.assign(url,{href:'../evo-net/?v=50',target:'_blank',rel:'noopener noreferrer'});
+      Object.assign(url,{href:'../evo-net/?v=51',target:'_blank',rel:'noopener noreferrer'});
       url.addEventListener('click',hide);
       links.append(url);
       const demo=()=>s.data.characters.find(row=>row.accountId===account.accountId);

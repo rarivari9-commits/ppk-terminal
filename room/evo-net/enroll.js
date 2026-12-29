@@ -6,8 +6,8 @@
   const D=window.PPKQualificationData;
   const paths=[
     ['origin','Раса',['race']],['identity','Основное',['discord','name','callSign','artificial','age','height','weight','build','carry']],
-    ['story','Сценарий',['scenario','scenarioText']],['temper','Характер',['character']],['career','Специальность',['specialties']],
-    ['survey','Оценки',['assessment']],['kit','Инвентарь',['inventory']],['other','Дополнительно',['extra','images']],
+    ['story','Сценарий',['scenario','scenarioText']],['temper','Характер',['character']],['career','Специальность',['specialties','specialty']],
+    ['survey','Оценки',['assessment']],['kit','Инвентарь',['inventory','equipment']],['other','Дополнительно',['extra','quotes','music','images']],
     ['life','Биография',['bio']],['face','Облик',['portrait','appearance']],['check','Проверка',[]]
   ];
   const last=paths.length-1,validTicket=s=>typeof s==='string' && /^[a-f0-9]{64}$/.test(s);
@@ -59,18 +59,63 @@
     if(typeof src==='string'&&src.startsWith('data:image/webp;base64,'))img.src=src;
     return img;
   }
-  function report(host,f,scenario,commission,{showKit=true,privateFields=true}={}){
+  function illustration(host,src,alt){
+    const tile=button('',()=>{
+      const zoom=dialog(host,alt);
+      zoom.classList.add('en-zoom');
+      const viewport=el('div','en-zoom-view'),full=picture(src,alt);
+      full.loading='eager';
+      const size=button('',event=>{
+        const area=full.getBoundingClientRect();
+        const x=event.detail?(event.clientX-area.left)/area.width:.5;
+        const y=event.detail?(event.clientY-area.top)/area.height:.5;
+        const actual=size.getAttribute('aria-pressed')!=='true';
+        size.setAttribute('aria-pressed',String(actual));
+        viewport.scrollLeft=actual?x*full.width-viewport.clientWidth/2:0;
+        viewport.scrollTop=actual?y*full.height-viewport.clientHeight/2:0;
+      },'en-zoom-size');
+      size.setAttribute('aria-label','Исходный размер');
+      size.setAttribute('aria-pressed','false');
+      size.append(full);viewport.append(size);zoom.append(viewport);zoom.showModal();
+    },'en-illustration');
+    tile.append(picture(src,alt));
+    tile.setAttribute('aria-label','Увеличить · '+alt);
+    tile.setAttribute('aria-haspopup','dialog');
+    return tile;
+  }
+  function musicText(value){
+    const body=el('p','en-prose');
+    for(const text of value.split(/(https:\/\/[^\s<>"«»]+)/giu)){
+      let url;
+      try{url=new URL(text);}catch{}
+      if(url?.protocol==='https:'&&!url.username&&!url.password){
+        const a=el('a','en-link',text);
+        a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';
+        body.append(a);
+      }else body.append(text);
+    }
+    return body;
+  }
+  function report(host,f,scenario,commission,character=null){
     const box=el('div','en-report'),card=el('div','en-card'),bio=el('div','en-card-copy');
     const summary=el('div','en-post'),facts=el('dl','en-facts');
+    const archived=scenario?.id==='legacy';
     host.append(box);box.append(card);
-    card.append(f.portrait?picture(f.portrait,'Портрет конвоира'):seal(species.findIndex(x=>x[0]===f.race)>=0?species.findIndex(x=>x[0]===f.race):0),bio);
-    bio.append(el('div','en-tag','Программа «Объединение»'),el('h2','',[f.name,f.callSign?'«'+f.callSign+'»':''].filter(Boolean).join(' ')||'Имя пока не указано'),summary,facts);
-    if(f.specialties?.length)Q.summary(summary,f.specialties);
+    card.append(f.portrait?illustration(host,f.portrait,'Портрет конвоира'):seal(Math.max(0,species.findIndex(x=>x[0]===f.race))),bio);
+    const title=[f.name,f.callSign&&f.callSign!==f.name?'«'+f.callSign+'»':''].filter(Boolean).join(' ');
+    bio.append(el('div','en-tag','Программа «Объединение»'+(archived?' · Из архива':'')),el('h2','',title||'Имя пока не указано'),summary,facts);
+    if(f.role&&f.role!==D.title(f.specialties)){
+      summary.append(el('strong','',f.role));
+      const names=D.lookup(f.specialties).map(x=>x.name);
+      if(names.length)summary.append(tip(names.join(' · ')));
+    }else if(f.specialties?.length)Q.summary(summary,f.specialties);
     for(const [label,value] of [
       ['Происхождение',[f.race,f.race==='Искусственный'?f.artificial:''].filter(Boolean).join(' · ')],
       ['Возраст',f.age],['Рост и вес',[f.height?f.height+' см':'',f.weight?f.weight+' кг':''].filter(Boolean).join(' / ')],
-      ['Телосложение',f.build],['Нагрузка',f.carry?f.carry+' кг':''],['Сценарий',scenario?.title||(f.scenario==='custom'?'Свой сценарий':'')],
-      ['Discord',privateFields?f.discord:'']
+      ['Телосложение',f.build],['Нагрузка',f.carry?f.carry+' кг':''],
+      ['Сценарий',archived?'':scenario?.title||(f.scenario==='custom'?'Свой сценарий':'')],
+      ['Диагностика',character?(character.neuro?'НейроЧД · Точная':'По ощущениям'):''],
+      ['Discord',f.discord]
     ]){
       if(value!==''&&value!=null)facts.append(el('dt','',label),el('dd','',value));
     }
@@ -78,29 +123,48 @@
       const part=el('details','en-part');part.open=open;
       part.append(el('summary','',label),content);box.append(part);
     };
-    const prose=(label,text)=>{if(text)block(label,el('p','en-prose',text));};
-    prose('Начало пути',[scenario?.bonus,f.scenarioText].filter(Boolean).join('\n\n'));
-    prose('Характер',f.character);
-    if(f.assessment?.scores?.length===8){
-      const chart=el('div','en-chart');
-      block(commission?'Самооценка и комиссия':'Самооценка',chart,Boolean(commission));
-      Q.compare(chart,f.assessment,commission);
+    const prose=(label,text)=>{if(text?.trim())block(label,el('p','en-prose',text));};
+    if(character){
+      const status=el('div','en-current'),service=window.PPKCrew.service(character);
+      if(f.inventory){
+        const supplies=el('dl','en-facts en-supplies');
+        const kg=n=>(n/1000).toLocaleString('ru-RU',{maximumFractionDigits:3});
+        supplies.append(el('dt','','При себе'),el('dd','',kg(I.measure(f.inventory).total)+' из '+kg(f.inventory.limit)+' кг'));
+        for(const entry of f.inventory.wallet.filter(x=>x.amount||x.id==='talon'||x.id==='credits')){
+          supplies.append(el('dt','',entry.name),el('dd','',entry.amount.toLocaleString('ru-RU')));
+        }
+        service.append(supplies);
+      }
+      status.append(window.PPKCrew.needs(character.needs),service);
+      block('Состояние и служба',status);
     }
-    if(showKit&&f.inventory){
+    prose('Начало пути',[!archived&&scenario?.bonus,f.scenarioText].filter(Boolean).join('\n\n'));
+    prose('Специальность',f.specialty);
+    prose('Характер',f.character);
+    prose('Биография',f.bio);prose('Внешность',f.appearance);
+    const own=D.complete(f.assessment),checked=D.complete(commission);
+    if(own||checked){
+      const chart=el('div','en-chart');
+      block(checked?(own?'Самооценка и комиссия':'Оценка комиссии'):'Самооценка',chart,checked&&!character);
+      Q.compare(chart,own?f.assessment:commission,own&&checked?commission:null);
+    }
+    if(f.inventory){
       const kit=el('div','en-stores'),wallet=f.inventory.wallet.filter(x=>x.amount);
-      if(f.inventory.locked)kit.append(tip('В начале истории инвентарь заблокирован.'));
+      if(f.inventory.locked)kit.append(tip('Инвентарь заблокирован.'));
       if(wallet.length)kit.append(el('p','',wallet.map(x=>x.name+' × '+x.amount).join('   ·   ')));
       if(!f.inventory.items.length&&!f.inventory.locked)kit.append(tip('Без вещей'));
-      for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,row.grams*row.qty+' г',row.w+'×'+row.h,I.slotLabel(f.inventory,row),I.portionLabel(row),row.note].filter(Boolean).join(' · ')));
+      for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,I.mass(row)+' г',row.w+'×'+row.h,I.slotLabel(f.inventory,row),I.portionLabel(row),row.note].filter(Boolean).join(' · ')));
       block('Снаряжение и талоны',kit);
     }
+    prose('Транспорт и оборудование',f.equipment);
     prose('Дополнительно',f.extra);
+    prose('Цитаты',f.quotes);
+    if(f.music?.trim())block('Музыкальная тема',musicText(f.music));
     if(f.images?.length){
       const gallery=el('div','en-gallery');
-      for(const src of f.images)gallery.append(picture(src,'Материал анкеты'));
+      f.images.forEach((src,i)=>gallery.append(illustration(host,src,'Изображение '+(i+1))));
       block('Изображения',gallery);
     }
-    prose('Биография',f.bio);prose('Внешность',f.appearance);
   }
   function call(api,path,body){
     if(!api)return Promise.reject(new Error('Для связи с комиссией откройте сетевую версию комнаты.'));
@@ -110,16 +174,17 @@
     return api.request('enrollment/'+path,opts).finally(()=>clearTimeout(timer));
   }
   const message=e=>e.name==='AbortError'?'Нет подтверждения от сервера. Проверьте статус анкеты.':e.message;
-  async function dossier(host,api){
-    const modal=dialog(host,'Личное дело'),loading=tip('Чтение ЧД…');modal.append(loading);modal.showModal();
+  async function dossier(host,api,character){
+    const modal=dialog(host,'Личное дело'),loading=tip('Чтение ЧД…');
+    modal.classList.add('en-record');modal.append(loading);modal.showModal();
     try{
       const {application:a}=await call(api,'mine');
-      if(!modal.open)return;
-      if(!a){loading.textContent='У этого листа нет электронной анкеты.';return;}
+      if(!modal.open||!modal.isConnected)return;
+      if(a&&a.accountId!==character.accountId){loading.textContent='Аккаунт изменился. Откройте личное дело заново.';return;}
       loading.remove();
-      if(a.comment)modal.append(el('p','en-alert','Комиссия\n'+a.comment));
-      report(modal,a.form,a.scenario,a.commission,{showKit:false});
-    }catch(e){loading.textContent=message(e);}
+      if(a?.comment)modal.append(el('p','en-alert','Комиссия\n'+a.comment));
+      report(modal,M.currentForm(character,a),a?.scenario,a?.commission,character);
+    }catch(e){loading.textContent=message(e);modal.append(loading);}
   }
   // Persist the small text snapshot synchronously, including on the last keystroke.
   // The potentially large portrait and gallery are only rewritten when changed.
@@ -308,7 +373,7 @@
     function updateRail(errors=problems()){
       paths.forEach(([,name,fields],i)=>{
         const tab=nav[i],bad=i===last?Object.keys(errors).length:fields.some(k=>errors[k]);
-        const optional=i===7&&!f.extra&&!f.images?.length;
+        const optional=i===7&&!f.extra&&!f.quotes&&!f.music&&!f.images?.length;
         if(i===book.step)tab.setAttribute('aria-current','step');else tab.removeAttribute('aria-current');
         tab.toggleAttribute('data-filled',!bad&&!optional);tab.toggleAttribute('data-missing',!!bad&&checkingErrors);
         tab.setAttribute('aria-label',name+(optional?' · по желанию':bad?' · не заполнено':' · готово'));
@@ -343,7 +408,7 @@
       book.version=a.version;book.id=a.id;book.status=a.status;book.comment=a.comment||'';
       book.login=a.login;book.updatedAt=a.updatedAt;book.commission=a.commission;book.snapshot=a.scenario;
       book.attempt=true;
-      f=book.form=a.form;book.step=last;
+      f=book.form={...M.blank(),...a.form};book.step=last;
       book.manual=f.carry!==M.carry(f);
       if(a.status==='revision'){
         const s=scenario();
@@ -591,6 +656,8 @@
     }
     function skills(){
       heading('Специальность','Выберите от одного до четырёх направлений. Укажите в биографии, где вы этому научились.');
+      field(work,'specialty','Особенности профессии · по желанию',1200,
+        {big:true,lines:2,hint:'В чём вы особенно хороши? Какие задачи берёте на себя в конвое?'});
       const host=el('div');work.append(host);
       const note=tip('EVO-5 будет ждать на базе. Чтобы забрать его, наденьте маршрутный или полярный рюкзак. Вес устройства 4,6 кг.');
       note.hidden=!f.specialties.includes('evoadmin');work.append(note);
@@ -600,7 +667,6 @@
         f.specialties=v;syncMarks();provision();note.hidden=!v.includes('evoadmin');changed();
         if(removed)feedback.textContent='Сняты отметки, для которых нужна специальность «Пилот».';
       });
-      work.append(tip('Уникальные навыки или необычную профессию можно описать в разделе «Дополнительно».'));
     }
     function ratings(){
       heading('Самооценка','Ответьте от лица персонажа. После приёма в личном деле появится второй набор оценок от комиссии.');
@@ -612,6 +678,10 @@
     }
     function equipment(){
       const plan=scenario();
+      const vehicles=()=>field(work,'equipment','Транспорт и оборудование · по желанию',8000,
+        {big:true,lines:2,hint:'Название машины, особенности, бортовая техника и количество единиц.',
+          help:plan.locked||plan.id==='courier'?'В начале пути у вас нет транспорта. Здесь можно описать планы на будущее.':
+            'Для вещей вне личной поклажи. Опись увидит комиссия. Она не добавляет предметы в инвентарь.'});
       if(!plan?.active){
         heading('Снаряжение','Выберите сценарий. От него зависят запас талонов и доступность вещей.');
         work.append(button('К сценариям',()=>jump(2)));return;
@@ -619,10 +689,12 @@
       if(plan.locked){
         heading('Инвентарь закрыт',plan.bonus||'Вы начинаете без вещей. Доступ откроет ГМ по ходу игры.');
         if(f.specialties.includes('evoadmin'))work.append(tip('EVO-5 останется на базе до открытия инвентаря и получения подходящего рюкзака.'));
+        vehicles();
         return;
       }
       heading('Стартовое снаряжение','База — восемь клеток и две руки. Добавьте вещи из списка или придумайте свои. Весь набор проверит комиссия.');
       const bay=el('div');work.append(bay);window.PPKGarage?.mount(bay,f.assessment.marks);
+      vehicles();
       const box=el('div','en-cargo');work.append(box);
       kit=window.PPKInventory.mount(box,f.inventory,{race:f.race,editable:true,canMove:true,application:true,draftKey,
         onChange:next=>{f.inventory=next||kit.getValue();changed();}});
@@ -666,8 +738,11 @@
       target.append(line,gallery);list();
     }
     function extra(){
-      heading('Дополнительно','Особенности расы, личные вещи, от одной до трёх любимых цитат, музыкальная тема или ссылка на неё. Добавьте всё, что поможет ГМу увидеть персонажа.');
-      field(work,'extra','Заметки · по желанию',8000,{big:true,lines:7});attachments(false);
+      heading('Дополнительно','Все поля здесь можно пропустить. Изображения техники и личных вещей прикрепите ниже.');
+      field(work,'extra','Заметки',8000,{big:true,lines:5,hint:'Особенности расы, привычки, увлечения и важные мелочи.'});
+      field(work,'quotes','Цитаты',2000,{big:true,lines:3,hint:'От одной до трёх реплик. Каждую начните с новой строки.'});
+      field(work,'music','Музыкальная тема',500,{hint:'Исполнитель, название или ссылка на композицию'});
+      attachments(false);
     }
     function face(){
       heading('Карточка персонажа','Добавьте портрет или опишите внешность. На карточке можно оставить и то и другое.');

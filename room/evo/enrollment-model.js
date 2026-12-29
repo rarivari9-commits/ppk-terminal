@@ -32,7 +32,24 @@
   const art={courier:'hall.webp',depot:'hangar.webp',winter:'wreck.webp',seed:'seed.webp',tribe:'tribe.webp',veteran:'truck.webp',custom:'crossroads.webp'};
   function scenarioImage(id){return Object.hasOwn(art,id)?'../media/origin-'+art[id]:'';}
   const Q=globalThis.PPKQualificationData, I=globalThis.PPKInventoryModel;
-  const blank=()=>({discord:'',name:'',callSign:'',race:'',artificial:'',age:'',height:'',weight:'',build:'',carry:22,scenario:'',scenarioText:'',character:'',specialties:[],assessment:Q.blank(),inventory:I.start(22000),extra:'',images:[],bio:'',appearance:'',portrait:''});
+  const optional={specialty:1200,equipment:8000,quotes:2000,music:500};
+  const dossierLimits=Object.freeze({build:80,artificial:80,scenarioText:3000,character:12000,appearance:4000,extra:8000,...optional});
+  const blank=()=>({discord:'',name:'',callSign:'',race:'',artificial:'',age:'',height:'',weight:'',build:'',carry:22,scenario:'',scenarioText:'',character:'',specialties:[],assessment:Q.blank(),inventory:I.start(22000),extra:'',images:[],bio:'',appearance:'',portrait:'',specialty:'',equipment:'',quotes:'',music:''});
+  // Keep the accepted form as submitted. Only the owner's live sheet can override it.
+  function currentForm(character,application){
+    const original=application?.form||{},p=character?.profile||{};
+    const form={...original};
+    for(const key of ['name','callSign','race','role','age','height','weight','bio']){
+      if(Object.hasOwn(p,key))form[key]=p[key];
+    }
+    for(const key of Object.keys(dossierLimits))form[key]=p.dossier?.[key]??original[key]??'';
+    if(form.race!=='Искусственный')form.artificial='';
+    if(character?.inventory){
+      form.inventory=character.inventory;
+      form.carry=Number.isFinite(form.inventory.limit)?form.inventory.limit/1000:null;
+    }
+    return form;
+  }
   // Game balance only. 175 cm, 75 kg, average build = 22 kg.
   function carry(form){
     const body=[.77,.9,1,1.12,1.26,1.16][builds.indexOf(form.build)]||1;
@@ -95,7 +112,8 @@
   }
   function validate(f,config=defaults) {
     const errors={};
-    if(!sameKeys(f,Object.keys(blank())))return {form:'Неверный формат анкеты. Обновите страницу.'};
+    // Older drafts and clients may omit the four new text fields.
+    if(!sameKeys(f,Object.keys(blank()).filter(k=>!Object.hasOwn(optional,k)||Object.hasOwn(f??{},k))))return {form:'Неверный формат анкеты. Обновите страницу.'};
     function text(key,max,min=0){
       const value=f[key];
       if(typeof value!=='string'||[...value].length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value))
@@ -127,10 +145,11 @@
       if(issue)errors.inventory=issue;
     }
     text('extra',8000);text('appearance',4000);
+    for(const [key,max] of Object.entries(optional))if(Object.hasOwn(f,key))text(key,max);
     if(!Array.isArray(f.images)||f.images.length>4||!f.images.every(isImage))errors.images='Можно добавить до четырёх изображений.';
     if(f.portrait!==''&&!isImage(f.portrait))errors.portrait='Проверьте изображение карточки.';
     if(!count(f.appearance)&&!f.portrait)errors.appearance='Добавьте портрет или опишите внешность.';
     return errors;
   }
-  globalThis.PPKEnrollment=Object.freeze({builds,types,defaults,blank,carry,count,validate,assessed,conflict,image,scenarioImage});
+  globalThis.PPKEnrollment=Object.freeze({builds,types,defaults,blank,carry,count,validate,assessed,conflict,image,scenarioImage,currentForm,dossierLimits});
 })();
