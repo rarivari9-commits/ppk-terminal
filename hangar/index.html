@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b151b">
   <title>Ангар · Транспорт EVO-5</title>
-  <link rel="stylesheet" href="motorpool.css?v=h3">
-  <link rel="stylesheet" href="workshop.css?v=h3">
-  <script defer src="../room/evo/transport.js?v=h3"></script>
-  <script defer src="workshop.js?v=h3"></script>
-  <script defer src="motorpool.js?v=h3"></script>
+  <link rel="stylesheet" href="motorpool.css?v=h4">
+  <link rel="stylesheet" href="workshop.css?v=h4">
+  <script defer src="../room/evo/transport.js?v=h4"></script>
+  <script defer src="workshop.js?v=h4"></script>
+  <script defer src="motorpool.js?v=h4"></script>
 </head>
 <body>
   <main>
@@ -61,15 +61,30 @@
       <section id="attachments" hidden aria-label="Примерка">
         <div class="fitting">
           <b>Примерка</b><span>Без списаний</span>
-          <button id="strip">Снять всё</button>
+          <button id="share" title="Скопировать ссылку на эту сборку">Ссылка</button>
+          <button id="strip">Сбросить</button>
           <button id="fold" aria-label="Свернуть примерку"><svg viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg></button>
         </div>
+        <input id="link" readonly hidden aria-label="Ссылка на сборку">
         <div class="parts" role="group" aria-label="Узлы">
           <button data-part="rack">Корзина</button>
           <button data-part="lamps">Фары</button>
-          <button data-part="chains">Цепи</button>
+          <button data-part="panels">Панели</button>
           <button data-part="guard">Дуга</button>
           <button data-part="supplies">Кофры</button>
+          <button data-part="power">Двигатель</button>
+          <button data-part="canopy">Тент</button>
+          <button data-part="optics">Мачта</button>
+          <button data-part="rescue">Носилки</button>
+          <button data-part="snorkel">Шноркель</button>
+          <button data-part="thermal">Отопитель</button>
+        </div>
+        <div class="drive" role="group" aria-label="Вариант ходовой">
+          <span>Ходовая</span>
+          <button id="factoryDrive">Штатная</button>
+          <button data-part="terrain">Внедорожная</button>
+          <button data-part="snowtrack">Широкая</button>
+          <button data-part="chains">Цепи</button>
         </div>
         <div id="paints" role="group" aria-label="Окраска"></div>
       </section>

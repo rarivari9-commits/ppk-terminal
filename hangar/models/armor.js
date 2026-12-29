@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 // Polar eight-wheelers. Proportions and silhouettes from the supplied haguruma_c sheets.
-// Geometry in metres, nose at -Y. Low is for other bays, cutaway for inspection.
+// Geometry in metres, nose at -Y. Low is for camera motion, cutaway for inspection.
 function buildArmor(g,variant,low=false,cutaway=false){
   const apc=variant==='apc',cut=!!cutaway,pi=Math.PI,ta=2*pi,S=[-1,1];
   const {sin,cos}=Math;
@@ -103,7 +103,7 @@ function buildArmor(g,variant,low=false,cutaway=false){
     D('ink',-.484,-.197,.218,16);
     for(const r of S)rod('steel',[s*.735,y+r*.25,1.05],[s*1.065,y+r*.076,.71],.056);
   }
-  for(const s of S)for(let i=0;i<4;i++)wheel(s,axles[i],i);
+  for(const s of S)for(let i=0;i<4;i++)g.stock('terrain',()=>wheel(s,axles[i],i));
   box('grille',[0,.18,cut?.741:.793],[1.658,6.178,cut?.562:.638],.073);
   box('steel',[0,.18,.485],[1.44,6.247,.097],.013);
   for(const y of axles)cyl('ink',[0,y,.671],.151,2.172,'x',12);
@@ -265,25 +265,27 @@ function buildArmor(g,variant,low=false,cutaway=false){
     box('paint',[0,1.738,1.747],[2.701,.109,.56],.026);
     box('paint',[0,1.738,1.275],[1.68,.109,.45],.014);
     box('trim',[0,2.697,1.439],[1.68,1.759,.759],.059);
-    for(const s of S){
-      const x=s*.86;
-      box('ink',[x,2.676,1.775],[.996,1.542,.486],.034);
-      box('steel',[x,2.299,2.031],[.91,.714,.044],.019);
-      cyl('grille',[x,2.287,2.056],.325,.039,'z',28);
-      ring('alloy',[x,2.287,2.09],.339,.019,'z',32);
-      for(let i=0;i<10;i++){
-        const a=i*ta/10;
-        box('alloy',[x+.184*cos(a),2.287+.184*sin(a),2.105],[.233,.077,.031],.009,[0,0,a+.369]);
+    g.stock('power',()=>{
+      for(const s of S){
+        const x=s*.86;
+        box('ink',[x,2.676,1.775],[.996,1.542,.486],.034);
+        box('steel',[x,2.299,2.031],[.91,.714,.044],.019);
+        cyl('grille',[x,2.287,2.056],.325,.039,'z',28);
+        ring('alloy',[x,2.287,2.09],.339,.019,'z',32);
+        for(let i=0;i<10;i++){
+          const a=i*ta/10;
+          box('alloy',[x+.184*cos(a),2.287+.184*sin(a),2.105],[.233,.077,.031],.009,[0,0,a+.369]);
+        }
+        cyl('trim',[x,2.287,2.129],.102,.098,'z',16);
+        bolt('bright',[x,2.287,2.183],.037);
+        for(let i=0;i<9;i++)box('steel',[x,2.779+.069*i,2.046],[.859,.038,.081],.009);
+        for(let k=0;k<6;k++){
+          box('alloy',[.146*s,2.07+k*.231,1.903],[.236,.186,.241],.032);
+          bolt('trim',[.148*s,2.07+k*.231,2.033],.027);
+        }
+        pipe('rust',[[s*.31,2.058,1.762],[s*.31,2.082,2.112],[s*.31,3.317,2.112],[s*.31,3.394,1.762]],.033);
       }
-      cyl('trim',[x,2.287,2.129],.102,.098,'z',16);
-      bolt('bright',[x,2.287,2.183],.037);
-      for(let i=0;i<9;i++)box('steel',[x,2.779+.069*i,2.046],[.859,.038,.081],.009);
-      for(let k=0;k<6;k++){
-        box('alloy',[.146*s,2.07+k*.231,1.903],[.236,.186,.241],.032);
-        bolt('trim',[.148*s,2.07+k*.231,2.033],.027);
-      }
-      pipe('rust',[[s*.31,2.058,1.762],[s*.31,2.082,2.112],[s*.31,3.317,2.112],[s*.31,3.394,1.762]],.033);
-    }
+    });
 
   }
   for(const s of S){
@@ -527,8 +529,10 @@ function buildArmor(g,variant,low=false,cutaway=false){
         }
         panel('ivory',2.472,2.18,1.515,.869,.06,.006,.097);
         panel('grille',2.48,2.298,1.415,.531,.036,.103,.057);
-        for(let i=0;i<7;i++)panel('steel',2.48,2.064+i*.077,1.398,.041,.01,.16,.069);
-        panel('trim',2.48,2.298,.062,.591,.02,.174,.066);
+        g.stock('power',()=>{
+          for(let i=0;i<7;i++)panel('steel',2.48,2.064+i*.077,1.398,.041,.01,.16,.069);
+          panel('trim',2.48,2.298,.062,.591,.02,.174,.066);
+        });
         for(let i=0;i<3;i++){
           panel('paint',2.001+.469*i,1.877,.436,.198,.018,.107,.041);
           handle(2.001+.469*i,1.889,.149,.158);
@@ -540,7 +544,9 @@ function buildArmor(g,variant,low=false,cutaway=false){
           panel('paint',y,1.97,.704,.328,.032,.031,.044);
           if(j===3||j===4){
             panel('ink',y,1.981,.61,.249,.018,.074,.025);
-            for(let k=0;k<6;k++)panel('steel',y-.253+k*.102,1.981,.047,.222,.008,.099,.037);
+            g.stock('power',()=>{
+              for(let k=0;k<6;k++)panel('steel',y-.253+k*.102,1.981,.047,.222,.008,.099,.037);
+            });
           }else{
             panel('trim',y,2.048,.334,.098,.019,.075,.015);
             handle(y,2.052,.086,.237);
@@ -823,7 +829,7 @@ function buildArmor(g,variant,low=false,cutaway=false){
 
 // Removable accessories use the same metre grid as the two hulls. Each
 // accessory owns its brackets so it can also be generated on an empty mesh.
-function armorPart(g,variant,key,cut=false){
+function armorPart(g,variant,key,cut=false,low=false){
   const sides=[-1,1],pi=Math.PI,ta=pi*2,{sin,cos}=Math;
   const {box,cyl,rod,plate,poly,torus,bolt}=g;
   const delta=(a,b)=>a.map((v,i)=>v-b[i]);
@@ -861,6 +867,382 @@ function armorPart(g,variant,key,cut=false){
       for(let j=0;j<4;j++)pts.push(mix(mix(a,c,j/3),mix(c,z,j/3),j/3));
     }
     pts.push(raw[raw.length-1]);tube(m,pts,r,n);
+  }
+  if(key==='power'){
+    const apc=variant==='apc';
+    if(!cut){
+      // The short hull has two separate shallow apertures. The tall hull
+      // has a single deep cowling following the rake of the side armour.
+      const rake=apc?.309/.838:.275/.36;
+      const half=apc?.666:.29,H=apc?.239:.113,edge=apc?.158:.098;
+      const midZ=apc?2.298:1.981;
+      for(const s of sides)for(const y of apc?[2.48]:[2.073,2.841]){
+        const P=(u,v,h)=>[s*(1.502-(midZ+h-1.836)*rake+edge+u),y+v,midZ+h];
+        const fin=(m,x,v,z,w,h,d)=>plate(m,[P(x,v-w,z-h),P(x,v+w,z-h),P(x,v+w,z+h),P(x,v-w,z+h)],[s*d,0,0]);
+        // A dark receding mouth, corrugated core and angled guide vanes.
+        fin('ink',0,0,0,half,H,.018);
+        if(!low)for(let k=0;k<(apc?29:13);k++){
+          const v=(2*(k+.5)/(apc?29:13)-1)*(half-.025);
+          fin('trim',.018,v,0,.008,H-.025,.011);
+        }
+        const rows=apc?5:3;
+        for(let i=0;i<rows;i++){
+          const z=((i+.5)*2/rows-1)*(H-.029);
+          const h=apc?.019:.011;
+          plate('steel',[P(.039,-half+.014,z+h),P(.039,half-.014,z+h),
+            P(.077,half-.014,z-h),P(.077,-half+.014,z-h)],[0,0,apc?.014:.009]);
+        }
+        // Raised rain lip, corner castings and detachable guard bars.
+        for(const q of sides){
+          fin('steel',-.002,q*(half-.014),-.006,.017,H+.004,.114);
+          fin('trim',.009,0,q*(H-.01),half-.026,.014,.101);
+          if(!low)for(const d of sides)bolt('alloy',P(.117,q*(half-.014),d*(H-.034)),.012,'x',.013);
+        }
+        const rise=apc?.037:.029;
+        fin('trim',.008,0,H+.01,half,.012,.043);
+        plate('ivory',[P(.011,-half-.022,H+.023),P(.011,half+.022,H+.023),
+          P(.157,half-.011,H+.023-rise),P(.157,-half+.011,H+.023-rise)],[0,0,.026]);
+        for(const v of apc?[-.43,0,.43]:[0]){
+          fin('ink',.068,v,0,.024,H-.006,.06);
+          if(!low)for(const q of sides){
+            fin('alloy',.127,v,q*(H-.036),.031,.02,.009);
+            bolt('steel',P(.14,v,q*(H-.036)),.011,'x',.01);
+          }
+        }
+        if(apc){
+          for(let index=0;index<4;index++){
+            const v=(index-1.5)*.312;
+            fin(index===0?'stripe':'paint',.113,v,-H+.003,.146,.018,.009);
+          }
+        }else fin('stripe',.114,-.194,-H+.002,.065,.01,.009);
+      }
+      return;
+    }
+    // Replacement unit on the original engine cradle. The upper banks
+    // sit between slim side radiators, each with a recessed fan and guard.
+    const C=2.61,L=apc?1.39:1.321,top=apc?2.18:2.084;
+    const B=(m,c,d,r)=>box(m,c,d,low?0:r);
+    B('ink',[0,C,1.869],[1.118,1.55,.105],.027);
+    B('steel',[0,C,(1.897+top)/2],[.908,L,top-1.897],.047);
+    for(const s of sides){
+      const U=(x,y,z)=>[x*s,C+y,top+z];
+      B('trim',U(.285,0,.009),[.287,L-.026,.059],.017);
+      B('alloy',U(.285,0,.044),[.268,L-.049,.039],.011);
+      B('danger',U(.285,0,.083),[.241,L-.094,.064],.019);
+      B('trim',U(.285,0,.119),[.109,L-.185,.021],.007);
+      for(const q of sides){
+        B('alloy',U(.285,q*(L/2-.138),.132),[.17,.067,.028],.007);
+        B('ink',U(.285,q*(L/2-.138),.152),[.076,.023,.013],.003);
+      }
+      const n=apc?6:5;
+      for(let i=0;i<n;i++){
+        const dy=((i+.5)/n-.5)*(L-.182);
+        B('steel',U(.484,dy,-.044),[.083,.129,.117],.013);
+        if(!low){
+          for(const d of sides)bolt('bright',U(.285+.086*d,dy,.112),.012,'z',.014);
+          // Curved short runners end at the collecting pipe on each flank.
+          bar('alloy',[U(.416,dy,.014),U(.491,dy,.077),U(.547,dy,.077),
+            U(.568,dy,.037),U(.568,dy,-.031)],.028,.034,6);
+        }
+      }
+      rod('rust',U(.568,-L*.465,-.043),U(.568,L*.464,-.043),.047,12);
+      for(const q of sides)cyl('alloy',U(.568,L*.457*q,-.043),.053,.041,'y',12);
+      // The two cooling packs rest on the service ledge beyond the central pan.
+      const x=.957*s,fy=2.339;
+      B('trim',[s*1.076,2.663,1.669],[.463,1.519,.302],.026);
+      B('ink',[x,2.663,1.8845],[.707,1.531,.135],.024);
+      B('steel',[x,fy,1.967],[.687,.714,.037],.014);
+      cyl('grille',[x,fy,1.992],.301,.029,'z',low?18:32);
+      for(let j=0;j<9;j++){
+        const a=j*ta/9;
+        const P=(r,t,z)=>[x+r*cos(a+t*s),fy+r*sin(a+t*s),z];
+        plate('alloy',[P(.061,-.233,2.014),P(.143,-.203,2.025),P(.286,-.08,2.031),
+          P(.287,.206,2.018),P(.155,.113,2.012),P(.061,.227,2.013)],[0,0,.012]);
+      }
+      cyl('steel',[x,fy,2.031],.091,.054,'z',low?10:18);
+      cyl('stripe',[x,fy,2.065],.061,.018,'z',12);
+      if(!low){
+        torus('alloy',[x,fy,2.022],.317,.014,'z',26,5);
+        for(const q of sides)for(const d of sides){
+          const X=x+q*.281,Y=fy+d*.281;
+          cyl('trim',[X,Y,2.037],.023,.106,'z',8);
+          bolt('bright',[X,Y,2.101],.018);
+          rod('steel',[X,Y,2.09],[x+q*.066,fy+d*.066,2.091],.011,6);
+        }
+        for(const r of [.094,.197,.291])torus('steel',[x,fy,2.092],r,.009,'z',24,4);
+      }
+      B('trim',[x,3.051,1.989],[.684,.62,.094],.013);
+      B('grille',[x,3.051,2.045],[.629,.573,.034],.009);
+      for(let i=0;i<11;i++)box('alloy',[x,2.794+i*.051,2.071],[.599,.024,.027],0,[.25,0,0]);
+      B('steel',[x,3.051,2.085],[.06,.573,.019],.005);
+      // Ribbed elbows link the charge cooler to the inlet at the back.
+      bar('rubber',[U(.568,.612,-.043),U(.568,.701,-.043),U(.568,.735,.076),
+        U(.416,.735,.111),U(.131,.735,.111),U(.078,.674,.111),U(.078,.501,.111)],.046,.058,9);
+      for(const x of [.195,.352])cyl('alloy',U(x,.735,.111),.051,.023,'x',10);
+      if(!low){
+        bar('ink',[U(.124,-.563,.069),U(.124,-.698,.069),U(.169,-.717,-.078),
+          U(.485,-.717,-.078),U(.568,-.643,-.043)],.027,.058,7);
+        for(const x of [.261,.397])cyl('steel',U(x,-.717,-.078),.031,.037,'x',9);
+      }
+    }
+    B('trim',[0,C,top+.051],[.322,1.198,.099],.014);
+    B('grille',[0,C,top+.113],[.279,1.026,.05],.012);
+    for(let i=0;i<16;i++)B('alloy',[0,C-.471+i*.063,top+.144],[.253,.033,.026],.005);
+    for(const q of sides){
+      B('steel',[q*.141,C,top+.129],[.022,1.109,.054],.007);
+      for(const d of sides)bolt('alloy',[q*.14,C+.516*d,top+.153],.013,'z',.017);
+    }
+    return;
+  }
+  if(key==='terrain'){
+    // High-volume directional tyres. The lugs, split rim and outer ring
+    // are separate raised geometry, not a second skin on the road wheels.
+    const axles=[-2.322,-.783,1.023,2.573];
+    for(const s of sides)for(const [j,Y] of axles.entries()){
+      const phase=.175*j+.053*s;
+      const point=(u,r,t)=>[s*(1.258+u),Y+cos(t)*r,.686+sin(t)*r];
+      const disk=(m,i,o,r,n,q=r)=>rod(m,point(i,0,0),point(o,0,0),r,n,q);
+      function turn(m,path,n=36){
+        for(let l=1;l<path.length;l++){
+          const [i,r]=path[l-1],[o,q]=path[l],dx=o-i,dr=q-r,len=Math.hypot(dx,dr);
+          const normal=t=>[-s*dr/len,dx*cos(t)/len,dx*sin(t)/len];
+          for(let k=0;k<n;k++){
+            const a=k*ta/n,b=(k+1)*ta/n;
+            const face=[point(i,r,a),point(i,r,b),point(o,q,b),point(o,q,a)];
+            const ns=[normal(a),normal(b),normal(b),normal(a)];
+            if(s<0){face.reverse();ns.reverse();}
+            g.quad(m,face,ns);
+          }
+        }
+      }
+      if(low)turn('rubber',[[-.193,.298],[-.273,.453],[-.261,.557],[-.201,.632],
+        [.201,.632],[.261,.557],[.274,.432],[.207,.299]],18);
+      else turn('rubber',[[-.18,.295],[-.242,.342],[-.273,.431],[-.267,.521],[-.246,.572],[-.197,.615],
+        [-.115,.625],[.115,.625],[.197,.615],[.246,.572],[.267,.521],[.274,.432],[.266,.385],[.232,.328],[.186,.297]]);
+      // Split chevron, alternately offset to clear the neighbouring half.
+      // Tilt each shoulder down into the sidewall around a broad diamond groove.
+      const lug=(t,u,r,b,c,v,h)=>{
+        const verts=[];
+        for(const depth of [.06,0])for(const dt of [-1,1]){
+          verts.push(point(u,r-depth,t+b*dt));
+          verts.push(point(c,v-depth,t+h+b*dt*.94));
+        }
+        const faces=[[0,1,3,2],[4,6,7,5],[0,2,6,4],[1,5,7,3],[0,4,5,1],[2,3,7,6]];
+        if(s*(c-u)<0)for(const f of faces)f.reverse();
+        poly('rubber',verts,faces);
+      };
+      for(let k=0;k<21;k++)for(const d of sides){
+        const t=k*ta/21+phase+(d>0?.048:0);
+        lug(t,.007*d,.686,.078,.199*d,.674,-.166);
+        if(low){
+          // Keep the 21-chevron silhouette and phase during orbit. The
+          // bevel from crown to shoulder only needs one outer face here.
+          const pts=[point(.199*d,.674,t-.2393),point(.199*d,.674,t-.0927),
+            point(.269*d,.55,t-.132),point(.269*d,.55,t-.263)];
+          if(s*d<0)pts.reverse();
+          g.quad('rubber',pts);
+          continue;
+        }
+        lug(t-.166,.199*d,.674,.0733,.268*d,.584,-.031);
+        if(d>0){
+          lug(t-.197,.268,.584,.073,.289,k%2?.498:.458,.031);
+          box('rubber',point(.273,.474,t-.039),[.019,.087,.038],0,[t-.039,0,0]);
+        }
+      }
+      // An open spoke pattern above a recessed, darker backing plate.
+      if(low){
+        disk('grille',-.205,.188,.32,16);
+        turn('alloy',[[.187,.315],[.267,.343],[.267,.272],[.186,.248]],16);
+        disk('steel',.185,.27,.146,12,.129);
+        disk('alloy',.27,.283,.106,10,.093);
+        disk('trim',.283,.313,.076,8,.064);
+        disk('stripe',.313,.317,.038,6);
+        for(let i=0;i<8;i++){
+          const a=phase+i*ta/8-.064;
+          box('ivory',point(.214,.202,a),[.055,.16,.065],0,[a,0,0]);
+        }
+        continue;
+      }
+      disk('ink',-.326,-.192,.191,12);
+      for(const d of sides)rod('steel',[s*.963,Y+d*.25,1.044],[s*1.043,Y+d*.076,.71],.044,8);
+      disk('grille',-.205,.141,.32,24);
+      turn('steel',[[.139,.325],[.239,.336],[.258,.312],[.246,.267],[.14,.229]],32);
+      turn('alloy',[[.236,.343],[.261,.343],[.271,.332],[.271,.28],[.263,.27],[.25,.27]],32);
+      disk('steel',.137,.254,.147,22,.135);
+      disk('alloy',.254,.283,.106,20,.093);
+      disk('trim',.282,.313,.076,10,.064);
+      disk('stripe',.313,.317,.038,10);
+      // A protected valve and its short pressure line sit clear of the bead bolts.
+      const valve=phase+.393;
+      rod('alloy',point(.257,.302,valve),point(.305,.302,valve),.013,7);
+      tube('ink',[point(.284,.055,valve-.286),point(.301,.094,valve-.286),
+        point(.303,.188,valve-.167),point(.297,.268,valve-.011),point(.299,.303,valve)],.012,6);
+      bolt('bright',point(.31,.302,valve),.016,'x',.02);
+      for(let i=0;i<8;i++){
+        const a=phase+i*ta/8;
+        const spoke=[[.114,-.244],[.254,-.217],[.287,-.166],[.285,.053],[.114,.177]];
+        plate('ivory',spoke.map(([r,t])=>point(.178,r,a+t)),[s*.063,0,0]);
+        box('steel',point(.244,.194,a-.065),[.012,.107,.021],0,[a-.065,0,0]);
+        bolt('bright',point(.263,.12,a),.017,'x',.024);
+        for(const d of sides)bolt('ink',point(.275,.304,a+d*.197),.018,'x',.021);
+      }
+    }
+    return;
+  }
+  if(key==='panels'){
+    // The upper belt carries each panel on two offset hinge pins, leaving
+    // a free boarding step and clearance around all three axle reflectors.
+    const apc=variant==='apc';
+    const panels=apc?[[-3.242,-2.222],[-2.205,-1.19],[-1.171,-.116],[.364,1.36],[1.381,2.34],[2.358,3.349]]:
+      [[-3.242,-1.572],[-1.533,-.116],[.364,1.775],[1.812,3.349]];
+    for(const s of sides){
+      const P=(u,y,z)=>[s*u,y,z];
+      for(const [a,b] of panels){
+        const mid=(a+b)/2,w=b-a,base=apc?1.063:1.168;
+        const shape=(d,x,m,t)=>{
+          const lo=a+d,hi=b-d,z=base+d,h=1.479-d,c=apc?.063:.09;
+          const path=[[lo,h-.026],[lo+.026,h],[hi-.026,h],[hi,h-.026],[hi,z+c],[hi-c,z],[lo+c,z],[lo,z+c]];
+          plate(m,path.map(([v,k])=>P(x,v,k)),[s*t,0,0]);
+        };
+        shape(0,1.628,'ink',.038);
+        shape(.015,1.665,apc?'ivory':'paint',.043);
+        if(apc){
+          shape(.052,1.708,'trim',.009);
+          shape(.069,1.716,'paint',.017);
+          for(const j of sides)box('ivory',P(1.735,mid+j*(w*.5-.203),1.265),[.021,.067,.202],.009,[j*.23,0,0]);
+        }else{
+          for(const j of [-1,0,1])box('trim',P(1.709,mid,1.31+j*.058),[.029,w-.32,.024],.008);
+        }
+        for(const q of sides){
+          const y=mid+q*(w/2-.117);
+          box('steel',P(1.604,y,1.483),[.121,.122,.064],.011);
+          box('ink',P(1.687,y,1.466),[.043,.08,.113],.008);
+          cyl('alloy',P(1.676,y,1.489),.027,.158,'y',10);
+          for(const v of sides)box('steel',P(1.665,y+v*.056,1.463),[.064,.026,.087],.003);
+          for(const z of [1.389,base+.091])bolt('steel',P(apc?1.742:1.717,y,z),.023,'x',.026);
+        }
+      }
+    }
+    return;
+  }
+  if(key==='optics'&&variant==='scout'&&!cut){
+    // Clamp a compact observation mast to the outside of the starboard
+    // service rail. Neither its housing nor its lead touches the roof rack.
+    const X=1.115,Y=1.402,Z=2.245;
+    const P=(u,v,h)=>[X+u,Y+v,Z+h];
+    for(const q of sides){
+      const y=q*.094;
+      box('trim',P(-.035,y,.142),[.095,.055,.084],.011);
+      box('alloy',P(-.035,y,.199),[.11,.066,.029],.007);
+      for(const d of sides)bolt('ink',P(-.035+d*.035,y,.215),.013);
+    }
+    box('steel',P(-.016,0,.24),[.213,.29,.047],.009);
+    cyl('ink',P(0,0,.285),.108,.066,'z',16);
+    cyl('alloy',P(0,0,.34),.091,.066,'z',16,.073);
+    cyl('steel',P(0,0,.563),.071,.39,'z',16);
+    cyl('trim',P(0,0,.821),.065,.205,'z',16);
+    cyl('alloy',P(0,0,1.016),.049,.241,'z',16);
+    cyl('steel',P(0,0,1.178),.036,.148,'z',16);
+    for(const z of [.71,.912,1.094]){
+      const r=z>.99?.058:z>.9?.074:.08;
+      cyl('ink',P(0,0,z),r,.05,'z',16);
+      cyl('alloy',P(0,0,z+.023),r+.004,.014,'z',16);
+      box('trim',P(r,0,z),[.026,.041,.039],.003);
+    }
+    // A coiled service loop leaves room for extension.
+    const cable=[P(.045,.073,.301)];
+    for(let i=0;i<78;i++){
+      const a=pi*.5+i*ta/11;
+      cable.push(P(.102*cos(a),.102*sin(a),.383+.0099*i));
+    }
+    cable.push(P(0,.061,1.241));tube('rubber',cable,.009,5);
+    cyl('ink',P(0,0,1.265),.104,.074,'z',20);
+    box('steel',P(0,0,1.324),[.463,.181,.067],.018);
+    box('ivory',P(0,0,1.497),[.39,.326,.268],.048);
+    box('paint',P(0,-.013,1.628),[.42,.408,.044],.016);
+    for(const q of sides){
+      box('steel',P(q*.214,0,1.418),[.039,.171,.218],.018);
+      cyl('ink',P(q*.23,0,1.482),.063,.043,'x',12);
+      bolt('alloy',P(q*.257,0,1.482),.031,'x',.024);
+      for(const v of sides)bolt('steel',P(q*.163,v*.12,1.651),.013);
+    }
+    box('gasket',P(0,-.166,1.493),[.353,.04,.203],.014);
+    for(const q of sides){
+      const r=q===1?.081:.058;
+      for(const [m,v,k,d] of [['steel',-.193,1,.038],['ink',-.218,.96,.027],['bright',-.233,.84,.008],['glass',-.24,.765,.011]])
+        cyl(m,P(q*.087,v,1.496),r*k,d,'y',18);
+      cyl('screen',P(q*.087,-.246,1.496),r*.375,.004,'y',14);
+      cyl('glass',P(q*.087,-.249,1.496),r*.275,.003,'y',12);
+    }
+    for(let i=0;i<4;i++)box('steel',P(0,.166,1.433+.037*i),[.198,.011,.021],.003);
+    return;
+  }
+  if(key==='rescue'&&variant==='apc'&&!cut){
+    // Quick-release stretcher tray. A folded litter, two spare carrying
+    // poles and a latched high-visibility case are secured independently.
+    const Z=2.723,Y=.84;
+    const P=(x,y,h)=>[x,Y+y,Z+h];
+    for(const q of sides){
+      const y=q*.528;
+      for(const s of sides){
+        box('steel',P(1.088*s,y,.191),[.084,.111,.075],.008);
+        box('alloy',P(1.088*s,y,.226),[.113,.124,.03],.008);
+        bolt('ink',P(1.132*s,y,.2),.017,'x',.024);
+      }
+      box('trim',P(0,y,.263),[2.244,.086,.052],.008);
+      box('steel',P(.471*q,0,.299),[.936,1.356,.048],.012);
+      for(let j=0;j<4;j++)box('ink',P(q*(.126+j*.241),0,.333),[.051,1.354,.02],.006);
+      bar('steel',[P(q*.964,-.673,.268),P(q*.964,-.673,.416),P(q*.964,.673,.416),P(q*.964,.673,.268)],.021,.053,7);
+      box('trim',P(q*.941,0,.291),[.064,1.373,.069],.009);
+      for(const s of sides)box('steel',P(q*.963,s*.531,.342),[.042,.105,.127],.007);
+    }
+    const X=.486;
+    for(const s of sides){
+      const u=X+s*.263;
+      for(const [level,z] of [[0,.403],[1,.52]]){
+        const x=u+s*level*.02;
+        cyl('alloy',P(x,0,z),.033,1.099,'y',10);
+        box('olive',P(X,0,z),[.515,.947,.099],.03);
+        for(const q of sides){
+          cyl('gasket',P(x,q*.605,z),.039,.149,'y',10);
+          cyl('stripe',P(x,q*.66,z),.041,.018,'y',10);
+          box('olive',P(x,q*.353,z),[.077,.129,.079],.014);
+          bolt('steel',P(x+s*.042,q*.353,z),.017,'x',.016);
+        }
+      }
+      box('steel',P(u,.018,.459),[.083,.165,.167],.013);
+      cyl('alloy',P(u+s*.044,.018,.459),.044,.034,'x',12);
+      bolt('trim',P(u+s*.067,.018,.459),.021,'x',.02);
+      const y=s*.203;
+      box('ink',P(X,y,.577),[.677,.072,.018],.006);
+      box('ink',P(X,y,.35),[.677,.072,.018],.006);
+      for(const k of sides)box('ink',P(X+k*.334,y,.464),[.021,.072,.238],.005);
+      box('alloy',P(X+.127,y,.587),[.107,.097,.027],.005);
+      box('trim',P(X+.134,y,.606),[.059,.063,.015],.004);
+    }
+    // Carry case and rolled blanket, offset to leave room for their handles.
+    const L=-.482,B=-.209;
+    box('danger',P(L,B,.504),[.715,.724,.324],.051);
+    box('ink',P(L,B,.647),[.744,.739,.038],.017);
+    box('danger',P(L,B,.694),[.747,.742,.087],.023);
+    for(const s of sides){
+      box('stripe',P(L+s*.202,B,.74),[.078,.628,.019],.008);
+      box('trim',P(L+s*.231,B-.368,.619),[.12,.03,.146],.009);
+      box('alloy',P(L+s*.231,B-.386,.607),[.076,.016,.063],.005);
+      box('gasket',P(L+s*.352,B,.49),[.049,.687,.068],.01);
+      box('trim',P(L+s*.359,B+.146,.41),[.073,.107,.173],.009);
+      rod('steel',P(L+s*.107,B,.737),P(L+s*.107,B,.811),.015);
+      box('ink',P(L+s*.352,.422,.53),[.049,.113,.067],.006);
+    }
+    cyl('trim',P(L,B,.812),.022,.231,'x',10);
+    cyl('olive',P(L,.412,.53),.181,.689,'x',20);
+    for(const q of sides){
+      cyl('gasket',P(L+q*.196,.412,.53),.191,.056,'x',20);
+      box('steel',P(L+q*.196,.412,.724),[.081,.084,.023],.007);
+      torus('trim',P(L+q*.345,.412,.53),.133,.008,'x',16,5);
+      torus('olive',P(L+q*.348,.412,.53),.082,.011,'x',16,5);
+    }
+    return;
   }
   if(key==='chains'){
     // Both side chains, tensioner, sets of shoulder hooks and a full
@@ -1027,5 +1409,5 @@ function armorPart(g,variant,key,cut=false){
   }
 }
 
-globalThis.PPKGeometry.builders.armor=(g,run,id,key,cut,low)=>key?armorPart(g,id,key,cut):buildArmor(g,id,low,cut);
+globalThis.PPKGeometry.builders.armor=(g,run,id,key,cut,low)=>key?armorPart(g,id,key,cut,low):buildArmor(g,id,low,cut);
 })();

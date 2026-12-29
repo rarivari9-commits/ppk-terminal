@@ -108,7 +108,18 @@ function makeVehicle(build){
     }
   }
   const quad=(m,p,ns)=>face(batch(m),p,null,ns);
-  const g={box,cyl,rod,torus,poly,plate,bolt,tube,rnd,quad};
+  // Mark stock triangles for replacement. Vertex order stays unchanged so
+  // both the original normals and the baked ambient occlusion remain valid.
+  function stock(key,draw){
+    const from=new Map();
+    for(const b of buckets.values())from.set(b,b.i.length);
+    draw();
+    for(const b of buckets.values()){
+      const start=from.get(b)||0;
+      if(start!==b.i.length)(b.stock??=[]).push([key,start,b.i.length]);
+    }
+  }
+  const g={box,cyl,rod,torus,poly,plate,bolt,tube,rnd,quad,stock};
 
   build(g,(key,fn)=>{group=key;fn(g);});
   return [...buckets.values()];
@@ -124,6 +135,7 @@ function bake(id,cut,key,low=false){
   let k=0;
   const mesh=raw(id,cut,key,low);
   for(const b of mesh){
+    b.stock?.sort((a,b)=>a[1]-b[1]);
     b.p=new Float32Array(b.p);
     b.n=new Float32Array(b.n);
     b.i=b.p.length<196608?new Uint16Array(b.i):new Uint32Array(b.i);
@@ -139,7 +151,7 @@ function bake(id,cut,key,low=false){
 }
 function script(name){
   if(!pending.has(name))pending.set(name,new Promise((resolve,reject)=>{
-    const src='models/'+name+'.js?v=h3';
+    const src='models/'+name+'.js?v=h4';
     if(typeof importScripts==='function'){importScripts(src);resolve();return;}
     const tag=document.createElement('script');
     tag.onload=resolve;tag.onerror=reject;tag.src=src;document.head.appendChild(tag);
@@ -155,7 +167,10 @@ async function request({id,cut,keys}){
   }
   await Promise.all(files.map(script));
   const result={};
-  for(const key of keys)result[key]=key==='low'?bake(id,cut,'',true):bake(id,cut,key);
+  for(const key of keys){
+    const small=key==='low'||key.startsWith('proxy-');
+    result[key]=bake(id,cut,key==='low'?'':key.replace(/^proxy-/,''),small);
+  }
   return result;
 }
 // The centreline of an ordinary MT shoe sits 26 mm above the tip of
@@ -163,7 +178,19 @@ async function request({id,cut,keys}){
 function groundOffset(id,ice){
   return id==='mt07'&&!ice?-.026:0;
 }
-globalThis.PPKGeometry={builders,maps,raw,bake,request,groundOffset};
+// Compact the existing index buffer on equipment changes only. Do not
+// destroy the body or allocate another GPU buffer when restoring stock.
+function fitIndices(source,target,ranges,keys){
+  let read=0,write=0;
+  for(const [key,a,b] of ranges){
+    if(!keys.includes(key))continue;
+    if(a>read){target.set(source.subarray(read,a),write);write+=a-read;}
+    read=Math.max(read,b);
+  }
+  target.set(source.subarray(read),write);
+  return write+source.length-read;
+}
+globalThis.PPKGeometry={builders,maps,raw,bake,request,groundOffset,fitIndices};
 if(typeof importScripts==='function')onmessage=async({data})=>{
   try{
     const result=await request(data);

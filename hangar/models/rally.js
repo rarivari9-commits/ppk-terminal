@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 // Short wheelbase desert rally 4×4. Forward -Y, Z up, metres.
-function buildRally(g,low=false){
+function buildRally(g,low=false,cut=false){
  const S=[-1,1],pi=Math.PI,{plate,quad,bolt}=g;
  const box=(m,p,d,b=0,r)=>g.box(m,p,d,b>=.023||!low?b:0,r);
  const cyl=(m,p,r,h,axis='z',n=24)=>g.cyl(m,p,r,h,axis,low?Math.min(n,12):n);
@@ -46,7 +46,7 @@ function buildRally(g,low=false){
  box('gasket',[0,0,.548],[1.35,3.55,.29],.06);
  box('steel',[0,-.17,.348],[1.21,2.52,.11],.024);
  box('alloy',[0,-1.647,.402],[1.13,.77,.057],.019,[-.28,0,0]);
- box('steel',[0,0,.899],[1.364,3.51,.218],.04);
+ if(!cut)box('steel',[0,0,.899],[1.364,3.51,.218],.04);
  for(const s of S){
    box('steel',[.574*s,0,.392],[.095,3.63,.163],.028);
    bar('steel',[s*.537,1.53,.39],[s*.537,1.958,.39],.047);
@@ -56,50 +56,55 @@ function buildRally(g,low=false){
    cyl('steel',[0,y,.404],.089,1.8,'x');
    cyl('gasket',[0,y,.39],.155,.358,'x');
    for(const s of S){
-     wheel(s,y);
+     g.stock('terrain',()=>wheel(s,y));
      bar('steel',[.57*s,y-.416,.394],[.78*s,y,.391],.053);
      bar('danger',[.59*s,y,.62],[.74*s,y,.315],.039);
    }
  }
- wheel(1,1.985,true);
- box('paint',[0,-.018,1.089],[1.805,3.64,.302],.045);
- box('paint',[0,-.004,.757],[1.799,1.431,.448],.032);
+ g.stock('terrain',()=>wheel(1,1.985,true));
+ if(!cut){
+   box('paint',[0,-.018,1.089],[1.805,3.64,.302],.045);
+   box('paint',[0,-.004,.757],[1.799,1.431,.448],.032);
+ }
  // Bonnet. All flush stripes use the same local datum as the pressed panels.
  const hood=(m,x,y,z,w,l,h,r)=>box(m,[x,-1.284+y,1.226+y*.055+z],[w,l,h],r,[.055,0,0]);
- hood('gasket',0,0,-.036,1.752,1.096,.083,.02);
- hood('paint',0,0,.01,1.756,1.103,.114,.036);
- hood('paint',0,0,.064,.927,.92,.04,.019);
- hood('ink',0,.412,.089,.587,.07,.012,.005);
- for(let i=0;i<3;i++)hood('trim',0,.389+.021*i,.097,.578,.009,.007);
- box('paint',[0,.498,1.198],[1.786,2.56,.121],.038);
- // Body taper from shoulder to gutter, with a shallower rake at rear.
  const sideX=z=>.872-(z-1.24)*.094;
- const cab=S.flatMap(s=>[[-.792,1.249],[-.28,1.974],[1.695,1.974],[1.767,1.249]].map(([y,z])=>[s*sideX(z),y,z]));
- g.poly('paint',cab,[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3]]);
- box('paint',[0,.718,1.955],[1.66,2.058,.096],.046);
- box('danger',[0,.718,2.001],[.84,1.99,.013],.006);
- for(const s of S){
-   box('danger',[s*.472,.718,2.005],[.038,1.96,.006]);
-   for(const x of [.553,.669])box('paint',[s*x,.858,2.008],[.032,1.417,.025],.012);
+ if(!cut){
+   hood('gasket',0,0,-.036,1.752,1.096,.083,.02);
+   hood('paint',0,0,.01,1.756,1.103,.114,.036);
+   hood('paint',0,0,.064,.927,.92,.04,.019);
+   hood('ink',0,.412,.089,.587,.07,.012,.005);
+   for(let i=0;i<3;i++)hood('trim',0,.389+.021*i,.097,.578,.009,.007);
+   box('paint',[0,.498,1.198],[1.786,2.56,.121],.038);
+   // Body taper from shoulder to gutter, with a shallower rake at rear.
+   const cab=S.flatMap(s=>[[-.792,1.249],[-.28,1.974],[1.695,1.974],[1.767,1.249]].map(([y,z])=>[s*sideX(z),y,z]));
+   g.poly('paint',cab,[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3]]);
+   box('paint',[0,.718,1.955],[1.66,2.058,.096],.046);
+   box('danger',[0,.718,2.001],[.84,1.99,.013],.006);
+   for(const s of S){
+     box('danger',[s*.472,.718,2.005],[.038,1.96,.006]);
+     for(const x of [.553,.669])box('paint',[s*x,.858,2.008],[.032,1.417,.025],.012);
+   }
+   box('ink',[0,.052,2.022],[.576,.33,.041],.02);
+   box('paint',[0,.054,2.058],[.55,.336,.089],.026,[-.08,0,0]);
+   box('grille',[0,-.111,2.064],[.455,.022,.042],.007);
+   for(const x of [-.16,-.08,0,.08,.16])box('trim',[x,-.124,2.064],[.009,.008,.042]);
+   // Station d follows the windscreen. Offset o is measured normal to the glass.
+   const slope=-Math.atan2(.512,.725);
+   const screen=(x,d,o)=>[x,-.536+Math.sin(-slope)*d-Math.cos(slope)*o,1.6115+Math.cos(slope)*d+Math.sin(-slope)*o];
+   const pane=(m,d,w,o,ht,th)=>box(m,screen(0,d,o),[w,th,ht],.016,[slope,0,0]);
+   pane('gasket',.009,1.558,.014,.825,.032);
+   pane('glass',.009,1.497,.033,.775,.014);
+   pane('danger',.334,1.487,.043,.09,.007);
+   pane('ink',-.374,1.5,.049,.043,.024);
+   for(const x of [-.375,.345]){
+     bar('ink',screen(x+.174,-.37,.056),screen(x+.174,-.37,.088),.021);
+     bar('ink',screen(x+.174,-.37,.081),screen(x,-.29,.073),.011);
+     bar('gasket',screen(x-.3,-.266,.052),screen(x+.3,-.314,.052),.012);
+     bar('ink',screen(x-.126,-.28,.064),screen(x+.126,-.30,.064),.011);
+   }
  }
- box('ink',[0,.052,2.022],[.576,.33,.041],.02);
- box('paint',[0,.054,2.058],[.55,.336,.089],.026,[-.08,0,0]);
- box('grille',[0,-.111,2.064],[.455,.022,.042],.007);
- for(const x of [-.16,-.08,0,.08,.16])box('trim',[x,-.124,2.064],[.009,.008,.042]);
- // Station d follows the windscreen. Offset o is measured normal to the glass.
- const slope=-Math.atan2(.512,.725);
- const screen=(x,d,o)=>[x,-.536+Math.sin(-slope)*d-Math.cos(slope)*o,1.6115+Math.cos(slope)*d+Math.sin(-slope)*o];
- const pane=(m,d,w,o,ht,th)=>box(m,screen(0,d,o),[w,th,ht],.016,[slope,0,0]);
- pane('gasket',.009,1.558,.014,.825,.032);
- pane('glass',.009,1.497,.033,.775,.014);
- pane('danger',.334,1.487,.043,.09,.007);
- pane('ink',-.374,1.5,.049,.043,.024);
- for(const x of [-.375,.345]){
-   bar('ink',screen(x+.174,-.37,.056),screen(x+.174,-.37,.088),.021);
-   bar('ink',screen(x+.174,-.37,.081),screen(x,-.29,.073),.011);
-   bar('gasket',screen(x-.3,-.266,.052),screen(x+.3,-.314,.052),.012);
-   bar('ink',screen(x-.126,-.28,.064),screen(x+.126,-.30,.064),.011);
- }
+ if(cut)rallyCabin(g,low);
  for(const s of S){
    const wall=(mat,profile,x,d=.006)=>plate(mat,profile.map(([y,z])=>[s*x,y,z]),[s*d,0,0]);
    const windowPane=(mat,profile,x,d=.006)=>plate(mat,profile.map(([y,z])=>[s*(sideX(z)+x),y,z]),[s*d,0,0]);
@@ -126,13 +131,15 @@ function buildRally(g,low=false){
    box('ink',[.896*s,-.013,.522],[.144,1.316,.099],.023);
    bar('alloy',[.977*s,-.64,.49],[.977*s,.605,.49],.036);
    if(!low)for(let i=0;i<17;i++)box('steel',[.953*s,-.568+i*.069,.566],[.075,.026,.008]);
-   windowPane('gasket',[[-.734,1.264],[-.247,1.933],[.492,1.933],[.492,1.264]],-.002,.014);
-   windowPane('glass',[[-.653,1.3],[-.226,1.888],[.445,1.888],[.445,1.3]],.012);
-   windowPane('gasket',[[.492,1.263],[.492,1.933],[1.626,1.933],[1.672,1.263]],-.002,.014);
-   windowPane('glass',[[.59,1.301],[.59,1.888],[1.592,1.888],[1.628,1.301]],.012);
-   windowPane('ink',[[-.315,1.3],[-.315,1.766],[-.291,1.797],[-.291,1.3]],.018);
-   windowPane('danger',[[.477,1.256],[.477,1.946],[.561,1.946],[.903,1.256]],.018);
-   windowPane('danger',[[.975,1.255],[.628,1.946],[.676,1.946],[1.034,1.255]],.018);
+   if(!cut){
+     windowPane('gasket',[[-.734,1.264],[-.247,1.933],[.492,1.933],[.492,1.264]],-.002,.014);
+     windowPane('glass',[[-.653,1.3],[-.226,1.888],[.445,1.888],[.445,1.3]],.012);
+     windowPane('gasket',[[.492,1.263],[.492,1.933],[1.626,1.933],[1.672,1.263]],-.002,.014);
+     windowPane('glass',[[.59,1.301],[.59,1.888],[1.592,1.888],[1.628,1.301]],.012);
+     windowPane('ink',[[-.315,1.3],[-.315,1.766],[-.291,1.797],[-.291,1.3]],.018);
+     windowPane('danger',[[.477,1.256],[.477,1.946],[.561,1.946],[.903,1.256]],.018);
+     windowPane('danger',[[.975,1.255],[.628,1.946],[.676,1.946],[1.034,1.255]],.018);
+   }
    wall('danger',[[.557,1.222],[.882,1.222],[.222,.576],[-.094,.576]],.898);
    wall('danger',[[.941,1.222],[1.002,1.222],[.342,.576],[.281,.576]],.899);
    wall('danger',[[-1.733,1.145],[-.763,1.216],[-.71,1.108],[-1.738,1.037]],.901);
@@ -148,31 +155,37 @@ function buildRally(g,low=false){
      if(s===1)box('gasket',[s*.904,1.303,1.132],[.012,.213,.146],.005);
      box('amber',[s*.91,-.905,1.062],[.022,.114,.044],.009);
    }
-   windowPane('ink',[[-.629,1.31],[-.494,1.5],[-.464,1.5],[-.464,1.31]],.018,.024);
-   bar('gasket',[s*.878,-.516,1.364],[s*1.033,-.583,1.431],.029);
-   box('ink',[s*1.052,-.593,1.484],[.215,.103,.155],.031);
-   box('alloy',[s*1.052,-.538,1.484],[.17,.011,.116],.005);
-   bar('ink',[s*.811,-.284,1.993],[s*.811,1.71,1.993],.014);
-   hood('danger',s*.689,0,.069,.189,1.038,.006);
-   hood('danger',s*.542,0,.069,.034,1.038,.006);
-   if(!low){
-     box('steel',[s*.79,-1.548,1.286],[.092,.075,.016],.007,[.055,0,0]);
-     bolt('bright',[s*.79,-1.548,1.3],.019,'z',.014);
+   if(!cut){
+     windowPane('ink',[[-.629,1.31],[-.494,1.5],[-.464,1.5],[-.464,1.31]],.018,.024);
+     bar('gasket',[s*.878,-.516,1.364],[s*1.033,-.583,1.431],.029);
+     box('ink',[s*1.052,-.593,1.484],[.215,.103,.155],.031);
+     box('alloy',[s*1.052,-.538,1.484],[.17,.011,.116],.005);
+     bar('ink',[s*.811,-.284,1.993],[s*.811,1.71,1.993],.014);
+     hood('danger',s*.689,0,.069,.189,1.038,.006);
+     hood('danger',s*.542,0,.069,.034,1.038,.006);
+     if(!low){
+       box('steel',[s*.79,-1.548,1.286],[.092,.075,.016],.007,[.055,0,0]);
+       bolt('bright',[s*.79,-1.548,1.3],.019,'z',.014);
+     }
    }
  }
  // Rear hatch, hinges, wiper, high-mounted stop lamp and spare carrier.
- box('gasket',[0,1.742,1.602],[1.493,.042,.644],.015,[-.093,0,0]);
- box('glass',[0,1.764,1.602],[1.423,.014,.572],.006,[-.093,0,0]);
- box('red',[0,1.749,1.849],[.423,.032,.044],.012,[-.093,0,0]);
+ if(!cut){
+   box('gasket',[0,1.742,1.602],[1.493,.042,.644],.015,[-.093,0,0]);
+   box('glass',[0,1.764,1.602],[1.423,.014,.572],.006,[-.093,0,0]);
+   box('red',[0,1.749,1.849],[.423,.032,.044],.012,[-.093,0,0]);
+ }
  box('trim',[0,1.805,.558],[1.982,.219,.189],.029);
  box('paint',[0,1.753,.945],[1.745,.179,.592],.024);
  box('gasket',[0,1.848,.956],[1.354,.029,.584],.014);
  box('paint',[0,1.865,.956],[1.329,.023,.562],.01);
  box('steel',[0,1.888,1.06],[.37,.105,.264],.02);
  box('ink',[0,1.864,.581],[1.246,.16,.152],.015);
- cyl('ink',[.574,1.784,1.361],.026,.061,'y',12);
- bar('ink',[.574,1.802,1.361],[.387,1.792,1.492],.013);
- bar('gasket',[.183,1.791,1.483],[.64,1.791,1.502],.011);
+ if(!cut){
+   cyl('ink',[.574,1.784,1.361],.026,.061,'y',12);
+   bar('ink',[.574,1.802,1.361],[.387,1.792,1.492],.013);
+   bar('gasket',[.183,1.791,1.483],[.64,1.791,1.502],.011);
+ }
  for(const s of S){
    box('ink',[s*.777,1.85,.939],[.174,.087,.499],.023);
    for(const [z,m] of [[.758,'light'],[.876,'red'],[.994,'amber'],[1.112,'red']])box(m,[s*.777,1.894,z],[.145,.044,.107],.013);
@@ -206,9 +219,392 @@ function buildRally(g,low=false){
  }
 }
 
+// Open cut at window-sill level. Coordinates are shared with the intact doors and fenders.
+function rallyCabin(g,low){
+ const S=[-1,1],pi=Math.PI;
+ const box=(m,p,d,r=0,a)=>g.box(m,p,d,low?0:r,a);
+ const rod=(m,a,b,r)=>g.rod(m,a,b,r,low?5:9);
+ const tube=(m,points,r)=>g.tube(m,points,r,low?4:7);
+ const cyl=(m,p,r,d,axis='z',n=16)=>g.cyl(m,p,r,d,axis,low?8:n);
+ // Sheet metal tub, transmission tunnel, carpet and tread plates.
+ box('steel',[0,-.004,.688],[1.35,3.455,.08],.019);
+ box('gasket',[0,.444,.744],[1.353,2.447,.042],.012);
+ box('ink',[0,.012,.803],[.218,1.267,.128],.026);
+ box('steel',[0,-.749,.972],[1.513,.071,.495],.021);
+ box('trim',[0,1.657,.98],[1.526,.031,.489],.009);
+ box('ink',[0,1.669,1.228],[1.575,.076,.029],.007);
+ box('paint',[0,-1.746,1.174],[1.774,.166,.062],.017);
+ box('steel',[0,-1.655,1.166],[1.473,.042,.034],.008);
+ for(const s of S){
+   box('paint',[s*.807,-.018,1.089],[.191,3.64,.302],.027);
+   box('paint',[s*.805,-.004,.756],[.189,1.431,.448],.026);
+   box('ink',[s*.689,.492,.921],[.037,2.307,.048],.006);
+   box('ink',[s*.689,-1.221,.94],[.037,.915,.045],.006);
+   box('steel',[s*.663,-.001,.818],[.032,3.355,.295],.011);
+   box('trim',[s*.721,.502,1.056],[.06,2.342,.337],.016);
+   box('ink',[s*.717,.475,1.226],[.069,2.369,.033],.009);
+   box('ink',[s*.823,.485,1.236],[.117,2.364,.016],.005);
+   box('alloy',[s*.753,-1.232,1.229],[.106,.905,.035],.007);
+   box('rubber',[s*.706,-1.223,1.24],[.021,.891,.021],.006);
+   box('trim',[s*.686,-.081,1.016],[.053,.756,.297],.021);
+   box('ink',[s*.646,-.046,1.014],[.086,.452,.058],.018);
+   tube('alloy',[[s*.681,-.266,1.126],[s*.626,-.252,1.126],[s*.626,-.155,1.126],[s*.681,-.139,1.126]],.011);
+   box('rubber',[s*.381,-.329,.771],[.488,.526,.013],.005);
+   if(!low){
+     for(let j=0;j<7;j++)box('steel',[s*.381,-.535+j*.062,.781],[.431,.014,.006]);
+     for(const y of [-1.564,-.904,-.587,.477,.994,1.608])g.bolt('steel',[s*.778,y,1.247],.012);
+     cyl('grille',[s*.652,.186,.936],.061,.026,'x');
+     g.torus('steel',[s*.635,.186,.936],.052,.005,'x',18,5);
+   }
+   // Front bucket, seat rails, bolsters, harness apertures and padded head restraint.
+   const x=s*.367;
+   for(const q of S)box('alloy',[x+.173*q,.088,.794],[.037,.571,.054],.009);
+   box('ink',[x,.109,.851],[.488,.513,.087],.032);
+   box('seat',[x,.072,.907],[.371,.434,.066],.029,[-.047,0,0]);
+   box('ink',[x,.342,1.137],[.458,.098,.576],.038,[-.142,0,0]);
+   box('seat',[x,.289,1.141],[.344,.062,.507],.025,[-.142,0,0]);
+   box('gasket',[x,.409,1.472],[.299,.123,.209],.052,[-.12,0,0]);
+   box('seat',[x,.348,1.476],[.256,.054,.178],.02,[-.12,0,0]);
+   for(const q of S){
+     box('ink',[x+q*.206,.086,.934],[.079,.46,.126],.032,[-.123,0,0]);
+     box('ink',[x+q*.192,.244,1.148],[.081,.172,.461],.033,[-.199,0,0]);
+     box('grille',[x+.092*q,.309,1.329],[.081,.103,.057],.018);
+     box('danger',[x+.09*q,.239,1.14],[.046,.018,.382],.006,[-.157,0,0]);
+     box('danger',[x+.09*q,.291,1.333],[.046,.056,.021]);
+     box('alloy',[x+.09*q,.229,1.189],[.061,.023,.047],.005,[-.157,0,0]);
+     box('ink',[x+.09*q,.215,1.19],[.04,.008,.021]);
+     g.plate('danger',[[.064,.222],[.111,.222],[.039,.038],[.012,.041]].map(([u,y])=>[x+u*q,y,.946]),[0,0,.013]);
+     if(!low){
+       tube('steel',[[x+q*.209,-.123,.999],[x+q*.209,.179,.965],[x+q*.19,.211,1.149],[x+q*.19,.247,1.352]],.005);
+       cyl('alloy',[x+.239*q,.267,.941],.034,.022,'x');
+     }
+   }
+   cyl('steel',[x,.042,.959],.047,.024);
+   cyl('bright',[x,.042,.974],.028,.01);
+   if(!low)for(let k=0;k<4;k++)box('ink',[x,-.096+.049*k,.943],[.31,.005,.006]);
+ }
+ // Dashboard with recessed gauges, screen, ventilation slots and heater controls.
+ box('ink',[0,-.611,1.097],[1.411,.245,.224],.047);
+ box('trim',[0,-.613,1.216],[1.39,.214,.047],.02);
+ box('gasket',[-.367,-.565,1.21],[.459,.205,.135],.052);
+ for(const x of [-.464,-.308]){
+   cyl('steel',[x,-.464,1.183],.072,.022,'y');
+   cyl('grille',[x,-.448,1.183],.063,.017,'y');
+   if(!low){
+     for(let j=-4;j<=4;j++){
+       const a=j*.476;
+       box(j===4?'danger':'light',[x+.052*Math.sin(a),-.436,1.183+.052*Math.cos(a)],[.005,.005,.01],0,[0,a,0]);
+     }
+     rod('danger',[x,-.431,1.183],[x+(x<-.4?-.036:.023),-.431,1.214],.004);
+   }
+ }
+ box('ink',[0,-.502,1.038],[.265,.142,.361],.026);
+ box('steel',[0,-.424,1.136],[.219,.019,.13],.007);
+ box('grille',[0,-.41,1.136],[.197,.01,.111]);
+ box('screen',[0,-.402,1.136],[.18,.007,.097]);
+ for(const x of [-.071,0,.071])cyl('alloy',[x,-.424,1.005],.023,.031,'y',10);
+ box('trim',[.384,-.473,1.083],[.384,.038,.123],.012);
+ box('ink',[.38,-.451,1.116],[.088,.017,.024],.006);
+ for(const x of [-.612,.61,.215]){
+   box('grille',[x,-.49,1.16],[.09,.028,.075],.008);
+   if(!low)for(let i=-1;i<=1;i++)box('alloy',[x,-.474,1.16+.02*i],[.076,.007,.006]);
+ }
+ // Steering column and dished wheel oriented towards the driver.
+ const hub=[-.367,-.278,1.178];
+ const grip=a=>[hub[0]+.168*Math.cos(a),hub[1]-.087*Math.sin(a),hub[2]+.144*Math.sin(a)];
+ rod('steel',[-.367,-.537,1.02],hub,.032);
+ const count=low?14:32;
+ for(let j=0;j<count;j++)rod(j===count/4?'stripe':'gasket',grip(j*2*pi/count),grip((j+1)*2*pi/count),.017);
+ for(const a of [-pi*.5,pi*.02,pi*.98])rod('alloy',hub,grip(a),.019);
+ rod('ink',[-.367,-.302,1.159],[-.367,-.254,1.194],.058);
+ if(!low)for(const x of [-.465,-.375,-.26]){
+   rod('steel',[x,-.573,1.002],[x,-.482,.847],.009);
+   box('alloy',[x,-.474,.852],[.052,.018,.075],.005,[.285,0,0]);
+ }
+ // Shifter boots, shift knob and parking brake.
+ box('steel',[0,-.185,.869],[.178,.249,.031],.011);
+ for(let i=0;i<4;i++)cyl('gasket',[0,-.18,.892+i*.013],.072-i*.011,.016,'z',10);
+ rod('alloy',[0,-.18,.929],[0,-.148,1.073],.013);
+ cyl('rubber',[0,-.148,1.088],.032,.053,'z',12);
+ rod('steel',[0,.183,.861],[0,.033,.958],.019);
+ rod('ink',[0,.049,.949],[0,-.031,.996],.023);
+ // Triangulated rear hoop, tie-down loops and removable cargo boxes.
+ for(const s of S){
+   tube('steel',[[s*.601,.526,.767],[s*.601,.526,1.642],[s*.536,.526,1.704],[0,.526,1.704]],.03);
+   rod('steel',[s*.601,.526,1.571],[s*.598,1.541,.799],.025);
+   rod('alloy',[s*.565,.526,1.508],[0,.526,.938],.018);
+   box('steel',[s*.596,.526,.782],[.143,.127,.032],.006);
+   if(!low)for(const y of [.687,1.522])g.torus('bright',[s*.484,y,.784],.034,.007,'y',13,5);
+ }
+ box('trim',[0,.532,.932],[1.226,.07,.07],.012);
+ for(let i=-6;i<=6;i++)box('steel',[i*.091,1.076,.773],[.022,1.054,.017]);
+ for(const s of S){
+   const x=s*.257,y=s<0?.953:1.168,z=s<0?.937:.895,m=s<0?'olive':'steel';
+   box(m,[x,y,z],[.443,.644,2*(z-.78)],.042);
+   const top=z*2-.78;
+   box('gasket',[x,y,top],[.455,.656,.021],.009);
+   box(m,[x,y,top+.036],[.452,.65,.059],.019);
+   for(const q of S){
+     box('ink',[x,y+.208*q,top+.073],[.461,.047,.015],.005);
+     for(const t of S)box('ink',[x+.227*t,y+.208*q,z+.036],[.012,.047,top-.78+.075]);
+     box('alloy',[x+.221*s,y+.208*q,top+.036],[.028,.057,.058],.006);
+   }
+   tube('alloy',[[x-.076,y,top+.063],[x-.057,y,top+.097],[x+.057,y,top+.097],[x+.076,y,top+.063]],.011);
+ }
+ // Fixed engine bay elements stay when either power unit is lifted out.
+ box('grille',[0,-1.201,.747],[1.35,.874,.044],.019);
+ box('steel',[0,-1.604,.999],[1.24,.088,.394],.015);
+ box('grille',[0,-1.604,1.206],[1.186,.057,.021]);
+ if(!low)for(let i=-13;i<=13;i++)box('alloy',[i*.043,-1.604,1.218],[.011,.052,.006]);
+ for(const s of S){
+   box('trim',[s*.535,-1.156,.85],[.314,.654,.164],.02);
+   cyl('steel',[s*.576,-1.222,.997],.111,.17);
+   cyl('alloy',[s*.576,-1.222,1.092],.091,.033);
+   cyl('ink',[s*.576,-1.222,1.117],.043,.021);
+   if(!low)for(let j=0;j<3;j++)g.bolt('bright',[s*.576+.066*Math.cos(j*pi*2/3),-1.222+.066*Math.sin(j*pi*2/3),1.114],.011);
+ }
+ box('ink',[-.527,-.965,1.032],[.258,.221,.214],.022);
+ box('steel',[-.527,-.965,1.153],[.267,.23,.033],.008);
+ for(const s of S)cyl(s===1?'danger':'gasket',[-.527+s*.08,-.965,1.18],.021,.031);
+ box('light',[.534,-.944,1.008],[.187,.192,.192],.033);
+ cyl('stripe',[.534,-.944,1.114],.043,.032);
+ g.stock('power',()=>rallyEngine(g,false,low));
+}
+
+// Both engines sit on the same pair of front crossmembers.
+function rallyEngine(g,upgrade,low){
+ const box=(m,p,d,r=0,a)=>g.box(m,p,d,low?0:r,a);
+ const cyl=(m,p,r,d,ax='z',n=16)=>g.cyl(m,p,r,d,ax,low?8:n);
+ const tube=(m,points,r)=>g.tube(m,points,r,low?4:8);
+ const S=[-1,1];
+ for(const y of [-1.336,-1.016])box('steel',[0,y,.808],[.676,.079,.084],.012);
+ box('steel',[0,-1.17,.927],[.384,.568,.277],.029);
+ box('alloy',[0,-1.17,1.067],[.414,.595,.09],.021);
+ for(const x of [-.137,0,.137]){
+   const z=x===0?.932:1.034;
+   cyl('gasket',[x,-1.483,z],.081,.061,'y');
+   cyl('alloy',[x,-1.517,z],.061,.012,'y');
+   cyl('steel',[x,-1.536,z],.027,.023,'y');
+ }
+ box('ink',[.306,-1.32,.985],[.109,.306,.202],.018);
+ if(!low)for(let j=0;j<7;j++)box('steel',[.306,-1.45+j*.044,1.091],[.11,.012,.014]);
+ if(upgrade){
+   // Paired rocker covers, crossing intake ducts and ribbed central plenum.
+   for(const s of S){
+     box('steel',[s*.176,-1.158,1.119],[.199,.558,.114],.021,[0,s*.276,0]);
+     box('danger',[s*.183,-1.16,1.172],[.174,.523,.065],.015,[0,s*.276,0]);
+     if(!low)for(let j=-4;j<=4;j++)box('bright',[s*.185,-1.16+.052*j,1.205],[.137,.013,.012],.003,[0,s*.276,0]);
+     tube('alloy',[[s*.069,-1.34,1.176],[s*.139,-1.427,1.17],[s*.253,-1.457,1.138],[s*.325,-1.418,1.09]],.038);
+     cyl('ink',[s*.326,-1.418,1.05],.051,.109);
+     cyl('steel',[s*.326,-1.418,1.098],.056,.022);
+   }
+   box('gasket',[0,-1.165,1.163],[.187,.449,.113],.024);
+   box('ink',[0,-1.174,1.228],[.174,.431,.027],.008);
+   for(let j=0;j<3;j++)box('alloy',[(j-1)*.038,-1.174,1.246],[.017,.362,.008]);
+   tube('rubber',[[0,-.974,1.184],[0,-.88,1.157],[-.273,-.853,1.049],[-.324,-.929,1.006]],.039);
+ }else{
+   // Single cam cover and the four runners of the original engine.
+   box('gasket',[0,-1.162,1.127],[.265,.551,.042],.012);
+   box('alloy',[0,-1.162,1.174],[.246,.544,.078],.023);
+   for(let i=-1;i<=1;i++)box('steel',[i*.054,-1.228,1.216],[.021,.336,.01]);
+   cyl('gasket',[0,-.969,1.224],.041,.033);
+   cyl('stripe',[0,-.969,1.243],.027,.007);
+   for(let i=0;i<4;i++){
+     const y=-1.355+i*.124;
+     tube('alloy',[[-.098,y,1.131],[-.205,y,1.152],[-.277,y,1.107],[-.295,y,1.003]],.032);
+     if(!low)tube('ink',[[.064,y,1.212],[.192,y,1.169],[.235,y+.057,1.051]],.011);
+   }
+   cyl('steel',[-.295,-1.164,.986],.043,.519,'y');
+   tube('rubber',[[.335,-1.293,1.068],[.332,-1.174,1.124],[.306,-.968,1.124],[.084,-.962,1.09]],.043);
+   for(const y of [-1.125,-1.009])cyl('alloy',[.322,y,1.124],.048,.019,'y');
+ }
+ if(!low)for(const s of S)for(let i=0;i<5;i++){
+   g.bolt('steel',[s*(upgrade?.233:.099),-1.397+i*.112,upgrade?1.196:1.209],.011,'z',.016);
+ }
+}
+
 // Each accessory is built independently in body coordinates and may be fitted with all others.
-function rallyPart(g,key,cut=false){
+function rallyPart(g,key,cut=false,low=false){
  const S=[-1,1],{box,cyl,tube,rod,bolt,torus}=g;
+ if(key==='power'){
+   if(cut)return rallyEngine(g,true,low);
+   // The intake follows the bonnet rake. Leave the existing stripe and vent unobstructed.
+   const point=(x,d,h)=>[x,-1.284+d,1.31+.055*d+h];
+   const layer=(m,d,h,w,l,t,r)=>box(m,point(0,d,h),[w,l,t],r,[.055,0,0]);
+   layer('gasket',-.028,.007,.749,.564,.022,.009);
+   layer('steel',-.028,.023,.732,.548,.021,.009);
+   const wall=[[-.264,.033],[-.264,.155],[-.174,.161],[.193,.056],[.202,.033]];
+   g.plate('ink',wall.map(([d,h])=>point(-.317,d,h)),[.634,0,0]);
+   for(const s of S){
+     g.plate('danger',wall.map(([d,h])=>point(s*.317,d,h)),[s*.014,0,0]);
+     for(const d of [-.244,-.098,.041,.19])bolt('bright',point(s*.349,d,.036),.009,'z',.009);
+   }
+   box('grille',point(0,-.273,.095),[.591,.018,.099],.006);
+   if(!low)for(let i=-9;i<=9;i++)box('steel',point(.029*i,-.285,.095),[.009,.008,.089]);
+   for(const h of [.066,.098,.13])box('trim',point(0,-.292,h),[.576,.009,.006]);
+   layer('ink',-.23,.16,.677,.136,.021,.007);
+ }
+ if(cut&&(key==='snorkel'||key==='rack'))return;
+ // A deeper sidewall, open six-spoke rim and staggered mud tread, including the tailgate spare.
+ if(key==='terrain'){
+   function wheel(s,y,spare=false){
+     const axis=spare?'y':'x',tau=Math.PI*2;
+     const at=(u,v=0,w=0)=>spare?[-v,y+u,1.076+w]:[s*(.868+u),y+s*v,.414+w];
+     const radial=(u,r,a)=>at(u,r*Math.cos(a),r*Math.sin(a));
+     const disk=(m,u,r,d,n=20)=>cyl(m,at(u),r,d,axis,n);
+     function turn(m,path,n=36){
+       for(let j=0;j<n;j++){
+         const a=j*tau/n,b=(j+1)*tau/n;
+         for(let l=1;l<path.length;l++){
+           const p=path[l-1],q=path[l];
+           g.quad(m,[radial(...p,a),radial(...p,b),radial(...q,b),radial(...q,a)]);
+         }
+       }
+     }
+     if(low){
+       // A reduced section keeps the contact patch, red centre, spoke gap and shoulder step.
+       turn('rubber',[[-.119,.191],[-.148,.346],[-.103,.388],[.11,.388],[.167,.322],[.16,.258],[.146,.19]],20);
+       for(let j=0;j<24;j++){
+         const a=j*tau/24,c=Math.cos(a),t=Math.sin(a);
+         for(const side of S){
+           const shift=side*(j%2?-.009:.009);
+           const tread=[[.002,-.04],[.155,-.018+shift],[.155,.044+shift],[.002,.021]];
+           g.plate('rubber',tread.map(([u,q])=>at(side*u,c*.36-t*q,t*.36+c*q)),spare?[-c*.0525,0,t*.0525]:[0,s*c*.0525,t*.0525]);
+         }
+       }
+       turn('ink',[[-.12,.172],[-.12,.21],[.16,.21],[.16,.171],[-.12,.172]],16);
+       turn('alloy',[[.16,.171],[.163,.174],[.163,.203]],16);
+       disk('steel',-.074,.154,.101,12);
+       disk('alloy',.04,.138,.016,16);
+       disk('ink',.102,.073,.102,12);
+       for(let i=0;i<6;i++){
+         const a=i*tau/6,c=Math.cos(a),t=Math.sin(a);
+         const spoke=[[.066,-.03],[.175,-.032],[.175,.028],[.069,.023]];
+         g.plate('steel',spoke.map(([r,d])=>at(.113,r*c-t*d,r*t+c*d)),spare?[0,.037,0]:[s*.037,0,0]);
+         bolt('bright',radial(.157,.055,a),.011,axis,.013);
+       }
+       disk('danger',.164,.036,.026,10);
+       disk('alloy',.18,.021,.011,7);
+       return;
+     }
+     turn('rubber',[[-.119,.191],[-.148,.28],[-.145,.346],[-.132,.374],[-.103,.385],[.11,.385],[.148,.361],[.164,.307],[.16,.258],[.149,.201],[.135,.19]]);
+     turn('gasket',[[.164,.306],[.169,.302],[.169,.293],[.163,.291],[.164,.306]]);
+     // An S-shaped tread block spans the crown between alternating shoulder lugs.
+     for(let j=0;j<24;j++){
+       const a=j*tau/24,c=Math.cos(a),t=Math.sin(a);
+       const lug=(m,r,h,path)=>g.plate(m,path.map(([u,q])=>at(u,c*r-t*q,t*r+c*q)),spare?[-c*h,0,t*h]:[0,s*c*h,t*h]);
+       const flip=j%2?1:-1;
+       lug('rubber',.379,.034,[[-.067,-.022],[-.048,-.041],[.064,.001],[.064,.026],[.036,.036],[-.067,-.003]].map(([u,q])=>[u*flip,q]));
+       for(const side of S){
+         const far=side*flip;
+         lug('rubber',.351,.0615,[[.073,-.026],[.139,-.043],[.157,-.022],[.157,.021],[.132,.028],[.075,.012]].map(([u,q])=>[side*u,q+far*.012]));
+       }
+       if(j%2===0)lug('rubber',.322,.062,[[.142,-.032],[.163,-.017],[.171,.005],[.163,.022],[.142,.022]]);
+     }
+     // Barrel wall, polished bead-lock lip, floating brake disc and caliper visible through the gaps.
+     turn('ink',[[-.12,.189],[-.12,.21],[.139,.21],[.159,.202],[.159,.168],[.124,.164],[-.12,.171],[-.12,.189]]);
+     turn('alloy',[[.159,.168],[.163,.168],[.163,.199],[.158,.205],[.154,.205],[.154,.202]]);
+     disk('steel',-.074,.154,.101);
+     disk('ink',.023,.141,.029);
+     disk('alloy',.04,.138,.016,32);
+     disk('steel',.052,.096,.018);
+     box('danger',at(.054,-.122,.016),spare?[.039,.042,.101]:[.042,.039,.101],.009);
+     disk('ink',.098,.075,.082);
+     disk('steel',.143,.069,.023);
+     for(let i=0;i<6;i++){
+       const a=i*tau/6,c=Math.cos(a),t=Math.sin(a);
+       const spoke=[[.066,-.03],[.163,-.036],[.175,-.018],[.175,.028],[.069,.023]];
+       const contour=spoke.map(([r,d])=>at(.113,r*c-t*d,r*t+c*d));
+       g.plate('steel',contour,spare?[0,.037,0]:[s*.037,0,0]);
+       g.plate('ink',[[.092,-.008],[.163,-.014],[.163,.005],[.092,.007]].map(([r,d])=>at(.149,r*c-t*d,r*t+c*d)),spare?[0,.004,0]:[s*.004,0,0]);
+       bolt('bright',radial(.157,.055,a),.011,axis,.013);
+     }
+     for(let j=0;j<16;j++)bolt('steel',radial(.165,.185,j*tau/16),.008,axis,.009);
+     disk('gasket',.161,.041,.016);
+     disk('danger',.172,.033,.011,14);
+     disk('alloy',.181,.021,.009,8);
+   }
+   for(const y of [-1.235,1.204])for(const s of S)wheel(s,y);
+   wheel(1,2.04,true);
+ }
+ if(key==='panels')for(const s of S){
+   const skin=(m,offset,profile,depth)=>g.plate(m,profile.map(([y,z])=>[s*offset,y,z]),[s*depth,0,0]);
+   // Independent door and rear-quarter skins. Leave the door gap and filler free.
+   const outline=[[-.615,.958],[-.575,1.005],[.421,1.005],[.484,.939],[.484,.693],[.391,.602],[-.553,.602],[-.615,.681]];
+   for(const y of [-.54,.39])box('ink',[s*.916,y,.806],[.039,.089,.345],.007);
+   skin('ink',.925,outline,.022);
+   skin('steel',.947,[[-.6,.951],[-.564,.99],[.409,.99],[.469,.93],[.469,.701],[.385,.615],[-.546,.615],[-.6,.688]],.014);
+   for(const z of [.718,.805,.892]){
+     skin('ink',.961,[[-.452,z-.02],[.272,z-.02],[.316,z+.017],[-.408,z+.017]],.007);
+     box('alloy',[s*.969,-.069,z+.013],[.003,.673,.006]);
+   }
+   for(const y of [-.55,.405])for(const z of [.703,.945])bolt('bright',[s*.964,y,z],.013,'x',.01);
+   for(const y of [-.35,-.064,.222])bolt('alloy',[s*.965,y,.651],.009,'x',.01);
+   skin('ink',.898,[[.542,.963],[.562,.99],[.768,.99],[.624,.778],[.542,.778]],.04);
+   skin('steel',.938,[[.552,.948],[.571,.978],[.744,.978],[.617,.793],[.552,.793]],.019);
+   for(const z of [.822,.946])bolt('alloy',[s*.962,.585,z],.011,'x',.012);
+   // A folded outer running board with a tubular rub rail and raised tread cleats.
+   for(const y of [-.501,-.058,.382]){
+     rod('steel',[s*.89,y,.471],[s*1.043,y,.471],.028,9);
+     box('ink',[s*1.034,y,.505],[.052,.041,.045]);
+   }
+   tube('steel',[[.974*s,-.6,.49],[1.055*s,-.49,.464],[1.055*s,.396,.464],[.974*s,.536,.49]],.027,12);
+   box('steel',[s*1.023,-.049,.541],[.111,1.016,.031],.009);
+   for(let j=0;j<20;j++)box('alloy',[s*1.035,-.523+j*.05,.56],[.077,.021,.009]);
+   // Bolt-on arch strips follow the stamped flare. Stop short of the end of the flare.
+   for(const y of [-1.235,1.204]){
+     const arc=[[-.549,.703],[-.475,.86],[-.362,.967],[-.215,1.025],[-.108,1.037],[.115,1.037],[.237,1.015],[.379,.946],[.477,.838],[.549,.701]];
+     const point=([v,z],scale)=>[y+v*scale,.553+(z-.553)*scale];
+     for(let j=1;j<arc.length;j++){
+       const a=arc[j-1],b=arc[j];
+       skin('trim',1.032,[point(a,.894),point(a,.952),point(b,.952),point(b,.894)],.02);
+       if(j%2){
+         const [v,z]=point(a,.919);
+         bolt('alloy',[s*1.054,v,z],.009,'x',.008);
+       }
+     }
+   }
+ }
+ if(key==='snorkel'){
+   // Moulded right-hand intake runs ahead of the mirror and hugs the windshield pillar.
+   const flank=(m,x,p,d)=>g.plate(m,p.map(([y,z])=>[x,y,z]),[d,0,0]);
+   flank('gasket',.902,[[-1.28,1.128],[-1.252,1.081],[-.814,1.128],[-.777,1.196],[-.839,1.229],[-1.185,1.211]],.021);
+   flank('ink',.921,[[-1.256,1.13],[-1.238,1.092],[-.83,1.137],[-.8,1.193],[-.843,1.221],[-1.18,1.201]],.052);
+   for(const y of [-1.194,-1.147,-1.10])box('grille',[.974,y,1.148],[.005,.018,.062],0,[-.34,0,0]);
+   for(const y of [-1.217,-.883])bolt('alloy',[.976,y,1.17],.008,'x',.008);
+   const elbow=[[.944,-1.057,1.161],[.944,-.941,1.188],[.944,-.883,1.224],[.944,-.849,1.299],[.944,-.841,1.361],[.936,-.817,1.427]];
+   const rise=[.87,-.409,1.978];
+   // Sweep rings around the bend, sharing each cross-section for a continuous outer surface.
+   const path=[...elbow,rise,[.87,-.386,2.025],[.87,-.383,2.104]];
+   function section(i,a){
+     const A=path[Math.max(0,i-1)],B=path[Math.min(path.length-1,i+1)];
+     const angle=Math.atan2(B[1]-A[1],B[2]-A[2]),[x,y,z]=path[i];
+     const r=i===0?.04:i<5?.064:.055;
+     const c=r*Math.cos(a),t=r*Math.sin(a);
+     return [x+c,y+t*Math.cos(angle),z-t*Math.sin(angle)];
+   }
+   for(let i=1;i<path.length;i++)for(let j=0;j<16;j++){
+     const a=j*Math.PI/8,b=a+Math.PI/8;
+     g.quad('ink',[section(i-1,a),section(i-1,b),section(i,b),section(i,a)]);
+   }
+   for(const f of [.18,.813]){
+     const center=elbow[5].map((x,k)=>x+f*(rise[k]-x));
+     const [x,y,z]=center;
+     rod('steel',[x-.053,y,z],[x-.069,y+.151,z-.027],.018,8);
+     const along=t=>center.map((x,k)=>x+t*(rise[k]-elbow[5][k]));
+     rod('alloy',along(-.017),along(.017),.059,16);
+     box('steel',[x+.053,y,z],[.021,.034,.034],.004);
+     bolt('bright',[x+.066,y,z],.008,'x',.009);
+   }
+   // Hooded intake head, recessed mesh and bolted clamp.
+   cyl('gasket',[.87,-.383,2.06],.067,.053,'z',18);
+   cyl('alloy',[.87,-.383,2.039],.068,.011,'z',18);
+   flank('ink',.786,[[-.532,2.099],[-.432,2.071],[-.334,2.071],[-.288,2.11],[-.309,2.161],[-.425,2.197],[-.532,2.178]],.168);
+   box('grille',[.87,-.535,2.141],[.15,.011,.077],.004);
+   box('steel',[.87,-.489,2.19],[.179,.136,.021],.009,[.124,0,0]);
+   for(let i=-3;i<=3;i++)box('steel',[.87+i*.018,-.543,2.141],[.006,.009,.071]);
+   for(const z of [2.117,2.148,2.17])box('ink',[.87,-.55,z],[.147,.009,.005]);
+ }
  if(key==='rack'){
    // Stand-off feet clamp to each gutter. The open front leaves the scoop unobstructed.
    for(const y of [.49,1.496]){
@@ -298,5 +694,5 @@ function rallyPart(g,key,cut=false){
  }
 }
 
-globalThis.PPKGeometry.builders.rally=(g,run,id,key,cut,low)=>key?rallyPart(g,key,cut):buildRally(g,low);
+globalThis.PPKGeometry.builders.rally=(g,run,id,key,cut,low)=>key?rallyPart(g,key,cut,low):buildRally(g,low,cut);
 })();

@@ -48,8 +48,15 @@ main button[aria-pressed=true]{color:var(--signal);background:#362815;box-shadow
 .fitting{grid-column:1/-1;gap:12px;border-bottom:1px solid var(--line);color:var(--signal);text-transform:uppercase;letter-spacing:.06em;font-size:13px}
 .fitting span{font:12px var(--mono);color:#e6d3b5;letter-spacing:0;text-transform:none}
 .fitting button{min-height:35px;font-size:14px;padding:5px}
-#strip{margin-left:auto;color:var(--amber)}
-.parts{gap:4px;flex-wrap:wrap}
+#share{margin-left:auto}
+#strip{color:var(--amber)}
+.parts{gap:4px;flex-wrap:wrap;grid-column:1/-1}
+.parts button{flex:1}
+.drive{display:flex;align-items:center;gap:3px}
+.drive span{color:var(--signal);font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding-right:6px}
+.drive button{flex:1;font-size:14px;min-height:36px;padding:7px 10px}
+#attachments{width:min(786px,94cqw)}
+#link{grid-column:1/-1;min-width:0;width:100%;padding:6px;border:1px solid var(--line);font:13px var(--mono);background:#201b13}
 .parts button{min-height:40px;padding:6px 10px;border:1px solid var(--line);font-size:14px}
 .parts button:before{content:'';border:1px solid #c3a778;width:7px;height:7px}
 .parts button[aria-pressed=true]:before{background:var(--signal)}
@@ -72,6 +79,8 @@ body.docked main{width:calc(100% - var(--dock))}
   .selector>button{padding:0 9px}
   #attachments{grid-template-columns:1fr}
   .parts{justify-content:center}
+  .parts button{font-size:13px;gap:4px;padding-inline:5px}
+  .drive{justify-content:center}
   .credit{display:none}
   .tools button,.angles button,#fit{font-size:14px;padding-inline:11px}
   #picker{width:237px}
@@ -129,4 +138,24 @@ body.docked main{width:calc(100% - var(--dock))}
   .overline{letter-spacing:.04em}
   #series{flex:none}
   .selector>button{padding-inline:9px}
+}
+
+@container(max-width:690px){
+  .parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .parts button[data-part=power]{grid-column:span 2}
+  .drive span,.fitting span{display:none}
+  .drive button{min-height:34px;padding:6px 4px;font-size:13px}
+  .parts button{min-height:32px;padding-inline:1px;gap:3px}
+  .parts button:before{display:none}
+  .fitting button{font-size:13px;padding:4px}
+}
+@media(max-height:500px){
+  #attachments{max-height:42dvh}
+  .drive span{display:none}
+  .drive button,.parts button{min-height:30px}
+}
+@container(max-width:365px){
+  .parts button{font-size:12px}
+  .parts button[data-part=power]{grid-column:auto}
+  .parts button:nth-child(n+7){grid-column:span 2}
 }

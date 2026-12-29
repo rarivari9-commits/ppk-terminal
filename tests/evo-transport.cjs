@@ -51,9 +51,36 @@ function check(batches,map,ground=false,offset=0){
   if(map)assert.equal(atob(maps[map]).length,Math.ceil(nv/2));
   return tris;
 }
-const fitted={roof:'rack',cabin:'lamps',drive:'chains',hull:'guard',extra:'supplies'};
+assert.equal(F.reading('fuel',0),'0 %');
+assert.equal(F.reading('motor',null),'Нет данных');
+assert.equal(F.reading('capacity',undefined),'Нет данных');
+assert.equal(F.reading('load',0),'0 кг');
+const individual={crane:'canopy',scout:'optics',apc:'rescue',rally:'snorkel',mt07:'thermal'};
+function checkSwap(batches,keys){
+  const stripped=new Set();
+  for(const {stock,i} of batches){
+    if(!stock)continue;
+    const target=i.slice();
+    for(const enabled of [keys,[keys[0]],[],keys.slice(1),[]]){
+      let hidden=0;
+      for(const [key,a,b] of stock){
+        assert.ok(a>=0&&b<=i.length&&a<b&&a%3===0&&b%3===0);
+        if(enabled.includes(key)){hidden+=b-a;stripped.add(key);}
+      }
+      const n=PPKGeometry.fitIndices(i,target,stock,enabled);
+      assert.equal(n,i.length-hidden);
+      if(!enabled.length)assert.deepEqual(target,i);
+    }
+  }
+  return stripped;
+}
+const common={armor:'panels',engine:'power',roof:'rack',cabin:'lamps',drive:'chains',hull:'guard',extra:'supplies'};
 for(const model of ['crane','scout','apc','rally','mt07']){
-  const vehicle={...v,model};
+  const vehicle={...v,model},special=individual[model],drive=model==='mt07'?'snowtrack':'terrain';
+  const fitted={...common,special};
+  for(const k of Object.values(individual))assert.equal(F.fits(model,'special',k),k===special);
+  for(const k of ['terrain','snowtrack'])assert.equal(F.fits(model,'drive',k),k===drive);
+  assert.ok(F.fits(model,'engine','power'));
   if(model!=='mt07')assert.match(F.reason(garage,vehicle,{...p,vehicle:''}),/МТ-07/);
   const g={...garage,parts:Object.entries({...fitted,paint:'blue'}).map(([slot,visual])=>
     ({id:slot,slot,visual,vehicle:v.id,location:v.location}))};
@@ -66,15 +93,26 @@ for(const model of ['crane','scout','apc','rally','mt07']){
     else assert.ok(!spec.parts[part.slot]);
   }
   assert.equal(JSON.stringify(g),before);
-  for(const cut of ['rally','mt07'].includes(model)?[false]:[false,true]){
+  for(const cut of [false,true]){
     const map=model+(cut?'Cut':'');
     require('../hangar/models/'+map+'.ao.js');
     const offset=PPKGeometry.groundOffset(model,false);
-    const full=check(bake(model,cut,''),map,true,offset),low=check(bake(model,cut,'',true),null,true,offset);
+    const base=bake(model,cut,''),proxy=bake(model,cut,'',true);
+    const full=check(base,map,true,offset),low=check(proxy,null,true,offset);
+    for(const batches of [base,proxy]){
+      const stripped=checkSwap(batches,[drive,'power',special]);
+      assert.ok(stripped.has(drive),map+' stock drive');
+      if(cut)assert.ok(stripped.has('power'),map+' stock engine');
+      if(model==='crane')assert.ok(stripped.has('canopy'),map+' stock boom');
+    }
+    const wheels=check(bake(model,cut,drive),null,true,offset);
+    const simple=check(bake(model,cut,drive,true),null,true,offset);
+    assert.ok(simple>0&&simple<wheels*.5,map+' drive detail ratio');
+    if(cut)assert.ok(check(bake(model,cut,'power',true))>0);
     assert.ok(low<full*.5,map+' detail ratio');
     for(const k of Object.values(fitted)){
       const tris=check(bake(model,cut,k));
-      if(k!=='rack'||!cut)assert.ok(tris>0,model+' '+k);
+      if(!cut||!(k==='rack'||k===special||model==='mt07'&&k==='supplies'))assert.ok(tris>0,map+' '+k);
     }
     console.log(map,full,low);
   }
@@ -83,6 +121,7 @@ for(const key of Object.keys(F.kits)){
   require('../hangar/models/'+key+'.ao.js');
   check(bake('mt07',false,key),key);
 }
+assert.ok(!F.fits('custom','engine','power'));
 assert.ok(!F.fits('custom','roof','rack'));
 assert.ok(!F.fits('crane','cabin','rack'));
 assert.ok(!F.fits('mt07','roof','__proto__'));

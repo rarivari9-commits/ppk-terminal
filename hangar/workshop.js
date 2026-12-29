@@ -3,7 +3,7 @@
   'use strict';
   const pages={garage:'Гараж',parts:'Детали',orders:'Заявки',project:'Проект'};
   const states={pending:'На рассмотрении',approved:'Одобрено',rejected:'Отклонено',cancelled:'Отменено'};
-  const actions={install:'Установка',remove:'Снятие',project:'Проект'};
+  const actions={repair:'Ремонт',install:'Установка',remove:'Снятие',project:'Проект'};
   const paths={
     wrench:'M21 7a6 6 0 0 1-7 8l-6 6a3 3 0 0 1-5-5l6-6a6 6 0 0 1 8-7l-4 4 4 4Z',
     pin:'M12 22S4 14 4 10a8 8 0 1 1 16 0c0 4-8 12-8 12ZM9 10a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
@@ -62,7 +62,7 @@
     const fleet=window.PPKFleet;
     let owner=null,garage=fleet.empty(),page='garage',vehicleId='',partId='',cancelId='',project=null;
     let busy=false,epoch=0,displayed=false,filter='';
-    const notes=new Map(),tabs=new Map(),dock=el('div','ui'),top=el('div','top');
+    const repairs=new Map(),notes=new Map(),tabs=new Map(),dock=el('div','ui'),top=el('div','top');
     const menu=el('div','tabs'),area=el('div','area'),notice=el('div','notice'),content=el('div','content');
     const loc=el('div','location'),exit=button('','exit',()=>{displayed=false;close();});
     const inspect=button('Осмотр','preview',()=>togglePreview?.());inspect.hidden=true;
@@ -129,6 +129,64 @@
       b.append(icon('box'),body,icon('arrow'));
       return b;
     }
+    function technical(v){
+      const state=v.condition||{},card=el('details','tech');
+      const info=el('summary','tech-summary');
+      info.append(el('strong','','Техкарта'),el('span','muted',state.fuel!=null?'Топливо · '+fleet.reading('fuel',state.fuel):'Узлы и ремонт'));
+      card.append(info);
+      for(const [k,title] of Object.entries(fleet.readings)){
+        if(fleet.cargo(k))continue;
+        const line=row(title,fleet.reading(k,state[k]),'reading');
+        if(state[k]!=null){
+          const bar=el('span','level');
+          bar.style.setProperty('--reading',state[k]+'%');bar.setAttribute('aria-hidden','true');
+          line.append(bar);
+        }
+        card.append(line);
+      }
+      const payload=el('div','payload');
+      for(const k of ['load','capacity'])payload.append(row(fleet.readings[k],fleet.reading(k,state[k])));
+      if(state.load!=null&&state.capacity!=null){
+        const diff=state.capacity-state.load;
+        payload.append(el('b',diff<0?'warn':'muted',(diff<0?'Перегруз · ':'Осталось места · ')+fleet.reading('load',Math.abs(diff))));
+      }
+      card.append(payload);
+      const log=garage.history.filter(h=>h.vehicle===v.id);
+      if(log.length){
+        const d=el('details','note');
+        d.append(el('summary','','Журнал обслуживания · '+log.length));
+        for(const h of log){
+          const line=el('div','log');
+          line.append(el('small','muted',stamp(h.at)),el('p','copy',h.text));d.append(line);
+        }
+        card.append(d);
+      }
+      if(!blocked()&&here(v.location)){
+        const jobs=garage.orders.filter(o=>o.action==='repair'&&o.status==='pending'&&o.vehicle===v.id);
+        const choices=Object.entries(fleet.systems).filter(([id])=>!jobs.some(o=>o.unit===id));
+        if(jobs.length)card.append(el('p','amber','Ремонт запрошен · '+jobs.map(o=>o.name).join(', ')));
+        if(choices.length){
+          const form=el('form','form'),memo=repairs.get(v.id)||{note:''};
+          card.open=!!memo.note;
+          if(!choices.some(([u])=>memo.unit===u))memo.unit=choices[0][0];
+          const pick=picker(choices,memo.unit,u=>{memo.unit=u;});
+          const note=entry('repairNote',memo.note,500,true,text=>{
+            memo.note=text;
+            if(text.trim())repairs.set(v.id,memo);else repairs.delete(v.id);
+          },true);
+          note.placeholder='Что произошло и как отыграли ремонт';
+          const submit=el('button','primary','Запросить ремонт');submit.type='submit';
+          form.append(field('Узел для ремонта',pick),field('Что требует ремонта',note),
+            el('small','muted','Результат запишет мастер после отыгрыша. При подаче заявки талоны не списываются.'),submit);
+          form.onsubmit=e=>{
+            e.preventDefault();
+            run({action:'repair',vehicle:v.id,unit:pick.value,note:note.value.trim()},()=>repairs.delete(v.id));
+          };
+          card.append(form);
+        }
+      }else if(!blocked())card.append(el('p','muted','Запросить ремонт можно на месте стоянки.'));
+      return card;
+    }
     function garagePage(v){
       visual(v);
       if(!v){
@@ -138,6 +196,7 @@
       }
       vehiclePicker(v);
       if(v.note)content.append(details('Описание машины',v.note));
+      content.append(technical(v));
       const parts=installed();
       content.append(el('h3','','Установлено · '+parts.length));
       for(const p of parts)content.append(partButton(p));
@@ -257,6 +316,7 @@
       if(v&&o.action!=='project')n.append(row('Машина',v.name));
       else if(o.action==='project')n.append(row('Модель',fleet.models[o.model]));
       if(o.location)n.append(row('Место',o.location));
+      if(o.action==='repair'&&o.after!=null)n.append(row('Состояние',fleet.reading(o.unit,o.before)+' → '+fleet.reading(o.unit,o.after)));
       if(o.price)n.append(row(o.status==='approved'?'Списано':'Стоимость',cost(o)));
       if(o.note)n.append(details('Мой комментарий',o.note));
       if(o.comment)n.append(el('p','reply',(o.status==='cancelled'?'':'Мастер · ')+o.comment));
@@ -347,7 +407,7 @@
       if(!switched&&next&&next.version<owner.version)return;
       if(switched){
         epoch++;busy=false;content.inert=false;dock.removeAttribute('aria-busy');
-        page='garage';vehicleId=partId=cancelId=filter='';project=null;notes.clear();message();
+        page='garage';vehicleId=partId=cancelId=filter='';project=null;notes.clear();repairs.clear();message();
       }
       const changed=switched||owner?.version!==next?.version;
       owner=next;
@@ -361,8 +421,9 @@
           if(!garage.vehicles.some(v=>v.id===id)||!garage.parts.some(p=>p.id===part))notes.delete(key);
         }
       }
-      const pos=area.scrollTop;
+      const pos=area.scrollTop,reading=content.querySelector('.ws-tech[open]');
       render();
+      if(reading&&content.querySelector('.ws-tech'))content.querySelector('.ws-tech').open=true;
       if(changed&&!switched&&!busy&&owner&&partId)message('Данные гаража обновлены. Проверьте условия заявки.');
       else area.scrollTop=switched?0:pos;
     }
@@ -371,7 +432,7 @@
       if(partId||cancelId){go(page);return true;}
       displayed=false;return false;
     }
-    function dirty(){return busy||!!notes.size||!!(project?.name.trim()||project?.note.trim());}
+    function dirty(){return busy||!!notes.size||!!repairs.size||!!(project?.name.trim()||project?.note.trim());}
     function slot(key){
       if(busy||!rendered(vehicle()?.model)||!Object.hasOwn(fleet.slots,key))return false;
       filter=key;go('parts');return true;

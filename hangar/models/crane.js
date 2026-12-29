@@ -2,10 +2,10 @@
 'use strict';
 // Polar recovery vehicle, 8x8, in road configuration. Units are metres.
 // Both levels share the same silhouettes, stance and attachment points.
-function buildCrane(g,low=false,cutaway=false){
- const cut=cutaway&&!low;
+function buildCrane(g,low=false,cut=false){
  const {plate,quad,rnd,bolt,torus}=g, S=[-1,1], pi=Math.PI;
- const box=(m,p,d,b,r)=>g.box(m,p,d,low?0:b,r);
+ // Retain broad cushion and case bevels when rotating the open section.
+ const box=(m,p,d,b,r)=>g.box(m,p,d,low&&!(cut&&b>=.025)?0:b,r);
  const cyl=(m,p,r,h,a='z',n=20)=>g.cyl(m,p,r,h,a,low?8:n);
  const bar=(m,a,b,r,n=10)=>g.rod(m,a,b,r,low?5:n);
  const rail=(m,p,r)=>g.tube(m,p,r,low?5:10);
@@ -76,7 +76,17 @@ function buildCrane(g,low=false,cutaway=false){
  // In inspection mode, the shell is replaced by a section, retaining the
  // metal cut edge, footwells, wiring bulkhead, controls and bed beneath it.
  function cockpit(){
-   box('steel',[0,-3.42,1.656],[2.841,2.26,.108],.019);
+   // The centre engine tunnel is open for service. Keep the two footwells
+   // and the return flanges of the floor around the opening.
+   for(const s of S){
+     box('steel',[s*.90275,-3.42,1.656],[1.0355,2.26,.108],.012);
+     box('ink',[s*.376,-3.116,1.663],[.028,1.348,.15],.006);
+     box('alloy',[s*.379,-3.116,1.747],[.048,1.354,.022],.005);
+     if(!low)for(let j=0;j<7;j++)bolt('steel',[s*.379,-3.743+j*.209,1.764],.014);
+   }
+   for(const [y,d] of [[-4.165,.77],[-2.37,.16]])box('steel',[0,y,1.656],[.771,d,.108],.007);
+   for(const y of [-3.775,-2.455])box('trim',[0,y,1.676],[.752,.034,.127],.005);
+   g.stock('power',()=>craneEngine(g,false,low));
    box('paint',[0,-4.485,2.026],[2.84,.13,.652],.021);
    box('trim',[0,-4.43,2.355],[2.84,.239,.038],.017);
    box('paint',[0,-2.337,1.974],[2.841,.094,.544],.013);
@@ -84,7 +94,7 @@ function buildCrane(g,low=false,cutaway=false){
    box('ink',[0,-4.223,2.006],[2.643,.421,.543],.044);
    box('trim',[0,-4.21,2.254],[2.749,.49,.133],.047);
    box('seat',[0,-4.308,2.318],[2.596,.206,.038],.013);
-   for(let j=0;j<26;j++)box('ink',[-1.213+j*.097,-4.296,2.34],[.043,.114,.008],.002);
+   if(!low)for(let j=0;j<26;j++)box('ink',[-1.213+j*.097,-4.296,2.34],[.043,.114,.008],.002);
    for(const s of S){
      const x=s*.808;
      box('paint',[s*1.371,-3.404,1.786],[.102,2.042,.195],.014);
@@ -121,31 +131,31 @@ function buildCrane(g,low=false,cutaway=false){
    for(const x of [-.97,-.808,-.646]){
      cyl('alloy',[x,-3.857,2.312],.078,.031,'y');
      cyl('ink',[x,-3.837,2.312],.067,.016,'y');
-     for(let i=0;i<8;i++){
+     if(!low)for(let i=0;i<8;i++){
        let a=-.69+i*.632;
        mark('light',x+.054*Math.cos(a),-3.825,2.312+.054*Math.sin(a),.008,.007,.009);
      }
      bar('danger',[x,-3.818,2.312],[x+.038,-3.818,2.337],.006,6);
    }
    bar('ink',[-.808,-4.096,2.048],[-.808,-3.607,2.375],.069);
-   torus('gasket',[-.808,-3.605,2.375],.216,.026,'y',32,10);
+   torus('gasket',[-.808,-3.605,2.375],.216,.026,'y',low?14:32,low?5:10);
    for(const a of [0,pi,1.5*pi])bar('seat',[-.808,-3.603,2.375],[-.808+.216*Math.cos(a),-3.603,2.375+.216*Math.sin(a)],.025);
    cyl('steel',[-.808,-3.585,2.375],.081,.059,'y');
    cyl('ink',[-.808,-3.549,2.375],.037,.018,'y');
    for(let j=0;j<3;j++)box('rubber',[-.977+j*.162,-3.875,1.815],[.094,.157,.025],.007,[-.28,0,0]);
    // Radio stack, navigator screen, selectors and gear lever
-   box('trim',[0,-3.493,1.936],[.622,1.138,.444],.044);
+   box('trim',[0,-3.94,1.936],[.622,.248,.444],.032);
    box('ink',[0,-3.944,2.268],[.828,.231,.401],.03);
    mark('screen',-.11,-3.826,2.292,.404,.22);
    for(let j=0;j<4;j++)mark('glass',-.156,-3.82,2.354-j*.041,.242-j*.034,.013);
    for(let j=0;j<3;j++)for(let k=0;k<4;k++)box(j===2&&k===1?'danger':'seat',[.152+.06*k,-3.807,2.218+j*.069],[.041,.051,.041],.007);
-   box('gasket',[0,-3.541,2.16],[.502,.507,.064],.023);
+   box('gasket',[0,-3.896,2.037],[.528,.177,.142],.023);
    for(let j=0;j<5;j++){
-     cyl(j===4?'danger':'alloy',[-.168+j*.082,-3.698,2.21],.029,.038);
-     box(j===0?'amber':'ink',[-.168+j*.082,-3.604,2.212],[.043,.098,.027],.007);
+     cyl(j===4?'danger':'alloy',[-.066+j*.082,-3.798,2.047],.027,.026,'y',10);
+     mark(j===0?'amber':'ink',-.066+j*.082,-3.802,1.998,.043,.018);
    }
-   bar('alloy',[-.131,-3.383,2.18],[-.164,-3.296,2.462],.023);
-   cyl('ink',[-.162,-3.298,2.464],.049,.055);
+   bar('alloy',[-.203,-3.83,2.036],[-.273,-3.693,2.345],.017);
+   cyl('ink',[-.273,-3.693,2.345],.036,.068);
    box('gasket',[.808,-3.949,2.193],[.558,.099,.272],.021);
    mark('screen',.808,-3.894,2.193,.467,.206,.016);
    for(let j=0;j<5;j++)mark('glass',.734,-3.883,2.254-j*.031,.223-j*.02,.01);
@@ -218,7 +228,7 @@ function buildCrane(g,low=false,cutaway=false){
    cyl('steel',[0,y,tireZ],.145,2.1,'x');
    if(!low)cyl('ink',[0,y,tireZ],.255,.57,'x');
    for(const s of S){
-     wheel(s,1.191,y,tireZ);
+     g.stock('terrain',()=>wheel(s,1.191,y,tireZ));
      if(!low){
        box('ink',[s*.725,y,.96],[.176,1.31,.102],.02);
        bar('steel',[s*.715,y,.77],[s*.715,y-.265,1.23],.078);
@@ -242,7 +252,10 @@ function buildCrane(g,low=false,cutaway=false){
      }
    }
  }
- box('ink',[0,-2.564,1.517],[1.683,4.055,.186],.025);
+ if(cut){
+   for(const s of S)box('ink',[s*.612,-2.564,1.517],[.459,4.055,.186],.012);
+   for(const [y,d] of [[-4.186,.811],[-1.493,1.913]])box('ink',[0,y,1.517],[.774,d,.186],.01);
+ }else box('ink',[0,-2.564,1.517],[1.683,4.055,.186],.025);
  // Chamfered cab shell. The glazing follows the same rake on front and side.
  const roof=[[-4.55,1.602],[-4.55,2.352],[-3.964,3.16],[-3.848,3.225],[-2.29,3.225],[-2.29,1.602]];
  const slope=-Math.atan2(.586,.808);
@@ -426,13 +439,15 @@ function buildCrane(g,low=false,cutaway=false){
  }
  for(const s of S){
    const X=s*1.424;
-   cyl('steel',[s*1.25,-2.145,2.617],.105,2.041);
-   cyl('alloy',[s*1.25,-2.145,2.465],.137,1.332);
-   cyl('ink',[s*1.25,-2.145,3.637],.091,.011);
-   for(let i=0;i<3;i++)cyl('ink',[s*1.25,-2.145,1.864+.588*i],.141,.053);
-   for(const z of [3.107,3.56])cyl('ink',[s*1.25,-2.145,z],.117,.027);
-   cyl('steel',[s*1.25,-2.145,3.689],.136,.032);
-   for(const t of S)bar('steel',[s*1.25+t*.09,-2.145,3.622],[s*1.25+t*.09,-2.145,3.679],.009,6);
+   g.stock('power',()=>{
+     cyl('steel',[s*1.25,-2.145,2.617],.105,2.041);
+     cyl('alloy',[s*1.25,-2.145,2.465],.137,1.332);
+     cyl('ink',[s*1.25,-2.145,3.637],.091,.011);
+     for(let i=0;i<3;i++)cyl('ink',[s*1.25,-2.145,1.864+.588*i],.141,.053);
+     for(const z of [3.107,3.56])cyl('ink',[s*1.25,-2.145,z],.117,.027);
+     cyl('steel',[s*1.25,-2.145,3.689],.136,.032);
+     for(const t of S)bar('steel',[s*1.25+t*.09,-2.145,3.622],[s*1.25+t*.09,-2.145,3.679],.009,6);
+   });
    if(cut)continue;
    box('gasket',[X,-1.274,2.531],[.031,1.228,1.563],.015);
    box('paint',[s*1.448,-1.274,2.531],[.034,1.181,1.509],.015);
@@ -442,10 +457,12 @@ function buildCrane(g,low=false,cutaway=false){
    box('glass',[s*1.51,-1.372,2.86],[.021,.76,.412],.01);
    box('steel',[s*1.484,-1.74,2.355],[.049,.101,.063],.01);
    if(low)continue;
-   for(let i=0;i<8;i++)for(let j=-1;j<=1;j++){
-     const a=j*.573;
-     box('ink',[s*(1.25+.136*Math.cos(a)),-2.145+.136*Math.sin(a),2.007+i*.122],[.008,.043,.052],.003,[0,0,s*a]);
-   }
+   g.stock('power',()=>{
+     for(let i=0;i<8;i++)for(let j=-1;j<=1;j++){
+       const a=j*.573;
+       box('ink',[s*(1.25+.136*Math.cos(a)),-2.145+.136*Math.sin(a),2.007+i*.122],[.008,.043,.052],.003,[0,0,s*a]);
+     }
+   });
    for(const z of [1.961,2.41,3.091]){
      box('steel',[s*1.481,-.688,z],[.034,.128,.088],.011);
      punct(s*1.502,-.711,z,.012);
@@ -459,7 +476,7 @@ function buildCrane(g,low=false,cutaway=false){
  box('steel',[0,.246,1.55],[2.954,1.594,.159],.038);
  box('trim',[.763,.239,1.994],[.283,.724,.791],.023);
  cyl('steel',[.86,.239,2.386],.114,.69,'x');
- wheel(1,1.172,.239,2.386,true);
+ g.stock('terrain',()=>wheel(1,1.172,.239,2.386,true));
  box('trim',[-1.149,.209,2.015],[.657,1.169,.833],.047);
  box('steel',[-1.486,.212,2.011],[.045,1.076,.742],.021);
  box('ink',[-1.517,.199,2.174],[.046,.939,.276],.015);
@@ -517,7 +534,7 @@ function buildCrane(g,low=false,cutaway=false){
  }
  for(const x of [-.822,0,.822])box('trim',[x,4.874,1.869],[.088,.058,.355],.012);
  if(cut)cargo();
- else{
+ else g.stock('canopy',()=>{
    // The tarp is drawn toward each tie-down. Adjacent spans sag, with smaller
    // creases converging at the eyelets. Compute normals from neighbouring ribs.
    const ends=[1.11,4.77],count=low?10:80;
@@ -579,7 +596,7 @@ function buildCrane(g,low=false,cutaway=false){
        box('ivory',[s*.511,4.793,2.431],[.022,.032,.236],.006);
      }
    }
- }
+ });
  // Slewing ring, goose-neck supports, lift ram and folded telescopic jib.
  const pivot=.144;
  cyl('ink',[0,.277,1.719],.624,.19,'z',36);
@@ -613,26 +630,71 @@ function buildCrane(g,low=false,cutaway=false){
    if(!low){
      for(let j=0;j<6;j++)punct(s*.465,pivot+.119*Math.cos(j*pi/3),3.407+.119*Math.sin(j*pi/3),.015);
      for(const a of [-.04,.04])rail('gasket',[[s*.437,.301+a,2.041],[s*.462,.358+a,2.502],[s*.46,.233+a,2.943],[s*.447,.308+a,3.232],[s*.414,.584+a,3.438],[s*.311,.836+a,3.468]],.024);
-     bar('ink',[s*.251,.536,2.293],[s*.251,1.354,3.212],.045);
+     g.stock('canopy',()=>bar('ink',[s*.251,.536,2.293],[s*.251,1.354,3.212],.045));
    }
  }
  cyl('steel',[0,.516,2.252],.118,.676,'x');
  cyl('steel',[0,pivot,3.407],.105,.746,'x');
  if(!low)for(const s of S){
-   cyl('alloy',[s*.327,1.421,3.234],.073,.048,'x',16);
-   bolt('ink',[s*.355,1.421,3.234],.042,'x');
+   g.stock('canopy',()=>{
+     cyl('alloy',[s*.327,1.421,3.234],.073,.048,'x',16);
+     bolt('ink',[s*.355,1.421,3.234],.042,'x');
+   });
    bolt('alloy',[s*.495,pivot,3.407],.048,'x');
-   cyl('ink',[s*.303,-.19,3.531],.099,.185,'x',16);
-   cyl('steel',[s*.419,-.19,3.531],.085,.087,'x',16);
-   bolt('alloy',[s*.477,-.19,3.531],.047,'x');
+   g.stock('canopy',()=>{
+     cyl('ink',[s*.303,-.19,3.531],.099,.185,'x',16);
+     cyl('steel',[s*.419,-.19,3.531],.085,.087,'x',16);
+     bolt('alloy',[s*.477,-.19,3.531],.047,'x');
+   });
    for(const z of [2.336,2.561,2.788,3.036]){
      box('steel',[s*.411,-.073,z],[.054,.133,.037],.009);
      punct(s*.442,-.074,z,.018);
    }
  }
- bar('trim',[0,.516,2.252],[0,1.081,2.866],.136,20);
- bar('bright',[0,1.083,2.866],[0,1.421,3.234],.078,20);
- bar('steel',[0,1.048,2.83],[0,1.122,2.908],.155,20);
+ g.stock('canopy',()=>craneJib(g,low,false));
+}
+
+// The folded arm has two transport positions. Its bare pivot and chassis
+// stay on the truck. The hook remains vertical as the top block rises.
+function craneJib(g,low,raised){
+ const S=[-1,1],rnd=g.rnd,theta=raised?.231:0;
+ const co=Math.cos(theta),si=Math.sin(theta);
+ function hinge([x,y,z]){
+   const u=y-.144,v=z-3.407;
+   return [x,.144+co*u-si*v,3.407+si*u+co*v];
+ }
+ const [,dy,dz]=hinge([0,3.312,3.443]);
+ let vertical=false;
+ const point=p=>!raised?p:vertical?[p[0],p[1]+dy-3.312,p[2]+dz-3.443]:hinge(p);
+ const bar=(m,a,b,r,n=10)=>g.rod(m,point(a),point(b),r,low?5:n);
+ const cyl=(m,p,r,h,a='z',n=20)=>g.cyl(m,point(p),r,h,a,low?8:n);
+ const box=(m,p,d,b,r)=>g.box(m,point(p),d,low?0:b,raised?[theta+(r?.[0]||0),0,0]:r);
+ const bolt=(m,p,r,a)=>g.bolt(m,point(p),r,a);
+ const punct=(x,y,z,r=.018)=>bolt('alloy',[x,y,z],r,'x');
+ const torus=(m,p,...args)=>g.torus(m,point(p),...args);
+ const rail=(m,p,r)=>g.tube(m,p.map(point),r,low?5:10);
+ const skin=(m,s,x,p,d)=>g.plate(m,p.map(([y,z])=>point([s*x,y,z])),[s*d,0,0]);
+ if(raised){
+   // The lower anchor is fixed, only the upper joint follows the arm.
+   const pin=hinge([0,1.421,3.234]),foot=[0,.516,2.252];
+   const dist=Math.hypot(pin[1]-foot[1],pin[2]-foot[2]);
+   const along=t=>foot.map((v,k)=>v+(pin[k]-v)*t/dist);
+   g.rod('trim',foot,along(.84),.136,20);
+   g.rod('bright',along(.84),pin,.078,20);
+   g.rod('steel',along(.79),along(.899),.155,20);
+   for(const s of S){
+     cyl('ink',[s*.303,-.19,3.531],.099,.185,'x',16);
+     cyl('steel',[s*.419,-.19,3.531],.085,.087,'x',16);
+     bolt('alloy',[s*.477,-.19,3.531],.047,'x');
+     g.rod('ink',[s*.251,.536,2.293],point([s*.251,1.354,3.212]),.045);
+     cyl('alloy',[s*.327,1.421,3.234],.073,.048,'x',16);
+     bolt('ink',[s*.355,1.421,3.234],.042,'x');
+   }
+ }else{
+   bar('trim',[0,.516,2.252],[0,1.081,2.866],.136,20);
+   bar('bright',[0,1.083,2.866],[0,1.421,3.234],.078,20);
+   bar('steel',[0,1.048,2.83],[0,1.122,2.908],.155,20);
+ }
  cyl('ink',[0,1.421,3.234],.111,.625,'x');
  box('steel',[0,1.197,3.454],[.606,2.717,.391],.046);
  box('trim',[0,2.735,3.454],[.517,.526,.3],.019);
@@ -657,7 +719,8 @@ function buildCrane(g,low=false,cutaway=false){
        const x=s*.338;
        bar(m,[x,1.243,z],[x,2.353,z],.014,8);
        for(const y of [1.223,2.373]){
-         cyl('alloy',[x,y,z],.024,.048,'y',6);
+         if(raised)bar('alloy',[x,y-.024,z],[x,y+.024,z],.024,6);
+         else cyl('alloy',[x,y,z],.024,.048,'y',6);
          cyl('steel',[x,y,z],.026,.068,'x',8);
        }
      }
@@ -677,6 +740,7 @@ function buildCrane(g,low=false,cutaway=false){
    }
  }
  cyl('ink',[0,-.196,3.554],.184,.483,'x');
+ vertical=true;
  cyl('steel',[0,3.312,3.443],.279,.339,'x',32);
  if(!low){
    // Twin wire rope grooves and retaining flanges on the return sheave.
@@ -699,10 +763,379 @@ function buildCrane(g,low=false,cutaway=false){
  rail('ink',[[0,3.37,2.832],[0,3.313,2.772],[0,3.329,2.711],[0,3.402,2.69],[0,3.453,2.735],[0,3.443,2.769]],.028);
 }
 
+// Cab-over diesel. Both blocks share a bellhousing, mounts and accessory
+// belt. Coordinates run aft from the pulleys and up from the frame rails.
+function craneEngine(g,upgrade,low=false){
+ const p=(x,y,z)=>[x,y-3.728,z+1.495],sides=[-1,1];
+ const box=(m,x,y,z,d,b=.012,r)=>g.box(m,p(x,y,z),d,low&&b<.022?0:b,r);
+ const cap=(m,x,y,z,r,h,k='z',n=12)=>g.cyl(m,p(x,y,z),r,h,k,low?7:n);
+ // Sweep a continuous wall through the elbows, so a bend never exposes
+ // the end caps of adjacent pieces. Carry the ring frame along the line.
+ function hose(m,path,r=.013,n=7){
+   if(low)n=5;
+   const sub=(a,b)=>a.map((v,k)=>v-b[k]),length=v=>Math.hypot(...v);
+   const unit=v=>v.map(t=>t/length(v)),mix=(a,b,t)=>a.map((v,k)=>v+t*(b[k]-v));
+   const cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a];
+   const pts=[path[0]];
+   for(let j=1;j<path.length-1;j++){
+     const a=path[j-1],b=path[j],c=path[j+1];
+     const l=length(sub(a,b)),h=length(sub(c,b)),d=Math.min(r*1.6,l*.47,h*.47);
+     const u=mix(b,a,d/l),v=mix(b,c,d/h);
+     for(const t of low?[.15,.85]:[0,.333,.667,1])pts.push(mix(mix(u,b,t),mix(b,v,t),t));
+   }
+   pts.push(path[path.length-1]);
+   let ring,normal,axis;
+   for(let j=0;j<pts.length;j++){
+     const dir=unit(sub(pts[Math.min(j+1,pts.length-1)],pts[Math.max(0,j-1)]));
+     const side=unit(cross(dir,axis||(Math.abs(dir[2])>.94?[1,0,0]:[0,0,1])));
+     axis=cross(side,dir);
+     const prev=ring,ns=normal,center=p(...pts[j]);
+     normal=Array.from({length:n},(_,i)=>{
+       const a=2*Math.PI*i/n;
+       return axis.map((u,k)=>u*Math.cos(a)+side[k]*Math.sin(a));
+     });
+     ring=normal.map(vec=>vec.map((u,k)=>center[k]+r*u));
+     if(j)for(let k=0;k<n;k++){
+       const t=(k+1)%n;
+       g.quad(m,[prev[k],prev[t],ring[t],ring[k]],[ns[k],ns[t],normal[t],normal[k]]);
+     }
+   }
+ }
+
+ const nut=(x,y,z)=>!low&&g.bolt('bright',p(x,y,z),.011);
+ box('gasket',0,.602,.076,[.434,1.008,.154],.041);
+ box('steel',0,.602,.277,[.458,1.026,.317],.046);
+ cap('ink',0,1.135,.268,.227,.122,'y',20);
+ cap('alloy',0,1.197,.268,.203,.01,'y',20);
+ cap('steel',0,1.226,.268,.161,.054,'y');
+ for(const s of sides){
+   for(const y of [.235,.948]){
+     box('steel',s*.291,y,.092,[.142,.092,.113]);
+     cap('rubber',s*.319,y,.148,.047,.034);
+     g.bolt('alloy',p(s*.319,y,.175),.025);
+   }
+   if(!low)for(let i=0;i<6;i++)box('trim',s*.23,.176+i*.168,.277,[.028,.034,.269],.005);
+ }
+ // Accessory belt with crank, alternator and coolant pump pulleys.
+ box('trim',0,.104,.341,[.46,.08,.473],.026);
+ for(const [x,z,r] of [[0,.23,.112],[-.18,.442,.068],[.18,.442,.068],[0,.49,.063]]){
+   cap('alloy',x,.067,z,r+.016,.05,'y',16);
+   cap('rubber',x,.032,z,r,.039,'y',16);
+   cap('steel',x,.009,z,r*.77,.016,'y',16);
+   g.bolt('bright',p(x,0,z),r*.304,'y',.02);
+ }
+ for(const s of sides){
+   box('rubber',s*.166,.032,.271,[.012,.03,.277],0,[0,s*.543,0]);
+   box('rubber',s*.09,.032,.533,[.185,.03,.011],0,[0,s*.24,0]);
+ }
+ function turbo(x,y,z){
+   const s=Math.sign(x);
+   cap('rust',x,y+.05,z,.093,.076,'y',16);
+   cap('ink',x,y,z,.076,.068,'y',16);
+   g.torus('alloy',p(x,y-.04,z),.074,.039,'y',low?10:18,low?4:7);
+   cap('bright',x,y-.091,z,.047,.038,'y',14);
+   cap('grille',x,y-.111,z,.036,.006,'y',14);
+   hose('steel',[[x,y+.069,z],[x,1.183,z-.029],[s*.249,1.213,.17]],.039,10);
+ }
+ if(!upgrade){
+   // Straight six, common rail, formed injection lines and a single blower.
+   box('olive',0,.615,.477,[.308,1.011,.168],.027);
+   box('gasket',0,.615,.568,[.3,1.011,.026],.009);
+   box('olive',0,.615,.627,[.279,.998,.112],.039);
+   for(const s of sides){
+     box('steel',s*.104,.623,.668,[.036,.924,.031],.009);
+     for(let j=0;j<6;j++)nut(s*.106,.207+j*.161,.688);
+     box('alloy',s*.036,.627,.685,[.014,.747,.012],.004);
+   }
+   cap('ink',0,.195,.691,.048,.029);
+   cap('stripe',0,.195,.716,.036,.025,'z',8);
+   cap('alloy',-.252,.58,.488,.032,.945,'y');
+   cap('rust',.274,.536,.358,.048,.832,'y');
+   for(let j=0;j<6;j++){
+     const y=.188+j*.16;
+     cap('steel',-.252,y,.512,.018,.052,'z',6);
+     hose('bright',[[-.252,y,.528],[-.252,y,.566],[-.191,y+.054,.615],[-.122,y+.054,.615]],.009,6);
+     hose('rust',[[.139,y,.493],[.221,y,.493],[.274,y+.045,.419],[.274,y+.045,.358]],.028);
+   }
+   hose('rust',[[.274,.927,.358],[.274,1.07,.358],[.244,1.07,.475]],.043,10);
+   turbo(.244,1.026,.475);
+   hose('alloy',[[.244,.988,.541],[.262,.988,.677],[.208,.929,.729],[-.19,.929,.729],[-.223,.876,.671],[-.223,.665,.671]],.04,10);
+   hose('rubber',[[-.223,.69,.671],[-.223,.296,.671],[-.178,.221,.622],[-.108,.221,.622]],.041,10);
+   for(const y of [.337,.626,.727])cap('bright',-.223,y,.671,.044,.019,'y');
+   return;
+ }
+ // Compact V8. The rocker covers, sealing strips and fasteners follow
+ // the angle of each bank. Both charge pipes feed the central plenum.
+ box('ink',0,.55,.502,[.278,.818,.227],.032);
+ for(const s of sides){
+   const angle=s*.372,rot=[0,angle,0];
+   const cover=(m,x,z,d,b)=>box(m,s*x,.536,z,d,b,rot);
+   cover('steel',.167,.463,[.211,.844,.203],.027);
+   cover('gasket',.203,.56,[.21,.845,.028],.008);
+   cover('danger',.222,.608,[.199,.832,.098],.024);
+   for(const j of [-1,0,1])cover('alloy',.242+j*.027,.656-j*.0105,[.012,.722,.013],.004);
+   for(let j=0;j<4;j++){
+     const y=.202+j*.222;
+     for(const a of sides)nut(s*(.24+a*.066),y,.657-a*.026);
+     hose('rust',[[s*.239,y,.411],[s*.307,y,.389],[s*.307,y+.058,.317]],.028);
+     hose('alloy',[[s*.023,y,.596],[s*.071,y,.624],[s*.148,y,.572]],.019);
+   }
+   cap('rust',s*.301,.59,.306,.042,.876,'y');
+   hose('rust',[[s*.301,1.017,.306],[s*.301,1.117,.306],[s*.225,1.117,.456]],.038,10);
+   turbo(s*.225,1.067,.469);
+   hose('bright',[[s*.225,1.027,.535],[s*.225,1.027,.645],[s*.164,1.027,.726],[s*.081,1.027,.726],[s*.056,.937,.726],[s*.056,.801,.726]],.04,10);
+   for(const y of [.87,.906])cap('ink',s*.056,y,.726,.045,.02,'y');
+ }
+ box('steel',0,.474,.678,[.208,.758,.126],.037);
+ box('ink',0,.482,.745,[.173,.693,.037],.014);
+ for(let j=0;j<10;j++)box('alloy',0,.229+j*.061,.764,[.143,.022,.017],.004);
+ for(const s of sides)for(const y of [.167,.795])nut(s*.061,y,.767);
+}
+
+// High-mounted twin intakes on the original stack sockets. Keep the barrels
+// narrow between the two cab shells and flare only above the sleeper roof.
+function craneCyclones(g,low){
+ const n=low?10:22;
+ for(const s of [-1,1]){
+   const x=s*1.364,y=-2.145;
+   const disk=(m,z,r,h,top=r)=>g.cyl(m,[x,y,z],r,h,'z',n,top);
+   g.box('steel',[s*1.13,y,2.427],[.068,.103,1.661],low?0:.008);
+   disk('steel',2.583,.092,1.976);
+   disk('gasket',2.561,.117,1.288);
+   for(const z of [1.911,2.556,3.203]){
+     disk('alloy',z,.135,.055);
+     g.box('steel',[s*1.198,y,z],[.146,.102,.069],low?0:.012);
+     g.box('trim',[s*1.498,y,z],[.047,.082,.068],low?0:.011);
+     g.bolt('bright',[s*1.524,y,z],.017,'x');
+   }
+   if(!low){
+     for(let j=0;j<12;j++){
+       const a=j*Math.PI/6;
+       g.box('steel',[x+.118*Math.cos(a),y+.118*Math.sin(a),2.556],[.012,.03,1.246],0,[0,0,a]);
+     }
+     for(const z of [1.965,2.502,2.61,3.149])disk('trim',z,.126,.024);
+     for(let j=0;j<6;j++)disk('rubber',3.31+j*.034,.105,.018);
+   }
+   disk('alloy',3.543,.121,.052);
+   disk('steel',3.625,.119,.122,.216);
+   disk('ink',3.702,.221,.039);
+   disk('grille',3.788,.197,.144);
+   if(!low){
+     for(let j=0;j<24;j++){
+       const a=j*Math.PI/12;
+       g.box('alloy',[x+.204*Math.cos(a),y+.204*Math.sin(a),3.789],[.024,.016,.151],0,[0,0,a-.46]);
+     }
+     disk('steel',3.789,.219,.016);
+   }
+   disk('stripe',3.879,.235,.05);
+   disk('steel',3.921,.239,.045,.211);
+   disk('trim',3.972,.211,.058,.099);
+   disk('alloy',4.005,.047,.021);
+   g.bolt('ink',[x,y,4.024],.022);
+ }
+}
+
 // Accessories are separate meshes. Dimensions and sockets are independent of
 // the active LOD, so the low body can be substituted without moving any kit.
-function cranePart(g,key,cut=false){
+function cranePart(g,key,cut=false,low=false){
  const {box,rod,tube,bolt,cyl,torus,plate,quad}=g, sides=[-1,1];
+ if(key==='power'){
+   if(cut)craneEngine(g,true,low);
+   craneCyclones(g,low);
+   return;
+ }
+ if(key==='terrain'){
+   // Flotation tyres. Each lug follows the carcass at the root and the
+   // rounded shoulder at the tip. Left and right wheels have opposed sweeps.
+   const pi=Math.PI;
+   function tyre(s,axle,y,z,spare=false){
+     const x=u=>s*(axle+u*(spare?.795:1));
+     const p=(u,r,a)=>[x(u),y+r*Math.cos(a),Math.max(.001,z+r*Math.sin(a))];
+     const cap=(mat,a,b,r,n=28)=>cyl(mat,[x((a+b)*.5),y,z],r,Math.abs(x(b)-x(a)),'x',n);
+     function turn(mat,profile,n=40){
+       const normal=(k,b)=>{
+         const [u0,r0]=profile[Math.max(k-1,0)],[u,r]=profile[Math.min(k+1,profile.length-1)];
+         const d=Math.hypot(u-u0,r-r0);
+         return [s*(r0-r)/d,(u-u0)*Math.cos(b)/d,(u-u0)*Math.sin(b)/d];
+       };
+       for(let j=0;j<n;j++){
+         const a=j*2*pi/n,b=(j+1)*2*pi/n;
+         for(let k=1;k<profile.length;k++){
+           const l=profile[k-1],r=profile[k];
+           const pts=[p(...l,a),p(...l,b),p(...r,b),p(...r,a)];
+           const ns=[normal(k-1,a),normal(k-1,b),normal(k,b),normal(k,a)];
+           quad(mat,s>0?pts:pts.reverse(),s>0?ns:ns.reverse());
+         }
+       }
+     }
+     if(low)turn('rubber',[[-.26,.32],[-.321,.525],[-.239,.658],[0,.679],[.239,.658],[.321,.525],[.26,.32]],18);
+     else turn('rubber',[[-.259,.32],[-.309,.41],[-.322,.521],[-.296,.608],[-.225,.663],[-.111,.675],[.152,.675],[.235,.662],[.301,.606],[.324,.517],[.321,.456],[.301,.394],[.26,.32]]);
+     for(let j=0;j<24;j++)for(const t of sides){
+       const a=j*pi/12+t*.064;
+       const section=low?
+         [[.003,.653,.73,.079,.062],[.243,.639,.713,-.065,.082],[.331,.512,.603,-.114,.089]]:
+         [[.003,.674,.73,.079,.062],[.136,.671,.728,.024,.064],[.243,.653,.713,-.065,.082],[.302,.59,.664,-.098,.091],[.331,.532,.603,-.114,.089]];
+       let last;
+       for(const [u,ir,or,off,th] of section){
+         const ring=[p(t*(u-.024),ir,a+off-th),p(t*u,or,a+off-th*.83),p(t*u,or,a+off+th*.83),p(t*(u-.024),ir,a+off+th)];
+         if(s*t<0)ring.reverse();
+         if(last)for(let k=0;k<3;k++){
+           const l=(k+1)%4;
+           quad('tread',[last[k],last[l],ring[l],ring[k]]);
+         }
+         else quad('tread',[...ring].reverse());
+         last=ring;
+       }
+       quad('rubber',last);
+     }
+     // Rolled beadlock, open ventilation slots and a recessed final drive hub.
+     if(low){
+       cap('ink',-.265,.263,.325,12);
+       turn('alloy',[[.246,.32],[.312,.336],[.314,.282],[.257,.258]],16);
+       cap('steel',.257,.31,.202,12);
+       cap('stripe',.304,.37,.09,8);
+       cap('trim',.37,.382,.058,6);
+       return;
+     }
+     cap('ink',-.265,.187,.325);
+     turn('alloy',[[.176,.321],[.276,.338],[.307,.334],[.314,.312],[.31,.284],[.282,.276],[.212,.271],[.186,.248]],32);
+     turn('trim',[[.18,.255],[.202,.258],[.291,.195],[.309,.17]],32);
+     cap('steel',.189,.294,.207,20);
+     cap('alloy',.29,.309,.163,24);
+     cap('ink',.298,.354,.108,10);
+     cap('stripe',.35,.372,.088,10);
+     cap('trim',.372,.382,.059,10);
+     for(let j=0;j<10;j++){
+       const a=j*pi/5;
+       bolt('bright',p(.31,.142,a),.019,'x',.024);
+       bolt('steel',p(.317,.306,a+.15),.015,'x',.016);
+       cyl('grille',p(.248,.229,a+.31),.033,.025,'x',8);
+       box('ink',p(.321,.434,a),[.012,.063,.021],0,[a,.1,0]);
+     }
+     torus('rubber',[x(.322),y,z],.473,.008,'x',32,3);
+     torus('ink',[x(.294),y,z],.388,.011,'x',32,3);
+   }
+   for(const s of sides)for(const y of [-2.85,-1.285,1.87,3.435])tyre(s,1.191,y,.73);
+   tyre(1,1.172,.239,2.386,true);
+   return;
+ }
+ if(key==='panels'){
+   for(const s of sides){
+     const P=(u,y,z)=>[u*s,y,z],skin=(m,u,d,outline)=>plate(m,outline.map(([y,z])=>P(u,y,z)),[s*d,0,0]);
+     // Rocker at the tread edge. These two rails stay with the chassis.
+     for(const y of [-4.47,-3.987])box('ink',P(1.568,y,1.568),[.118,.095,.095],.011);
+     tube('steel',[P(1.444,-4.58,1.56),P(1.606,-4.536,1.56),P(1.637,-4.475,1.56),P(1.637,-3.99,1.56),P(1.582,-3.908,1.56),P(1.455,-3.89,1.56)],.035,10);
+     for(let j=0;j<5;j++)box('alloy',P(1.583,-4.393+j*.078,1.616),[.089,.032,.014]);
+     if(cut)continue;
+     // Independent door and equipment-hatch skins. Gaps follow hinges,
+     // lower reflectors, vent slots and the handles on the original truck.
+     const door=[[-4.34,1.905],[-4.125,1.776],[-3.158,1.776],[-2.911,1.866],[-2.911,1.993],[-3.172,2.245],[-4.268,2.245],[-4.34,2.183]];
+     const plate2=[[-1.661,1.962],[-1.535,1.857],[-1.144,1.857],[-1.144,2.125],[-.781,2.225],[-.781,2.485],[-1.62,2.485],[-1.661,2.439]];
+     for(const [outline,fasteners] of [
+       [door,[[-4.249,1.936],[-4.195,2.179],[-3.812,1.849],[-3.291,1.849],[-3.218,2.179],[-3.031,1.95]]],
+       [plate2,[[-1.56,1.966],[-1.558,2.413],[-1.221,1.936],[-.85,2.411],[-.85,2.287]]]
+     ]){
+       skin('ink',1.489,.05,outline);
+       skin('trim',1.539,.022,outline);
+       for(const [y,z] of fasteners){
+         cyl('steel',P(1.478,y,z),.039,.044,'x',10);
+         cyl('ink',P(1.566,y,z),.032,.012,'x',10);
+         bolt('alloy',P(1.577,y,z),.022,'x',.014);
+       }
+     }
+     skin('steel',1.562,.015,[[-4.139,2.039],[-4.059,1.942],[-3.343,1.942],[-3.261,2.039],[-3.343,2.131],[-4.059,2.131]]);
+     for(const z of [1.996,2.071])box('trim',P(1.583,-3.699,z),[.023,.702,.036],.01);
+     for(const y of [-1.454,-1.312,-1.17])skin('steel',1.562,.019,[[y,2.183],[y+.088,2.183],[y+.199,2.388],[y+.111,2.388]]);
+     for(const y of [-3.762,-3.319,-3.024]){
+       box('ink',P(1.512,y,2.686),[.02,.042,.681],.008);
+       for(const z of [2.351,3.023]){
+         box('trim',P(1.494,y,z),[.066,.093,.041],.007);
+         bolt('alloy',P(1.534,y,z),.012,'x');
+       }
+     }
+   }
+   return;
+ }
+ if(key==='canopy'){
+   craneJib(g,false,true);
+   const tau=2*Math.PI;
+   const hoops=[1.128,1.836,2.573,3.319,4.063,4.785];
+   const roof=[[-1.448,2.088],[-1.448,2.139],[-1.448,2.308],[-1.448,2.505],[-1.448,2.692],[-1.448,2.871],[-1.448,3.079],[-1.418,3.156],[-1.29,3.207],[-.655,3.246],[0,3.255],[.655,3.246],[1.29,3.207],[1.418,3.156],[1.448,3.079],[1.448,2.871],[1.448,2.692],[1.448,2.505],[1.448,2.308],[1.448,2.139],[1.448,2.088]];
+   // A drop at the headboard clears the lifting ram. Rear hems are outside
+   // the last hoop and leave the tailgate panniers free to open.
+   function frame(y){
+     const fall=.625*Math.max(0,(1.836-y)/.708);
+     return roof.map(([x,z])=>[x,y,z-fall*(z-2.088)/1.167]);
+   }
+   for(const y of hoops){
+     const path=frame(y).filter((_,j)=>j===0||j===20||j>=6&&j<=14);
+     tube('steel',path.map(([x,y,z])=>[x*.98,y,z>2.1?z-.034:z]),.021,8);
+     for(const s of sides){
+       const x=1.453*s;
+       box('ink',[x,y,2.105],[.124,.116,.067],.01);
+       box('alloy',[s*1.526,y,2.106],[.029,.085,.075],.008);
+       bolt('steel',[s*1.55,y,2.106],.02,'x');
+     }
+   }
+   for(const s of sides){
+     const path=hoops.map(y=>[1.431*s,y,frame(y)[6][2]-.099]);
+     tube('alloy',path,.014,7);
+     rod('steel',[s*1.45,1.117,2.13],[s*1.45,4.793,2.13],.017,8);
+   }
+   if(cut)return;
+   // Canvas is stretched over the hoop edges. The roof sags gently between
+   // them, and diagonal folds converge on the tie-downs near the lower hem.
+   const ribs=[];
+   for(let j=0;j<=60;j++){
+     const n=Math.min(4,Math.floor(j/12)),f=j/12-n;
+     const y=hoops[n]+(hoops[n+1]-hoops[n])*f,r=frame(y);
+     const slack=Math.sin(Math.PI*f);
+     ribs.push(r.map(([x,y,z])=>{
+       const h=z-2.08,u=Math.abs(x)/1.45;
+       const ripple=.012*Math.sin(10*f+7*h)+.007*Math.cos(23*f-9*h);
+       const crease=.025*Math.max(0,Math.cos(10*f+4*h*Math.sign(.5-f)))**6;
+       const out=.031+slack*(ripple+.009-crease);
+       return [x+Math.sign(x)*u*out,y,z+(1-u**4)*slack*(ripple-.04)];
+     }));
+   }
+   const normal=(j,k)=>{
+     const [a,,b]=ribs[j][Math.max(0,k-1)],[c,,d]=ribs[j][Math.min(20,k+1)];
+     const [x0,y0,z0]=ribs[Math.max(0,j-1)][k],[x1,y1,z1]=ribs[Math.min(60,j+1)][k];
+     const x=b-d,z=c-a,y=((x0-x1)*x+(z0-z1)*z)/(y1-y0),l=Math.hypot(x,y,z);
+     return [x/l,y/l,z/l];
+   };
+   for(let j=0;j<=60;j++){
+     const r=ribs[j],y=r[0][1];
+     if(j)for(let k=1;k<=20;k++)
+       quad(k===1||k===20?'ink':'olive',[ribs[j-1][k-1],ribs[j-1][k],r[k],r[k-1]],[normal(j-1,k-1),normal(j-1,k),normal(j,k),normal(j,k-1)]);
+     if(j===0||j===60)plate('olive',r,[0,j?.012:-.012,0]);
+     if(j%12===0){
+       tube('trim',r.filter((_,k)=>k===0||k===20||k>=6&&k<=14),.016,6);
+       for(const s of sides){
+         const x=s*1.505;
+         rod('ink',[x,y,2.133],[x,y,r[6][2]+.012],.024,7);
+         box('alloy',[s*1.529,y,2.364],[.037,.084,.114],.009);
+         box('steel',[s*1.552,y,2.364],[.02,.054,.072],.005);
+       }
+     }
+     if(j%12===6)for(const s of sides){
+       const x=r[s===1?19:1][0];
+       cyl('alloy',[x+s*.009,y,2.132],.028,.021,'x',9);
+       cyl('ink',[x+s*.021,y,2.132],.012,.01,'x',8);
+       for(const t of sides)rod('ink',[x+s*.024,y,2.132],[s*1.515,y+t*.185,2.012],.011,7);
+     }
+   }
+   for(const s of sides){
+     box('ink',[s*.965,4.804,2.599],[.036,.013,.969]);
+     box('steel',[s*.998,4.822,2.971],[.067,.037,.107],.011);
+     for(const z of [2.208,2.387,2.566,2.745,2.924])bolt('alloy',[s*.966,4.819,z],.014,'y');
+     tube('ink',[[s*1.386,4.816,3.108],[s*1.027,4.817,2.993],[s*.998,4.823,2.925]],.012);
+   }
+   cyl('olive',[0,4.806,3.085],.069,2.032,'x',14);
+   for(const s of sides)cyl('ink',[s*.706,4.806,3.085],.075,.064,'x',14);
+   return;
+ }
+
  if(key==='rack'){
    if(cut)return; // The roof is removed in the section.
    const y=-3.177;
@@ -860,5 +1293,5 @@ function cranePart(g,key,cut=false){
  }
 }
 
-globalThis.PPKGeometry.builders.crane=(g,run,id,key,cut,low)=>key?cranePart(g,key,cut):buildCrane(g,low,cut);
+globalThis.PPKGeometry.builders.crane=(g,run,id,key,cut,low)=>key?cranePart(g,key,cut,low):buildCrane(g,low,cut);
 })();

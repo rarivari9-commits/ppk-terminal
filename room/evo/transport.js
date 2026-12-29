@@ -4,20 +4,33 @@
   'use strict';
   const empty=()=>({enabled:false,location:'',vehicles:[],parts:[],orders:[],history:[]});
   const places=['Чайнотаун','ББМ','Завод «Ульм»','Отщепенцы'];
-  const slots={roof:'Крыша',cabin:'Кабина',drive:'Ходовая',hull:'Корпус',paint:'Окраска',extra:'Доп. оборудование'};
+  const slots={roof:'Крыша',cabin:'Кабина',drive:'Ходовая',hull:'Корпус',paint:'Окраска',extra:'Доп. оборудование',engine:'Силовой агрегат',armor:'Бортовая защита',special:'Спецоборудование'};
   const kits={expedition:'Экспедиционный багажник',survey:'Антенна связи',service:'Ремонтный кран'};
   const paints={orange:'Оранжевый',snow:'Белый',olive:'Оливковый',graphite:'Графитовый',blue:'Синий'};
   const models={mt07:'МТ-07',scout:'Бронемашина 8×8',apc:'Бронетранспортёр 8×8',crane:'Тягач с краном 8×8',rally:'Раллийный внедорожник 4×4',vehicle:'Автомобиль',trailer:'Прицеп',trawler:'Тральщик',titan:'Титан',custom:'Свой проект'};
   const visuals={
     roof:{rack:'Грузовая корзина',...kits},cabin:{lamps:'Дополнительные фары'},
-    drive:{chains:'Зимний комплект'},hull:{guard:'Защитная дуга'},extra:{supplies:'Бортовые кофры'},paint:paints
+    drive:{chains:'Зимний комплект',terrain:'Внедорожные колёса',snowtrack:'Широкие гусеницы'},
+    engine:{power:'Сменный двигатель'},armor:{panels:'Защитные панели'},
+    special:{canopy:'Высокий тент',snorkel:'Шноркель',optics:'Мачта наблюдения',rescue:'Спасательная укладка',thermal:'Автономный отопитель'},
+    hull:{guard:'Защитная дуга'},extra:{supplies:'Бортовые кофры'},paint:paints
   };
   Object.values(visuals).forEach(Object.freeze);
   const rendered=model=>['mt07','scout','apc','crane','rally'].includes(model);
+  const exclusive={expedition:'mt07',survey:'mt07',service:'mt07',snowtrack:'mt07',
+    canopy:'crane',snorkel:'rally',optics:'scout',rescue:'apc',thermal:'mt07'};
+  const systems={motor:'Двигатель',running:'Ходовая',body:'Корпус',electric:'Электрика'};
+  const readings={...systems,fuel:'Топливо',load:'Груз',capacity:'Грузоподъёмность'};
+  const cargo=k=>k==='load'||k==='capacity';
+  function reading(k,v){
+    if(v==null)return 'Нет данных';
+    return v.toLocaleString('ru-RU')+(cargo(k)?' кг':' %');
+  }
   function fits(model,slot,key){
     if(!key)return true;
     if(!Object.hasOwn(visuals,slot)||!Object.hasOwn(visuals[slot],key))return false;
-    if(Object.hasOwn(kits,key))return model==='mt07';
+    if(Object.hasOwn(exclusive,key))return model===exclusive[key];
+    if(key==='terrain')return rendered(model)&&model!=='mt07';
     return slot==='paint'||rendered(model);
   }
   // Apply a proposed swap to a separate view. Only a confirmed order changes the sheet.
@@ -49,7 +62,8 @@
     if(!p)return 'Детали нет на складе.';
     if(p.vehicle&&p.vehicle!==v.id)return 'Уже установлено на другой машине.';
     if(!p.vehicle&&!fits(v.model,p.slot,p.visual))
-      return Object.hasOwn(kits,p.visual)?'Крепление подходит только для МТ-07.':'У этой машины другое крепление.';
+      return Object.hasOwn(exclusive,p.visual)?'Подходит только для модели «'+models[exclusive[p.visual]]+'».':
+        p.visual==='terrain'?'Для этой машины нужны гусеницы.':'У этой машины другое крепление.';
     if(!same(g.location,v.location))return 'Машина находится в другом месте — '+v.location+'.';
     if(!same(g.location,p.location))return 'Деталь находится в другом месте — '+p.location+'.';
     if(g.orders.some(o=>o.id!==ignoreId&&o.status==='pending'&&(o.part===p.id||o.vehicle===v.id&&o.slot===p.slot)))
@@ -61,7 +75,7 @@
     return {kit:mounted.find(p=>p.slot==='roof')?.visual||'none',
             paint:mounted.find(p=>p.slot==='paint')?.visual||'orange'};
   }
-  const fleet={empty,places,place,same,slots,kits,paints,models,reason,visual,visuals,fits,appearance,rendered};
+  const fleet={systems,readings,reading,cargo,exclusive,empty,places,place,same,slots,kits,paints,models,reason,visual,visuals,fits,appearance,rendered};
   for(const entry of Object.values(fleet))Object.freeze(entry);
   globalThis.PPKFleet=Object.freeze(fleet);
 })();

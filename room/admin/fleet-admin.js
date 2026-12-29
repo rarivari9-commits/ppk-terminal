@@ -49,7 +49,7 @@
     const money=(price,id)=>price?price.toLocaleString('ru-RU')+' · '+(balances.get(id)?.name||id):'Без оплаты';
     const findCar=id=>g.vehicles.find(v=>v.id===id);
     const findPart=id=>g.parts.find(p=>p.id===id);
-    const keyOf=a=>a.action==='move'?'move-'+a.kind+'-'+a.id:a.action==='review'?'review-'+a.id:a.action;
+    const keyOf=a=>a.action==='move'?'move-'+a.kind+'-'+a.id:['review','condition'].includes(a.action)?a.action+'-'+a.id:a.action;
     const open=key=>host.querySelector('[data-panel="'+key+'"]');
     function placeField(value){
       const n=input('location',80,'Выбрать или вписать');
@@ -63,7 +63,11 @@
       const initial=JSON.stringify(values());
       function track(){
         const data=values();
-        if(JSON.stringify(data)===initial)drafts.delete(key);else drafts.set(key,data);
+        if(key.startsWith('condition-')){
+          const previous=JSON.parse(initial);
+          for(const k of Object.keys(data))if(previous[k]===data[k])delete data[k];
+          if(Object.keys(data).length)drafts.set(key,data);else drafts.delete(key);
+        }else if(JSON.stringify(data)===initial)drafts.delete(key);else drafts.set(key,data);
         onChange();
       }
       form.addEventListener('input',track);
@@ -149,7 +153,7 @@
           function modelLink(){
             inspect.hidden=!['mt07','scout','apc','crane','rally'].includes(model.value);
             if(inspect.hidden)inspect.removeAttribute('href');
-            else inspect.href='../../hangar/?v=h3#'+model.value;
+            else inspect.href='../../hangar/?v=h4#'+model.value;
           }
           const setName=()=>{name.value=model.value==='custom'?'':F.models[model.value];};
           setName();
@@ -195,10 +199,11 @@
             hint.classList.toggle('fm-away',!!(here&&g.location&&!available(here)));
             if(visual.value){
               const mt=Object.hasOwn(F.kits,visual.value);
-              const model=mt?'mt07':g.vehicles.find(v=>F.rendered(v.model))?.model||'crane';
+              const exact=F.exclusive[visual.value];
+              const model=exact||g.vehicles.find(v=>F.rendered(v.model)&&F.fits(v.model,slot.value,visual.value))?.model||'crane';
               const param=slot.value==='paint'?'paint':'part';
-              sample.href='../../hangar/?v=h3'+(mt?'':'&'+param+'='+visual.value)+'#'+(mt?visual.value:model);
-              hint.append(mt?' Только для МТ-07. ':visual.value==='chains'?' Цепи для колёс или грунтозацепы для МТ-07. ':' ',sample);
+              sample.href='../../hangar/?v=h4'+(mt?'':'&'+param+'='+visual.value)+'#'+(mt?visual.value:model);
+              hint.append(exact?' Только для модели «'+F.models[exact]+'». ':visual.value==='terrain'?' Для колёсных машин. ':visual.value==='chains'?' Цепи для колёс или грунтозацепы для МТ-07. ':' ',sample);
             }
           }
           function presetName(){
@@ -241,7 +246,8 @@
       const box=el('article','fm-review'),form=el('form','fm-response');
       const car=findCar(order.vehicle),part=findPart(order.part);
       const project=order.action==='project',install=order.action==='install';
-      const action=project?'Проект':install?'Установка':'Снятие';
+      const repair=order.action==='repair';
+      const action=repair?'Ремонт':project?'Проект':install?'Установка':'Снятие';
       const title=project?order.name:part?.name||order.name;
       const subject=project?F.models[order.model]:[car?.name,F.slots[order.slot]].filter(Boolean).join(' · ');
       const head=el('div','fm-head');
@@ -252,16 +258,23 @@
       const prev=install&&g.parts.find(p=>p.vehicle===order.vehicle&&p.slot===order.slot);
       if(prev)box.append(help('После замены «'+prev.name+'» останется на складе в месте установки.'));
       const due=order.price||0,amount=balances.get(order.currency)?.amount||0;
-      const caption=project?'После одобрения конвоир получит транспорт в месте заявки.':
+      const caption=repair?'Запишите результат после отыгрыша ремонта. Автоматического списания нет.':project?'После одобрения конвоир получит транспорт в месте заявки.':
         due?'К списанию '+money(due,order.currency)+'. На счёте '+amount.toLocaleString('ru-RU')+'.':'Без оплаты';
       const blocked=!record.accepted||!record.active?'Подтвердить заявку можно только для активного аккаунта с принятым листом.':
         due>amount?'Недостаточно средств.':'';
       box.append(el('p',blocked?'fm-away':'fm-cost',caption+(blocked?' '+blocked:'')));
       const comment=Object.assign(note(500),{name:'comment',placeholder:'Для отказа укажите причину'});
       const actions=el('div','fm-actions');
-      const ok=button(project?'Одобрить проект':install?'Подтвердить установку':'Подтвердить снятие',null,'primary small');
+      let after;
+      if(repair){
+        const prev=car?.condition?.[order.unit];
+        after=readingInput('after');
+        form.append(help('Сейчас · '+F.reading(order.unit,prev)),label('Состояние после ремонта, %',after));
+      }
+      const ok=button(repair?'Завершить ремонт':project?'Одобрить проект':install?'Подтвердить установку':'Подтвердить снятие',null,'primary small');
       ok.disabled=!!blocked;
       const no=button('Отклонить',null,'small danger');
+      if(repair)no.formNoValidate=true;
       actions.append(ok,no);
       form.append(label('Ответ игроку',comment),actions);
       wire(form,'review-'+order.id,(_,submitter)=>{
@@ -273,9 +286,56 @@
           comment.reportValidity();comment.setCustomValidity('');return;
         }
         if(approve&&due&&!confirm('Подтвердить установку «'+title+'» и списать '+money(due,order.currency)+' со счёта конвоира?'))return;
-        commit({action:'review',id:order.id,approve,comment:response},approve?'Заявка подтверждена.':'Заявка отклонена.');
+        const payload={action:'review',id:order.id,approve,comment:response};
+        if(repair&&approve){
+          if(!after.value){after.setCustomValidity('Укажите состояние после ремонта.');after.reportValidity();after.setCustomValidity('');return;}
+          payload.after=after.valueAsNumber;
+        }
+        commit(payload,approve?'Заявка подтверждена.':'Заявка отклонена.');
       });
       box.append(form);return box;
+    }
+    function readingInput(k,initial){
+      return Object.assign(el('input'),{type:'number',inputMode:'numeric',name:k,min:0,max:F.cargo(k)?1000000000:100,
+        step:1,placeholder:'Нет данных',value:initial??''});
+    }
+    function condition(entry){
+      const key='condition-'+entry.id,panel=details(key,'Техкарта и обслуживание');
+      const form=el('form','fm-grid'),before=entry.condition||{};
+      const inputs={};
+      const hint=help('Чем выше процент, тем лучше состояние. Пустое поле означает, что данных нет.');
+      panel.append(hint);
+      for(const [id,title] of Object.entries(F.readings)){
+        inputs[id]=readingInput(id,before[id]);
+        form.append(label(title+(F.cargo(id)?', кг':', %'),inputs[id]));
+      }
+      const balance=help();balance.classList.add('fm-wide');
+      const update=()=>{
+        const {load,capacity}=inputs;
+        const margin=capacity.valueAsNumber-load.valueAsNumber;
+        balance.hidden=!Number.isFinite(margin);
+        balance.classList.toggle('fm-away',margin<0);
+        balance.textContent=(margin<0?'Перегруз · ':'Можно загрузить ещё · ')+F.reading('load',Math.abs(margin));
+      };
+      const record=note(500,2);
+      record.placeholder='Что произошло, что осмотрели или заменили';
+      const actions=el('div','fm-wide fm-actions');
+      actions.append(button('Записать в техкарту',null,'small primary'),button('Сбросить',()=>{drafts.delete(key);sync();onChange();}));
+      form.append(balance,label('Запись в журнал',record,true),actions);
+      form.addEventListener('input',update);
+      wire(form,key,values=>{
+        const data={};
+        for(const [id,n] of Object.entries(inputs)){
+          const value=n.value===''?null:n.valueAsNumber;
+          if(value!==(before[id]??null))data[id]=value;
+        }
+        if(!Object.keys(data).length&&!values.note.trim()){
+          record.setCustomValidity('Измените показание или добавьте запись.');record.reportValidity();record.setCustomValidity('');return;
+        }
+        commit({action:'condition',id:entry.id,data,note:values.note.trim()},'Техкарта сохранена.');
+      });
+      update();panel.append(form);
+      return panel;
     }
     function asset(entry,kind){
       const isCar=kind==='vehicle',row=el('article','fm-item');
@@ -289,6 +349,7 @@
       head.append(copy,badge);row.append(head);
       if(entry.note)row.append(el('p','fm-note',entry.note));
       if(isCar){
+        row.append(condition(entry));
         const installed=g.parts.filter(p=>p.vehicle===entry.id);
         if(installed.length){
           const list=el('ul','fm-installed');
@@ -345,8 +406,9 @@
       const labels={approved:'Подтверждена',rejected:'Отклонена',cancelled:'Отменена'};
       for(const o of orders){
         const item=el('article','fm-item');
-        const action={install:'установка',remove:'снятие',project:'проект'}[o.action];
+        const action={repair:'ремонт',install:'установка',remove:'снятие',project:'проект'}[o.action];
         item.append(el('strong','',[labels[o.status],action,o.name||findPart(o.part)?.name,o.location].filter(Boolean).join(' · ')),help(time(o.closed||o.created)));
+        if(o.action==='repair'&&o.after!=null)item.append(help(F.reading(o.unit,o.before)+' → '+F.reading(o.unit,o.after)));
         if(o.note)item.append(el('p','fm-note',o.note));
         if(o.comment)item.append(help(o.comment));
         panel.append(item);
@@ -386,6 +448,17 @@
     }
     function finish(action){
       drafts.delete(keyOf(action));
+      if(action.action==='review'&&action.approve){
+        // A confirmed repair supersedes an unsaved reading for that unit only.
+        const order=waiting.find(o=>o.id===action.id&&o.action==='repair');
+        if(order){
+          const key='condition-'+order.vehicle,draft=drafts.get(key);
+          if(draft){
+            delete draft[order.unit];
+            if(!Object.keys(draft).length)drafts.delete(key);
+          }
+        }
+      }
       if(action.action==='move'){
         const panel=open(keyOf(action));
         if(panel)panel.open=false;
