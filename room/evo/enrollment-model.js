@@ -151,5 +151,5 @@
     if(!count(f.appearance)&&!f.portrait)errors.appearance='Добавьте портрет или опишите внешность.';
     return errors;
   }
-  globalThis.PPKEnrollment=Object.freeze({builds,types,defaults,blank,carry,count,validate,assessed,conflict,image,scenarioImage,currentForm,dossierLimits});
+  globalThis.PPKEnrollment=Object.freeze({builds,types,defaults,blank,carry,count,validate,assessed,conflict,image,isImage,scenarioImage,currentForm,dossierLimits});
 })();

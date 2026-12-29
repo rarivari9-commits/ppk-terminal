@@ -125,6 +125,67 @@
       }else page.append(note('Без вещей'));
       return custom.length;
     }
+    let activeEdit=null;
+    window.addEventListener('beforeunload',event=>{
+      if(activeEdit?.dirty()){event.preventDefault();event.returnValue='';}
+    });
+    function editApplication(original){
+      if(activeEdit)return;
+      const key=original.id+'-'+original.version;
+      const a=structuredClone(original);
+      const unsent=drafts.get(key);
+      if(unsent){a.commission=structuredClone(unsent.commission);a.comment=unsent.comment;}
+      const box=el('dialog',undefined,'ev-edit-dialog'),layout=div('ev-edit-application'),host=div('ev-file');
+      const heading=el('h2','Анкета · '+original.name),footer=div('ev-save'),controls=div('ev-footer'),warning=el('p','','ev-warning');
+      const label=el('small',statuses[a.status],'ev-state');
+      let changed=false,submitting=false;
+      const mark=()=>{changed=true;label.textContent='Есть изменения';warning.hidden=true;};
+      const editor=window.PPKPersonFile.submission(host,a,config.scenarios,mark);
+      activeEdit={box,dirty:()=>changed||editor.busy()||submitting};
+      const cancel=()=>{
+        if(submitting)return;
+        if(!activeEdit.dirty()||confirm('Закрыть анкету без сохранения правок?'))box.close();
+      };
+      box.setAttribute('aria-label',heading.textContent);
+      box.oncancel=e=>{e.preventDefault();cancel();};
+      box.onclose=()=>{
+        if(activeEdit?.box===box)activeEdit=null;
+        editor.destroy();box.remove();
+      };
+      const fail=msg=>{warning.textContent=msg;warning.hidden=false;};
+      const save=async()=>{
+        if(submitting)return;
+        const problem=editor.validate();
+        if(problem){problem.reveal?.();return fail(problem.text);}
+        const f=structuredClone(a.form),plan=editor.plan();
+        if(f.race!=='Искусственный')f.artificial='';
+        const errors=E.validate(f,{...config,minCharacter:0,minBio:0,scenarios:[{...plan,active:true}]});
+        const [bad]=Object.keys(errors);
+        if(bad){
+          const field=host.querySelector('[name="'+bad+'"]');
+          if(bad==='assessment')editor.review();
+          else if(bad==='inventory')editor.loadout();
+          else if(field){const part=field.closest('details');if(part)part.open=true;field.focus();}
+          return fail(errors[bad]);
+        }
+        if(a.status==='revision'&&!a.comment?.trim())return fail('Сохраните комментарий с причиной возврата.');
+        submitting=true;layout.inert=true;label.textContent='Сохранение…';
+        try{
+          const {application:saved}=await request(path+'/edit',{id:a.id,version:a.version,form:f,commission:a.commission,comment:a.comment||''});
+          if(!box.open)return;
+          if(saved.id!==a.id||saved.version!==a.version+1||saved.status!==a.status)throw Error('Не удалось подтвердить версию анкеты.');
+          drafts.delete(key);changed=false;box.close();success('Анкета сохранена. Статус не изменился.');
+          await load();
+        }catch(e){if(box.open)fail(e.status===409?'Анкета уже изменилась. Скопируйте свои правки и обновите список.':e.message);}
+        finally{submitting=false;layout.inert=false;label.textContent=changed?'Есть изменения':statuses[a.status];}
+      };
+      warning.setAttribute('role','alert');warning.hidden=true;
+      const actions=div('ev-input-row');
+      actions.append(btn('Отмена',cancel),btn('Сохранить анкету',save,'primary'));
+      controls.append(label,actions);footer.append(warning,controls);
+      layout.append(heading,host,footer);box.append(layout);root.append(box);box.showModal();
+    }
+
     function review(r){
       const f=r.form,sc=r.scenario,checking=r.status==='pending',legacy=sc.id==='legacy';
       const assessed=window.PPKQualificationData.complete;
@@ -135,12 +196,13 @@
       identity.append(el('span',statuses[r.status]+' · версия '+r.version,'kicker'),el('h2',f.name||f.callSign),
         el('strong','Discord · '+f.discord),note(r.login?'Логин · '+r.login:'Гостевая анкета'),
         note('Получена '+date(r.createdAt)+' · Изменена '+date(r.updatedAt)));
-      if(r.status==='accepted'&&r.accountId)identity.append(btn('Открыть лист EVO-5',()=>ctx.openCharacter(r.accountId),'small primary'));
+      if(r.status==='accepted'&&r.accountId)identity.append(btn('Редактировать лист EVO-5',()=>ctx.openCharacter(r.accountId),'small primary'));
+      else if(r.status!=='accepted')identity.append(btn('Редактировать анкету',()=>editApplication(r),'small primary'));
       if(checking||assessed(f.assessment))identity.append(btn(checking?'К решению комиссии':'К оценкам',()=>rating.scrollIntoView({block:'start'})));
       if(f.portrait)top.append(art(f.portrait,'Портрет'));
       top.append(identity);page.append(top);
       if(legacy)page.append(note('Перенесено из архива. Исходная анкета составлена до появления электронной формы.'));
-      if(r.status==='accepted')page.append(note('Здесь хранится исходная анкета. Текущие сведения, нужды и инвентарь доступны в листе EVO-5.'));
+      if(r.status==='accepted')page.append(note('Исходная заявка на момент принятия. Текущие данные, самооценку и мнение комиссии можно изменить в листе EVO-5.'));
       if(checking&&r.comment)text('Предыдущий комментарий комиссии',r.comment);
       const facts=div('app-facts'),calculated=E.carry(f);
       for(const [label,value] of [
@@ -181,7 +243,7 @@
       const noVehicles=sc.locked||sc.id==='courier';
       const D=window.PPKQualificationData;
       const marks=[...new Set([...f.assessment.marks,...perks])].filter(id=>!(noVehicles&&D.transportIds.includes(id))&&!(sc.locked&&id==='property'));
-      const draft=drafts.get(key)||{commission:D.normalize({...Q.blank(),marks,documents:f.assessment.documents}),comment:''};
+      const draft=drafts.get(key)||{commission:D.normalize(r.commission||{...Q.blank(),marks,documents:f.assessment.documents}),comment:r.comment||''};
       rating.before(note('Отметки и документы перенесены из анкеты. Проверьте их. От отметки «НейроЧД» в заключении комиссии зависит доступ к точной диагностике.'));
       if(perks.length)rating.before(note('По сценарию у конвоира есть машина и права. Проверьте место выдачи.'));
       const warning=el('p','','error'),actions=div('actions');
@@ -314,7 +376,7 @@
       editor.append(formNode);
     }
     function reset(){
-      serial++;rows=[];chosen=config=null;dirty=false;drafts.clear();clearPage();list.replaceChildren();editor.replaceChildren();
+      activeEdit?.box.close();serial++;rows=[];chosen=config=null;dirty=false;drafts.clear();clearPage();list.replaceChildren();editor.replaceChildren();
       query.value='';filter.value='pending';error.textContent='';mode(false);pending(0);
     }
     mode(false);

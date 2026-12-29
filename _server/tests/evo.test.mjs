@@ -5,7 +5,7 @@ import { createHandler } from '../functions/ppk/app.mjs';
 const model = globalThis.PPKInventoryModel;
 const sha = async value => Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))).toString('hex');
 const tokens = {admin:'a'.repeat(64),player:'b'.repeat(64),other:'c'.repeat(64)};
-const profile = {name:'Ася',callSign:'Май',age:27,role:'Механик',weight:60,height:170,race:'Человек',bio:'Только владельцу'};
+const profile = {neuro:false,name:'Ася',callSign:'Май',age:27,role:'Механик',weight:60,height:170,race:'Человек',bio:'Только владельцу'};
 const injuries = [{part:'leftForearm',kind:'cut',severity:2,note:''}];
 
 async function fixture() {
@@ -18,9 +18,10 @@ async function fixture() {
       {uid:4,epoch:1,digest:await sha(tokens.other),expires:2e10},
     ],
     accounts:[
-      {id:3,active:true,epoch:1,login:'alice123',display_name:'Ася'},
-      {id:4,active:true,epoch:1,login:'eve456',display_name:'Ива'},
+      {id:3,removed:false,active:true,epoch:1,login:'alice123',display_name:'Ася'},
+      {id:4,removed:false,active:true,epoch:1,login:'eve456',display_name:'Ива'},
     ],
+    tasks:[],applications:[],enrollment_settings:[{id:1,version:4,config:globalThis.PPKEnrollment.defaults}],
     archive:[],evo_characters:[],evo_documents:[],evo_demo:[{uid:3}],
   };
   function match(row, query) {
@@ -49,7 +50,7 @@ async function fixture() {
         if (name==='evo_characters' && data[name].some(row=>row.uid===next.uid)) {
           throw Object.assign(new Error('duplicate'),{databaseCode:'23505'});
         }
-        const row = {id:crypto.randomUUID(),hidden:false,visibility:'visible',...next};
+        const row = {id:crypto.randomUUID(),removed:false,hidden:false,visibility:'visible',...next};
         data[name].push(row);
         return [row];
       }
@@ -59,6 +60,7 @@ async function fixture() {
       return rows;
     },
     async rpc(name,args) {
+      if (name==='limit') return true;
       if (name==='evo_credentials') return [{uid:3,login:'alice123',password:'only-in-admin'}];
       if (name==='evo_reset_demo') {
         assert.equal(args.p_uid,3);
@@ -131,23 +133,23 @@ test('EVO access is scoped to the current session, approved status and account a
   assert.equal(admin.characters[0].profile.name,'Ася');
   await send(path,'admin',base,201);
   await send(path,'admin',base,409);
-  assert.deepEqual(await send('evo','player'),{roster:[],documents:[],character:null});
+  assert.deepEqual(await send('evo','player'),{roster:[],documents:[],character:null,operator:'Ася',operatorId:3,tasks:[]});
   await send('evo/inventory','player',{version:1,inventory:model.demo()},403);
   await send(path,'admin',{...base,version:1,accepted:true});
   const guest=await send('evo');
   assert.equal(guest.character,null);
   assert.equal(guest.roster.length,1);
-  assert.deepEqual(Object.keys(guest.roster[0]).sort(),['callSign','id','name','race','role']);
+  assert.deepEqual(Object.keys(guest.roster[0]).sort(),['callSign','id','name','race','reputation','role','stats']);
   assert.match(guest.roster[0].id,/^[a-f0-9-]{36}$/);
-  assert.deepEqual(await send('evo','other'),guest);
+  assert.deepEqual(await send('evo','other'),{...guest,operator:'Ива',operatorId:4});
   const {character}=await send('evo','player');
-  assert.deepEqual(character.injuries,injuries);
+  assert.deepEqual(character.injuries,[{...injuries[0],severity:1}]);
   assert.deepEqual(character.profile,profile);
   assert.deepEqual(character.inventory,model.demo());
   assert.equal(character.login,undefined);
   assert.match((await send('admin/users/3/reset','admin',{})).password,/^[a-f0-9]{32}$/);
   data.accounts[0].active=false;
-  assert.deepEqual(await send('evo','player'),{roster:[],documents:[],character:null});
+  assert.deepEqual(await send('evo','player'),{roster:[],documents:[],character:null,operator:null,operatorId:null,tasks:[]});
   data.settings[0].admin_verifier='changed';
   await send('admin/evo','admin',null,401);
 });
@@ -172,7 +174,7 @@ test('only legal moves are accepted and stale writes cannot replace a newer char
   const {character}=await send(path,'player',body);
   assert.equal(character.version,2);
   assert.deepEqual(character.inventory,moved);
-  assert.deepEqual(character.injuries,injuries);
+  assert.deepEqual(character.injuries,[{...injuries[0],severity:1}]);
   await send(path,'player',body,409);
   await send('admin/evo/character','admin',{...base,version:1},409);
 });
@@ -210,7 +212,7 @@ test('custom body marks and implants keep their labels, colours and long notes o
   const {send} = await fixture();
   const mark = {part:'rightForearm',kind:'custom',severity:0,label:'Нейропорт',color:'#AaE03F',
     note:'Порт под манжетой.\n'+'Я'.repeat(980)};
-  const payload = {...characterData(model.empty()),injuries:[...injuries,mark]};
+  const payload = {...characterData(model.empty()),neuro:true,injuries:[...injuries,mark]};
   for (const delta of [{part:'constructor'},{kind:'toString'},{label:'Я'.repeat(81)},
     {label:'травма\nруки'},{severity:-1},{note:'Я'.repeat(1001)},{color:'url(a)'},{color:['#fa0ace']}]) {
     await send(saveSheet,'admin',{...payload,injuries:[{...mark,...delta}]},400);
@@ -230,7 +232,7 @@ test('a v23 inventory upgrade is deterministic, private and grants starting mone
     {id:'rug',name:'Коврик',grams:640,ml:5100,w:6,h:2,qty:1,slot:'outer',x:0,y:0,rot:false},
   ]};
   for (const uid of [3,4]) data.evo_characters.push({
-    uid,id:crypto.randomUUID(),accepted:true,version:7,profile,injuries,inventory:structuredClone(old),
+    uid,id:crypto.randomUUID(),removed:false,accepted:true,version:7,profile,injuries,inventory:structuredClone(old),
   });
   const a = (await send('evo','player')).character.inventory;
   const b = (await send('evo','other')).character.inventory;
@@ -272,7 +274,9 @@ test('a buyer cannot forge account, price, balance, currency, item, note or stoc
   }
   const {character} = await send(offerPath,'player',req);
   assert.deepEqual(character.inventory.wallet,original.wallet);
-  assert.equal(character.inventory.items.length,1);
+  assert.equal(character.inventory.items.length,2);
+  assert.equal(character.inventory.items[1].slot,'in-'+character.inventory.items[0].id);
+  assert.equal(character.inventory.items[1].qty,55);
   assert.equal(character.inventory.items[0].note,original.offers[0].note);
   assert.match(character.inventory.items[0].id,/^[a-f0-9-]{36}$/);
   await send(offerPath,'player',{...req,version:2},400);
@@ -313,7 +317,9 @@ test('loot and sales commit once, even when two requests read the same version b
   assert.deepEqual(statuses.sort(),[200,409]);
   const {character} = await send('evo','player');
   assert.equal(character.version,2);
-  assert.equal(character.inventory.items.length,inventory.items.length+1);
+  assert.equal(character.inventory.items.length,inventory.items.length+4);
+  const ration=character.inventory.items.find(i=>i.name==='Сухой паёк'&&!inventory.items.some(o=>o.id===i.id));
+  assert.equal(character.inventory.items.filter(i=>i.slot==='in-'+ration.id).length,3);
   assert.equal(balance(character.inventory,'talon'),205);
   assert.equal(balance(character.inventory,'credits'),65);
   assert.equal(stock(character.inventory,'store-ration'),2);
@@ -323,9 +329,9 @@ test('loot and sales commit once, even when two requests read the same version b
   assert.equal(balance(paid.inventory,'credits'),45);
   assert.equal(balance(paid.inventory,'talon'),205);
   assert.equal(stock(paid.inventory,'store-light'),0);
-  assert.equal(paid.inventory.items.length,inventory.items.length+2);
+  assert.equal(paid.inventory.items.length,inventory.items.length+5);
   assert.equal(model.validate(paid.inventory),'');
-  assert.deepEqual(paid.injuries,injuries);
+  assert.deepEqual(paid.injuries,[{...injuries[0],severity:1}]);
   assert.deepEqual(paid.profile,profile);
   assert.deepEqual((await send('admin/evo','admin')).characters[0].inventory,paid.inventory);
 });
@@ -394,4 +400,133 @@ test('purchased equipment expands the common grid only when worn and both socks 
   extraSpace.items.find(i=>i.id===item.id).x=0;
   await send('evo/inventory','player',{version:5,inventory:extraSpace},400);
   assert.deepEqual((await send('evo','player')).character.inventory,attached);
+});
+
+const E=globalThis.PPKEnrollment,Q=globalThis.PPKQualificationData;
+const score=n=>({...Q.blank(),scores:Q.scales.map(()=>n),x:-n,y:n});
+function sampleApplication(status='accepted'){
+  const scenario=E.defaults.scenarios.find(s=>s.id==='courier');
+  const form={...E.blank(),name:'Тест',discord:'fixture',race:'Человек',height:171,age:30,weight:71,
+    scenario:scenario.id,assessment:score(3),build:'Среднее',appearance:'Портрет',specialties:['driver'],
+    inventory:model.start(22000,scenario.grants)};
+  return {uid:3,id:crypto.randomUUID(),version:2,status,form,commission:score(2),comment:'Проверено',scenario};
+}
+test('GM can freeze a full bag, keep editing and restore all positions, uses and wallet',async()=>{
+  const {send,data}=await fixture(),inv=model.demo();
+  assert.ok(inv.items.some(i=>i.slot.startsWith('in-')));
+  assert.ok(inv.items.some(i=>i.uses));
+  const {inventory,...base}=characterData(inv);
+  await send(saveSheet,'admin',{...base,inventory},201);
+  await send(saveSheet,'admin',{...base,accountId:4,inventory:model.empty()},201);
+  const original=structuredClone(data.evo_characters[0].inventory),other=structuredClone(data.evo_characters[1]);
+  const freeze={...base,version:1,inventoryAccess:false};
+  await send(saveSheet,'player',freeze,403);
+  const locked=(await send(saveSheet,'admin',freeze)).character;
+  assert.deepEqual(locked.inventory,{...original,locked:true});
+  assert.deepEqual(data.evo_characters[0].inventory,{...original,locked:true});
+  assert.deepEqual((await send('evo','player')).character.inventory.items,[]);
+  await send('evo/inventory','player',{version:2,inventory:inv},403);
+  await send('evo/inventory','player',{version:2,inventory:locked.inventory},403);
+  await send('evo/take','player',{version:2,offerId:'find-matches'},403);
+  assert.ok(model.commitMove(locked.inventory,locked.inventory).error);
+  assert.ok(market.take(locked.inventory,'find-matches','x').error);
+  await send(saveSheet,'admin',{...freeze,inventoryAccess:true},409);
+  await send(saveSheet,'admin',{...base,version:2,inventory:locked.inventory,profile:{...profile,role:'Медик'}});
+  const restored=(await send(saveSheet,'admin',{...base,version:3,inventoryAccess:true})).character;
+  assert.deepEqual(restored.inventory,original);
+  assert.deepEqual((await send('evo','player')).character.inventory,original);
+  assert.deepEqual(data.evo_characters[1],other);
+  await send(offerPath,'player',{version:4,offerId:'find-matches'});
+});
+test('a live inventory lock does not weaken the no-gear scenario at registration',()=>{
+  const bag=model.start(22000,{},true);
+  assert.equal(model.validateStart(bag,22000,{},true),'');
+  const full={...bag,items:[{...model.demo().items.find(i=>i.id==='pack')}]};
+  assert.equal(model.validate(full),'');
+  assert.match(model.validateStart(full,22000,{},true),/заблокирован/);
+});
+test('independent player and commission overrides are private, versioned and survive legacy edits',async()=>{
+  const {send,data}=await fixture(),app=sampleApplication(),original=structuredClone(app);
+  data.applications.push(app);
+  const before=characterData(model.demo());
+  await send(saveSheet,'admin',before,201);
+  const file='admin/evo/file?accountId=3';
+  await send(file,'player',null,403);
+  await send(file,null,null,401);
+  assert.equal((await send(file,'admin')).application.comment,app.comment);
+  const patch={scenario:'winter',specialties:['medic','driver'],discord:'fixture2',assessment:score(-7),
+    commission:{...score(5),marks:['driving'],documents:{driving:{issuer:'Ульм',fake:true}}},comment:'Новая оценка'};
+  for(const bad of [{commission:score(11)},{scenario:'no-such-plan'},{images:['bad']},{specialties:['pilot','pilot']},
+    {commission:{...score(2),marks:['driving']}},{accountId:4},{discord:'two words'}]){
+    await send(saveSheet,'admin',{...before,version:1,filePatch:bad},400);
+  }
+  await send(saveSheet,'admin',{...before,version:1,filePatch:patch,profile:{...profile,dossier:{build:'Крепкое'}}});
+  await send(saveSheet,'admin',{...before,version:1,filePatch:{comment:'Старая версия'}},409);
+  const res=await send('enrollment/mine','player');
+  assert.equal(res.version,2);
+  assert.deepEqual(res.application.commission,patch.commission);
+  assert.deepEqual(res.application.form.assessment,patch.assessment);
+  assert.equal(res.application.form.discord,patch.discord);
+  assert.equal(res.application.comment,patch.comment);
+  assert.equal(res.application.scenario.id,'winter');
+  assert.deepEqual(res.application.form.specialties,patch.specialties);
+  assert.equal(res.application.form.inventory,undefined);
+  assert.deepEqual((await send(file,'admin')).application,res.application);
+  assert.doesNotMatch(JSON.stringify(await send('evo')),/fixture2|Новая оценка|Крепкое/);
+  assert.doesNotMatch(JSON.stringify(await send('evo','player')),/fixture2|Новая оценка/);
+  assert.equal((await send('enrollment/mine','other')).application,null);
+  await send(saveSheet,'admin',{...before,version:2});
+  assert.deepEqual((await send('enrollment/mine','player')).application,res.application);
+  assert.deepEqual(data.evo_characters[0].inventory,before.inventory);
+  assert.equal(data.evo_characters[0].profile.dossier.build,'Крепкое');
+  assert.deepEqual(app,original);
+});
+test('edits before acceptance keep status, owner, ticket and live character untouched',async()=>{
+  for(const status of ['pending','revision','accepted']){
+    const {send,data}=await fixture(),app=sampleApplication(status);
+    app.ticket_hash='secret';data.applications.push(app);
+    const payload={id:app.id,version:2,form:{...app.form,discord:'user2',callSign:'Май'},comment:'Уточнение',
+      commission:score(-1),uid:4,login:'other',status:'accepted'};
+    const path='admin/enrollment/edit';
+    await send(path,'player',payload,403);
+    if(status==='accepted'){await send(path,'admin',payload,409);continue;}
+    const r=await send(path,'admin',payload);
+    assert.equal(r.application.status,status);
+    assert.equal(r.application.version,3);
+    assert.equal(r.application.accountId,3);
+    assert.equal(r.application.ticket_hash,undefined);
+    assert.deepEqual(r.application.commission,score(-1));
+    assert.equal(app.ticket_hash,'secret');
+    assert.equal(app.form.callSign,'Май');
+    assert.equal(app.discord,'user2');
+    assert.equal(data.evo_characters.length,0);
+    await send(path,'admin',payload,409);
+  }
+});
+test('a pending application keeps an unfinished commission review and the candidate’s own scores',async()=>{
+  const {send,data}=await fixture(),app=sampleApplication('pending');
+  app.commission=null;app.comment='';data.applications.push(app);
+  const review=Q.blank();review.scores[0]=6;
+  const old=structuredClone(app.form);
+  const res=await send('admin/enrollment/edit','admin',{id:app.id,version:app.version,form:old,commission:review,comment:'Проверяем'});
+  assert.equal(res.application.status,'pending');
+  assert.deepEqual(res.application.commission,review);
+  assert.deepEqual(res.application.form,old);
+  assert.deepEqual(data.evo_characters,[]);
+});
+test('a GM can fill a sheet without a past application and change access independently',async()=>{
+  const {send,data}=await fixture();
+  const bag=model.demo(),{inventory,...base}=characterData(bag);
+  const file='admin/evo/file?accountId=3';
+  assert.equal((await send(file,'admin')).version,0);
+  await send(saveSheet,'admin',{...base,inventory,filePatch:{assessment:score(-8),commission:score(8),comment:'Первая оценка'}},201);
+  await send(saveSheet,'admin',{...base,version:1,inventoryAccess:false,filePatch:{comment:'Уточнение'}});
+  const owner=(await send('enrollment/mine','player')).application;
+  assert.equal(owner.id,null);
+  assert.equal(owner.comment,'Уточнение');
+  assert.deepEqual(owner.commission,score(8));
+  assert.deepEqual(owner.form.assessment,score(-8));
+  assert.equal(owner.form.inventory,undefined);
+  assert.deepEqual(data.evo_characters[0].inventory,{...bag,locked:true});
+  assert.equal(data.applications.length,0);
 });

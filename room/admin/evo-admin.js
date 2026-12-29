@@ -271,11 +271,12 @@
         const toggle=el('label','ev-toggle');
         toggle.append(visible,el('span','',docs?'Опубликован':'Персонаж принят'));
         header.append(toggle);
+        let neuroControl;
         if (!docs) {
           const neuro=el('label','ev-toggle');
           const enabled=el('input');
           enabled.type='checkbox';
-          enabled.checked=!!current.neuro;
+          neuroControl=enabled;enabled.checked=!!current.neuro;
           enabled.addEventListener('change',()=>{current.neuro=enabled.checked;mark();});
           neuro.append(enabled,el('span','','НейроЧД · точная диагностика'));
           header.append(neuro);
@@ -322,7 +323,7 @@
         });
         if(current.removedVersion)content.append(el('p','ev-warning','Предыдущий лист в корзине. Восстановите его через журнал или заполните новый лист.'));
         const inputFields=[];
-        let choosePane,needs,refreshPublic;
+        let choosePane,needs,refreshPublic,fileEditor,bagEdited=false,confirmAccess;
         function bind(key,title,max,mode='text',rows=0) {
           const value=docs?current:current.profile;
           const field=el(rows?'textarea':mode==='race'?'select':'input');
@@ -391,19 +392,59 @@
           });
           choosePane=menu.activate;
           content.append(menu.nav,data,needs.pane,body,inventory,fleet);
-          window.PPKPersonFile.mount(dossier,current,{request,mark,select:choosePane});
+          fileEditor=window.PPKPersonFile.mount(dossier,current,{request,mark,select:choosePane,
+            onRole:title=>{
+              const role=fields.querySelector('[name=role]');
+              role.value=title;role.dispatchEvent(new Event('input',{bubbles:true}));
+            },
+            onImplant:value=>{current.neuro=neuroControl.checked=value;},
+            limit:value=>{
+              if(value===undefined)return current.inventory.limit;
+              if(loadEditor?.editing?.()||inventory.querySelector('.load-fields'))return 'Завершите правки предмета в инвентаре.';
+              const next={...current.inventory,limit:value};
+              const issue=window.PPKInventoryModel.validate(next);
+              if(issue)return issue;
+              current.inventory=next;bagEdited=true;instruments();return '';
+            }
+          });
           window.PPKSwipe.bind(content,{
             enabled:()=>data.hidden&&needs.pane.hidden&&fleet.hidden&&!s.saving,
             read:()=>body.hidden?1:0,
             select:index=>menu.activate(index?'inventory':'body')
           });
           current.inventory??=window.PPKInventory.empty();
+          // Access belongs to this character, never the global scenario. The
+          // GM works with a separate unlocked view, even when the owner cannot.
+          const access=el('div','ev-bag-access'),state=el('strong'),hint=el('span','muted');
+          let persistedLock=!!current.inventory.locked;
+          confirmAccess=locked=>{persistedLock=!!locked;showAccess();};
+          const toggleBag=button('',()=>{
+            current.inventory.locked=!current.inventory.locked;
+            showAccess();mark();
+          });
+          state.setAttribute('role','status');
+          access.append(state,hint,toggleBag);
+          function showAccess(){
+            const locked=!!current.inventory.locked,pending=locked!==persistedLock;
+            state.textContent=pending?(locked?'Инвентарь будет заблокирован':'Инвентарь будет открыт'):
+              (locked?'Инвентарь игрока заблокирован':'Инвентарь игрока открыт');
+            access.classList.toggle('ev-bag-locked',locked);
+            hint.textContent=pending?'Нажмите «Сохранить лист». Вещи и баланс сохранятся.':
+              (locked?'Вещи сохранены. Видеть и менять их может мастер.':'При блокировке вещи и баланс сохранятся.');
+            toggleBag.textContent=locked?'Разблокировать инвентарь':'Заблокировать инвентарь';
+            toggleBag.className=locked?'primary small':'small';
+          }
           function instruments() {
             healthEditor?.destroy?.(); loadEditor?.destroy?.();
             body.replaceChildren(); inventory.replaceChildren();
             const race=current.profile.race;
             healthEditor=window.PPKBody.mount(body,current.injuries,{race,editable:true,onChange:next=>{current.injuries=next;mark();}});
-            loadEditor=window.PPKInventory.mount(inventory,current.inventory,{race,editable:true,canMove:true,onChange:next=>{current.inventory=next;mark();}});
+            const gear=el('div','ev-bag-editor');
+            showAccess();inventory.append(access,gear);
+            loadEditor=window.PPKInventory.mount(gear,{...current.inventory,locked:false},{race,editable:true,canMove:true,onChange:next=>{
+              current.inventory={...next,locked:current.inventory.locked};bagEdited=true;
+              fileEditor?.refreshLimit();mark();
+            }});
           }
           instruments();
           if(window.PPKFleetAdmin&&window.PPKFleet){
@@ -438,7 +479,7 @@
               current.garage=saved.garage;
               if(JSON.stringify(saved.inventory)!==JSON.stringify(current.inventory)){
                 current.inventory=structuredClone(saved.inventory);
-                instruments();
+                instruments();fileEditor?.refreshLimit();
               }
               garage.finish(action);
               garage.sync();
@@ -500,6 +541,8 @@
               inputFields[0].focus();
               return notice.set('Укажите имя или позывной конвоира.',true);
             }
+            const issue=fileEditor?.validate();
+            if(issue){choosePane('profile');issue.reveal?.();return notice.set(issue.text,true);}
             const invalidNeed=needs.fields.find(f=>!f.validity.valid);
             if (invalidNeed) {
               choosePane('needs');
@@ -516,12 +559,20 @@
           }
           const {accountId,version,accepted,profile,injuries,inventory:gear}=current;
           const payload=docs?{...current}:{accountId,version,accepted,neuro:!!current.neuro,profile,injuries,needs:current.needs,inventory:gear,removedVersion:current.removedVersion};
+          if(!docs){
+            if(version&&!bagEdited){delete payload.inventory;payload.inventoryAccess=!gear.locked;}
+            const patch=fileEditor?.patch();
+            if(patch&&Object.keys(patch).length)payload.filePatch=patch;
+          }
           run(async()=>{
             notice.set('Сохранение…');
             const result=await request(base+(docs?'/document':'/character'),payload);
             if (session!==s) return;
             const saved=docs?result.document:result.character;
             if(!docs){
+              if(!saved||saved.accountId!==accountId||saved.version<=version||saved.inventory?.locked!==gear.locked)
+                throw Error('Сервер не подтвердил изменения. Обновите лист.');
+              bagEdited=false;confirmAccess(saved.inventory.locked);fileEditor?.saved();
               saved.garage??=current.garage;
               current.garage=saved.garage;
               saved.applicationId??=current.applicationId;

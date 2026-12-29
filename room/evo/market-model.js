@@ -122,6 +122,7 @@
     return '';
   }
   function take(inv,offerId,itemId) {
+    if(inv?.locked)return {error:'Инвентарь заблокирован.'};
     // All values other than the requested id come from the server's own snapshot.
     const model=globalThis.PPKInventoryModel;
     const invalid=model.validate(inv);

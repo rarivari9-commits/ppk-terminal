@@ -1,6 +1,8 @@
 import { Repository } from './supabase.mjs';
 import '../../../room/evo/market-model.js';
 import '../../../room/evo/inventory-model.js';
+import '../../../room/evo/qualifications-data.js';
+import '../../../room/evo/enrollment-model.js';
 
 const browserOrigins = new Set([
   'https://rarivari9-commits.github.io',
@@ -154,22 +156,24 @@ async function resolveSession(repo, request) {
     if (!config?.admin_verifier || !equal(session.admin_tag, await hash(config.admin_verifier))) return null;
     return {...session, login:config.admin_login};
   }
-  const user = (await repo.select('accounts',{id:'eq.'+session.uid,active:'eq.true',epoch:'eq.'+session.epoch,select:accountFields}))[0];
+  const user = (await repo.select('accounts',{id:'eq.'+session.uid,active:'eq.true',removed:'eq.false',epoch:'eq.'+session.epoch,select:accountFields}))[0];
   return user ? {...session, login:user.login,displayName:user.display_name} : null;
 }
 
 async function adminList(repo) {
-  const [users,items,codes] = await Promise.all([
-    repo.select('accounts',{select:'id,login,active,display_name',order:'login.asc,id.asc'},true),
-    repo.select('items',{select:'id,title,description,color,media_key',order:'id.asc'},true),
-    repo.select('codes',{select:'id,uid,item,hint,active,redeemed',order:'id.desc'},true),
+  const [pending,users,items,codes] = await Promise.all([
+    repo.select('applications',{status:'eq.pending',select:'id'},true),
+    repo.select('accounts',{removed:'eq.false',select:'id,login,active,display_name,version',order:'login.asc,id.asc'},true),
+    repo.select('items',{removed:'eq.false',select:'id,title,description,color,media_key,version',order:'id.asc'},true),
+    repo.select('codes',{removed:'eq.false',select:'id,uid,item,hint,active,redeemed,version',order:'id.desc'},true),
   ]);
-  const grants = new Map();
+  const grants = new Map(), visibleItems=new Set(items.map(item=>item.id));
   for (const code of codes) {
+    if (!visibleItems.has(code.item)) continue;
     if (!grants.has(code.uid)) grants.set(code.uid,[]);
-    grants.get(code.uid).push({id:code.id,itemId:code.item,hint:code.hint,active:code.active,redeemed:code.redeemed !== null});
+    grants.get(code.uid).push({id:code.id,version:code.version,itemId:code.item,hint:code.hint,active:code.active,redeemed:code.redeemed !== null});
   }
-  return result({users:users.map(u=>({...u,codes:grants.get(u.id)||[]})),items:items.map(item=>viewItem(item))});
+  return result({enrollmentPending:pending.length,users:users.map(u=>({...u,codes:grants.get(u.id)||[]})),items:items.map(item=>({...viewItem(item),version:item.version}))});
 }
 
 async function adminWrite(repo, path, data) {
@@ -191,7 +195,7 @@ async function adminWrite(repo, path, data) {
   if (profileRoute) {
     if (!Object.hasOwn(data,'displayName')) fail(400,'Укажите имя персонажа или позывной.');
     const [user] = await repo.write('accounts','PATCH',{
-      id:'eq.' + positiveId(profileRoute[1]), select:'id,display_name'
+      removed:'eq.false',id:'eq.' + positiveId(profileRoute[1]), select:'id,display_name'
     },{display_name:characterName(data.displayName)});
     if (!user) fail(404,'Игрок не найден.');
     return result({ok:true});
@@ -220,7 +224,7 @@ async function adminWrite(repo, path, data) {
   }
   const revoked = /^\/admin\/codes\/(\d+)\/revoke$/.exec(path);
   if (revoked) {
-    const rows = await repo.write('codes','PATCH',{id:'eq.'+positiveId(revoked[1]),select:'id'},{active:false});
+    const rows = await repo.write('codes','PATCH',{removed:'eq.false',active:'eq.true',id:'eq.'+positiveId(revoked[1]),select:'id'},{active:false});
     if (!rows.length) fail(404,'Код не найден.');
     return result({ok:true});
   }
@@ -382,7 +386,389 @@ async function uploadArchiveImage(repo, request) {
   return result({src:repo.origin+publicImagePath+filename},201);
 }
 
-const sheetFields = 'uid,version,accepted,profile,injuries,inventory';
+import '../../../room/evo/transport.js';
+
+// The caller supplies only an intent. Prices, stock, ownership and place are
+// resolved from this sheet, never from a browser's copy of the scene.
+function fleetOf(row) {
+  return row?.garage?.vehicles ? row.garage : globalThis.PPKFleet.empty();
+}
+function garageChange(stored,inventory,admin,input,now) {
+  const F=globalThis.PPKFleet;
+  const g=structuredClone(stored),action=input.action;
+  const actions=admin?{
+    access:'location enabled',vehicle:'name model location note',
+    issue:'name slot visual location price currency note',move:'kind id location',
+    revoke:'id',condition:'id data note damage',review:'id approve comment after cleared'
+  }:{repair:'vehicle unit note',install:'vehicle part note',remove:'vehicle part note',project:'name model note',cancel:'id'};
+  actions.load=actions.unload='vehicle item qty';
+  actions.position='vehicle item bay x y turn';
+  actions.repack='vehicle';
+  if(typeof action!=='string'||!Object.hasOwn(actions,action))fail(403,'Недоступное действие с транспортом.');
+  const fields=['action','version',...actions[action].split(' ')];
+  if(admin)fields.push('accountId');
+  if(Object.keys(input).some(k=>!fields.includes(k)))fail(400,'Лишние поля в запросе мастерской.');
+  const bool=x=>{if(typeof x!=='boolean')fail(400,'Укажите решение.');return x;};
+  function value(k,max,required=false){
+    const t=input[k]===undefined?'':input[k];
+    if(typeof t!=='string'||(required&&!t.trim())||[...t].length>max||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ud800-\udfff]/u.test(t)||
+      (['location','name'].includes(k)&&/[\p{Cc}\p{Cf}]/u.test(t)))
+      fail(400,'Проверьте поле «'+({location:'Место',name:'Название',note:'Описание',comment:'Комментарий'})[k]+'». Максимум '+max+' знаков.');
+    return t.trim();
+  }
+  function where(required=true){return F.place(value('location',80,required));}
+  function option(list,k){
+    if(typeof input[k]!=='string'||!Object.hasOwn(list,input[k]))fail(400,'Выберите значение из списка.');
+    return input[k];
+  }
+  function find(list,id){
+    const item=list.find(x=>x.id===id);
+    if(!item)fail(404,'Запись не найдена в этом гараже.');
+    return item;
+  }
+  const wallet=id=>inventory.wallet.find(c=>c.id===id);
+  const log=text=>g.history.unshift({text,at:now});
+  const pending=o=>o.status==='pending';
+  function finish(o,status,comment){
+    if(!pending(o))fail(409,'Заявка уже закрыта.');
+    Object.assign(o,{status,comment,closed:now});
+  }
+  function invalidate(test,why){
+    for(const o of g.orders)if(pending(o)&&test(o)){
+      finish(o,'cancelled',why);log('Заявка «'+o.name+'» снята. '+why);
+    }
+  }
+  function vehicle(name,model,location,note){
+    if(g.vehicles.length>=40)fail(400,'В гараже уже 40 машин.');
+    const v={id:crypto.randomUUID(),name,model,location,note};
+    g.vehicles.push(v);log('Выдан транспорт «'+name+'» · '+location);
+    return v;
+  }
+  // The GM records only fields that actually changed. A missing reading and
+  // a measured zero are distinct. Never infer damage, a tariff or fuel usage.
+  function record(v,data,note,work,changes={}){
+    if(!data||typeof data!=='object'||Array.isArray(data))fail(400,'Проверьте показатели машины.');
+    const current={...v.condition},diff=[];
+    for(const [k,n] of Object.entries(data)){
+      if(!Object.hasOwn(F.readings,k))fail(400,'Неизвестный показатель.');
+      if(n!==null&&(!Number.isSafeInteger(n)||n<0||n>(F.cargo(k)?1000000000:100)))
+        fail(400,'Некорректное значение · '+F.readings[k]+'.');
+      const prev=current[k]??null;
+      if(n===prev)continue;
+      diff.push(F.readings[k]+' · '+F.reading(k,prev)+' → '+F.reading(k,n));
+      if(n==null)delete current[k];else current[k]=n;
+    }
+    if(!changes||typeof changes!=='object'||Array.isArray(changes))fail(400,'Проверьте отметки осмотра.');
+    const active=new Set(F.damageList(v));
+    for(const [key,flag] of Object.entries(changes)){
+      if(!Object.hasOwn(F.damage,key)||typeof flag!=='boolean')fail(400,'Некорректная отметка осмотра.');
+      if(active.has(key)===flag)continue;
+      if(flag)active.add(key);else active.delete(key);
+      diff.push((flag?'Отмечено':'Снято')+' «'+F.damageName(v.model,key)+'»');
+    }
+    if(active.size)v.damage=[...active];else delete v.damage;
+    if(!diff.length&&!note&&!work)fail(400,'Нет новых показаний или записи.');
+    v.condition=current;
+    const text=[work||'Осмотр',...diff,note].filter(Boolean).join(' · ');
+    g.history.unshift({text:'«'+v.name+'» · '+text,vehicle:v.id,at:now});
+  }
+  function funds(p){
+    if(!p.price)return;
+    const c=wallet(p.currency);
+    if(!c)fail(409,'В кошельке больше нет валюты заказа.');
+    if(c.amount<p.price)fail(400,'Не хватает '+(p.price-c.amount)+' · '+c.name+'.');
+  }
+  function checkPart(v,p,op,ignoreId=null){
+    if(op==='remove'?p.vehicle!==v.id:!!p.vehicle)fail(409,'Состояние детали изменилось.');
+    const error=F.reason(g,v,p,ignoreId);
+    if(error)fail(403,error);
+    if(op==='install')funds(p);
+  }
+  // The client sends an ID and a quantity, never a copy of the object.
+  // Move a container with its existing contents, including depleted supplies.
+  function transfer(v,load){
+    const I=globalThis.PPKInventoryModel,{item:id,qty}=input;
+    if(!admin&&!F.same(g.location,v.location))fail(403,'Машина находится в другом месте.');
+    if(inventory.locked)fail(403,'Инвентарь заблокирован.');
+    const invalid=I.validate(inventory);
+    if(invalid)fail(400,invalid);
+    if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(id))fail(400,'Выберите предмет.');
+    const cargo=(v.cargo??=[]);
+    const lot=load?null:cargo.find(c=>c.item.id===id);
+    const source=load?inventory.items.find(i=>i.id===id):lot?.item;
+    if(!source)fail(404,load?'Предмета нет в инвентаре.':'Груза нет в этой машине.');
+    if(!F.canLoad(source))fail(403,'Выберите отдельную вещь из поклажи, кармана, рук или со стропы.');
+    if(!Number.isSafeInteger(qty)||qty<1||qty>source.qty)fail(400,'Укажите целое количество от 1 до '+source.qty+'.');
+    const whole=qty===source.qty;
+    if(!whole&&!I.stackable(source))fail(400,'Эту вещь можно перенести только целиком.');
+    if(I.kitOf(source)&&!I.containerOf(source))fail(400,'Освободите место в описи для содержимого комплекта.');
+    const inside=load?inventory.items.filter(i=>i.slot==='in-'+id):lot.inside;
+    const outgoing=new Set([source,...inside]);
+    // Inventory splits and old kit imports can reuse a parked ID. Resolve a
+    // collision on the moving side only and keep every child linked to it.
+    const used=new Set(whole?[]:[id]);
+    function reserve(i){if(!outgoing.has(i))used.add(i.id);}
+    inventory.items.forEach(reserve);
+    for(const vehicle of g.vehicles)for(const c of vehicle.cargo||[]){
+      reserve(c.item);c.inside.forEach(reserve);
+    }
+    function unique(key){
+      while(!key||used.has(key))key=crypto.randomUUID();
+      used.add(key);return key;
+    }
+    const item={...source,id:unique(whole?id:null),qty};
+    const contents=inside.map(i=>({...i,id:unique(i.id),slot:'in-'+item.id}));
+    const remainder={...source,qty:source.qty-qty};
+    let next;
+    if(load){
+      cargo.push({item,inside:contents});
+      const {error}=F.cargoStats(v);
+      if(error)fail(400,error);
+      next={...inventory,items:whole?inventory.items.filter(i=>!outgoing.has(i)):
+        inventory.items.map(i=>i===source?remainder:i)};
+    }else{
+      // A GM can lower the capacity below the current load. Only check
+      // whether the remaining packages still fit after removing a support.
+      if(whole)cargo.splice(cargo.indexOf(lot),1);
+      else lot.item=remainder;
+      if(F.cargoStats(v).boxes.length!==cargo.length)
+        fail(400,'Груз служит опорой. Сначала снимите верхний груз.');
+      next=stow(I,item,contents);
+    }
+    const error=I.validate(next);
+    if(error)fail(400,error);
+    log((load?'Погрузка':'Выгрузка')+' · '+v.name+' · '+item.name+' × '+qty+' · '+F.kg(F.lotMass({item,inside:contents})));
+    return next;
+  }
+  function stow(I,item,contents){
+    // Validate the incoming records and the full weight before searching.
+    // The reserve is temporary. No new item is saved there or equipped.
+    const put=i=>({...inventory,items:[...inventory.items,i,...contents]});
+    const held=put(I.relocate(item,{slot:'reserve',x:0,y:0,rot:false}));
+    const invalid=I.validate(held);
+    if(invalid)fail(400,invalid);
+    if(['main','outer','pocket'].includes(item.slot)){
+      const original=put(item);
+      if(!I.validate(original))return original;
+    }
+    // place() sees an existing object. Unlike placeAuto or issuing a new
+    // item this cannot equip clothing or generate kit stock. Only use the
+    // proposed pose so a bag cannot rearrange other items in the process.
+    const placed=I.place(held,item,'main').inventory?.items.find(i=>i.id===item.id);
+    if(placed){
+      const main=put(I.relocate(item,placed));
+      if(!I.validate(main))return main;
+    }
+    const s=I.measure(inventory);
+    for(const [slot,taken,count] of [['pocket',s.pockets,s.pocketOwners.length],['outer',s.outer,s.hooks]]){
+      let x=0;
+      while(x<count&&taken[x])x++;
+      if(x===count)continue;
+      const candidate=put(I.relocate(item,{slot,x,y:0,rot:false}));
+      if(!I.validate(candidate))return candidate;
+    }
+    fail(400,'Нет свободного места для «'+item.name+'». Освободите ячейки, карман или стропу.');
+  }
+  let charge=null,moved=null;
+  const cargoAction=['load','unload','position','repack'].includes(action);
+  if(!admin&&action!=='cancel'){
+    if(!g.enabled)fail(403,'Мастерская закрыта для этого конвоира.');
+    if(!g.location)fail(403,'Администратор ещё не указал место конвоира.');
+    if(!cargoAction&&g.orders.filter(pending).length>=12)fail(400,'Сначала завершите открытые заявки.');
+  }
+  switch(action){
+    case 'position':
+    case 'repack': {
+      const v=find(g.vehicles,input.vehicle);
+      if(!admin&&!F.same(g.location,v.location))fail(403,'Машина находится в другом месте.');
+      if(inventory.locked)fail(403,'Инвентарь заблокирован.');
+      const reset=action==='repack';
+      const index=reset?null:(v.cargo||[]).findIndex(c=>c.item.id===input.item);
+      if(index===-1)fail(404,'Груза нет в этой машине.');
+      const result=F.rearrange(v,index,input);
+      if(result.error)fail(400,result.error);
+      v.cargo=result.cargo;
+      log((reset?'Автоматическая укладка':'Перемещение · '+v.cargo[index].item.name)+' · '+v.name);
+      break;
+    }
+    case 'load':
+    case 'unload': {
+      if(typeof input.vehicle!=='string'||!input.vehicle)fail(400,'Выберите машину.');
+      moved=transfer(find(g.vehicles,input.vehicle),action==='load');
+      break;
+    }
+    case 'condition': {
+      record(find(g.vehicles,input.id),input.data,value('note',500),'',input.damage);
+      break;
+    }
+    case 'repair': {
+      const v=find(g.vehicles,input.vehicle),unit=option(F.systems,'unit');
+      if(!F.same(g.location,v.location))fail(403,'Машина находится в другом месте.');
+      if(g.orders.some(o=>pending(o)&&o.action==='repair'&&o.vehicle===v.id&&o.unit===unit))
+        fail(409,'Ремонт этого узла уже запрошен.');
+      const name=F.systems[unit];
+      g.orders.unshift({id:crypto.randomUUID(),action,name,model:v.model,vehicle:v.id,unit,location:g.location,
+        created:now,status:'pending',note:value('note',500,true),comment:'',price:0,currency:'',slot:'',part:''});
+      log('Заявка на ремонт · '+v.name+' · '+name+' · '+v.location);
+      break;
+    }
+    case 'access': {
+      const location=where(false),enabled=bool(input.enabled);
+      if(g.enabled===enabled&&g.location===location)fail(400,'Условия доступа не изменились.');
+      if(enabled!==g.enabled)log(enabled?'Мастерская открыта':'Мастерская закрыта');
+      if(location!==g.location)log('Место конвоира · '+(location||'не указано'));
+      if(!enabled||!F.same(g.location,location))invalidate(()=>true,enabled?'Конвоир сменил место.':'Доступ к мастерской закрыт.');
+      Object.assign(g,{location,enabled});break;
+    }
+    case 'vehicle':
+      vehicle(value('name',80,true),option(F.models,'model'),where(),value('note',2500));break;
+    case 'issue': {
+      if(g.parts.length>=160)fail(400,'В гараже уже 160 деталей.');
+      const slot=option(F.slots,'slot'),name=value('name',80,true),{price,currency,visual=''}=input;
+      if(!Number.isInteger(price)||price<0||price>1e9||!wallet(currency))fail(400,'Проверьте цену и валюту детали.');
+      if(visual!==''&&(typeof visual!=='string'||!Object.hasOwn(F.visuals[slot],visual)))
+        fail(400,'Выбранная модель не подходит для этого крепления.');
+      const location=where();
+      g.parts.unshift({id:crypto.randomUUID(),name,slot,visual,price,currency,location,vehicle:'',note:value('note',500)});
+      log('На склад добавлено «'+name+'» · '+location+(price?' · '+price+' '+wallet(currency).name:' · бесплатно'));break;
+    }
+    case 'move': {
+      const unit=input.kind==='vehicle',location=where();
+      if(!unit&&input.kind!=='part')fail(400,'Выберите машину или деталь.');
+      const item=find(unit?g.vehicles:g.parts,input.id);
+      if(!unit&&item.vehicle)fail(409,'Установленная деталь перемещается вместе с машиной.');
+      if(F.same(item.location,location))fail(400,'Объект уже здесь.');
+      invalidate(o=>unit?o.vehicle===item.id:o.part===item.id,'Изменилось место '+(unit?'машины.':'детали.'));
+      log('Перемещение «'+item.name+'» · '+item.location+' → '+location);
+      item.location=location;
+      if(unit)for(const p of g.parts)if(p.vehicle===item.id)p.location=location;
+      break;
+    }
+    case 'revoke': {
+      const p=find(g.parts,input.id);
+      if(p.vehicle)fail(409,'Сначала снимите установленную деталь.');
+      invalidate(o=>o.part===p.id,'Деталь отозвана.');
+      g.parts=g.parts.filter(x=>x!==p);log('Со склада отозвано «'+p.name+'» · '+p.location);break;
+    }
+    case 'project':
+    case 'install':
+    case 'remove': {
+      const o={id:crypto.randomUUID(),action,location:g.location,status:'pending',created:now,comment:'',
+        vehicle:'',part:'',slot:'',price:0,currency:'',note:value('note',action==='project'?2500:500,action==='project')};
+      if(action==='project'){
+        o.name=value('name',80,true);o.model=option(F.models,'model');
+        if(g.orders.some(q=>pending(q)&&q.action==='project'&&q.name.toLowerCase()===o.name.toLowerCase()))
+          fail(409,'Проект с таким названием уже рассматривается.');
+      }else{
+        const v=find(g.vehicles,input.vehicle),p=find(g.parts,input.part);
+        checkPart(v,p,action);
+        Object.assign(o,{name:p.name,model:v.model,vehicle:v.id,part:p.id,slot:p.slot,price:action==='install'?p.price:0,currency:p.currency});
+      }
+      g.orders.unshift(o);log('Заявка · '+({install:'установка',remove:'снятие',project:'проект'})[action]+' «'+o.name+'» · '+o.location);break;
+    }
+    case 'cancel': {
+      const o=find(g.orders,input.id);finish(o,'cancelled','Отозвано конвоиром.');
+      log('Конвоир отозвал заявку «'+o.name+'»');break;
+    }
+    case 'review': {
+      const o=find(g.orders,input.id),approve=bool(input.approve);
+      const comment=value('comment',500,!approve);
+      if('cleared' in input&&(!approve||o.action!=='repair'))fail(400,'Отметки можно снять только при подтверждении ремонта.');
+      if('after' in input&&(!approve||o.action!=='repair'))fail(400,'Показание указывается только после ремонта.');
+      finish(o,approve?'approved':'rejected',comment);
+      if(!approve){log('Отклонена заявка «'+o.name+'»');break;}
+      if(!g.enabled||!F.same(g.location,o.location))fail(409,'Условия в мастерской изменились.');
+      if(o.action==='repair'){
+        const v=find(g.vehicles,o.vehicle);
+        if(!F.same(g.location,v.location))fail(409,'Место стоянки изменилось.');
+        if(!Object.hasOwn(F.systems,o.unit)||!Number.isInteger(input.after))fail(400,'Укажите состояние узла после ремонта.');
+        o.before=v.condition?.[o.unit]??null;o.after=input.after;
+        const cleared='cleared' in input?input.cleared:[];
+        if(!Array.isArray(cleared)||cleared.length>Object.keys(F.damage).length||new Set(cleared).size!==cleared.length||
+           cleared.some(k=>typeof k!=='string'||!Object.hasOwn(F.damage,k)||F.damageUnit[k]!==o.unit))
+          fail(400,'Проверьте список устранённых повреждений этого узла.');
+        if(cleared.some(k=>!F.damageList(v).includes(k)))fail(409,'Состояние машины изменилось. Обновите техкарту.');
+        if(cleared.length)o.cleared=cleared;
+        record(v,{[o.unit]:o.after},comment,'Ремонт · '+o.name,Object.fromEntries(cleared.map(k=>[k,false])));
+        break;
+      }
+      if(o.action==='project'){
+        const v=vehicle(o.name,o.model,o.location,o.note);o.vehicle=v.id;break;
+      }
+      const v=find(g.vehicles,o.vehicle),p=find(g.parts,o.part);
+      checkPart(v,p,o.action,o.id);
+      if(p.slot!==o.slot||p.price!==o.price||p.currency!==o.currency)fail(409,'Условия заказа изменились.');
+      if(o.action==='remove'){
+        p.vehicle='';p.location=v.location;
+        log('Снято «'+p.name+'» с «'+v.name+'» · '+p.location);break;
+      }
+      const old=g.parts.find(q=>q.vehicle===v.id&&q.slot===p.slot);
+      if(old){
+        old.vehicle='';old.location=v.location;log('Возвращено на склад «'+old.name+'» · '+v.location);
+      }
+      if(p.price)charge={id:p.currency,amount:p.price};
+      p.vehicle=v.id;p.location=v.location;p.price=0;
+      log('Установлено «'+p.name+'» на «'+v.name+'» · '+v.location+(charge?' · −'+charge.amount+' '+wallet(charge.id).name:''));break;
+    }
+  }
+  while(g.orders.length>40){
+    const i=g.orders.findLastIndex(o=>!pending(o));if(i<0)break;
+    g.orders.splice(i,1);
+  }
+  g.history.length=Math.min(60,g.history.length);
+  return {garage:g,charge,moved};
+}
+async function garageRequest(repo,session,input,admin){
+  const uid=admin?positiveId(input.accountId):session.uid,version=evoVersion(input.version);
+  if(!uid)fail(400,'Выберите конвоира.');
+  const filter={uid:'eq.'+uid,removed:'eq.false',...admin?{}:{accepted:'eq.true'}};
+  const [[raw],[user],service,forms]=await Promise.all([
+    repo.select('evo_characters',{...filter,select:sheetFields}),
+    admin?repo.select('accounts',{id:'eq.'+uid,removed:'eq.false',select:'id,login,active'}):[],
+    serviceRows(repo,uid),
+    admin?repo.select('applications',{uid:'eq.'+uid,status:'eq.accepted',select:'id'}):[]
+  ]);
+  if(!raw||(admin&&!user))fail(403,'Нужен сохранённый лист конвоира.');
+  if(raw.version!==version)fail(409,staleMessage);
+  if(['load','unload','position','repack'].includes(input.action)&&(!raw.accepted||admin&&!user.active))
+    fail(403,'Для переноса груза нужен принятый персонаж с активным аккаунтом.');
+  if(!admin)await rate(repo,'garage/'+uid,30,300);
+  if(admin&&input.action==='review'&&input.approve&&(!raw.accepted||!user.active))
+    fail(403,'Проверьте статус аккаунта и принятие персонажа.');
+  const demo=await legacyDemo(repo,uid,raw.inventory);
+  const before=storedInventory(raw.inventory,demo);
+  const {garage,charge,moved}=garageChange(fleetOf(raw),before,admin,input,new Date().toISOString());
+  const changes={garage};
+  if(moved)changes.inventory=moved;
+  if(charge){
+    const wallet=before.wallet.map(c=>c.id===charge.id?{...c,amount:c.amount-charge.amount}:c);
+    const inventory={...before,wallet},error=globalThis.PPKInventoryModel.validate(inventory);
+    if(error)fail(400,error);
+    changes.inventory=inventory;
+  }
+  // Optimistic version lock covers access, location, inventory, cargo and debit.
+  const scoped=Object.create(repo);
+  scoped.headers={...repo.headers,'x-ppk-action':admin?'garage':'garage_request'};
+  const row=await saveEvoRow(scoped,'evo_characters',sheetFields,filter,version,changes);
+  return result({character:{...sheet(row,user,demo),...recordOfService(service),applicationId:forms[0]?.id}});
+}
+
+const sheetFields = 'uid,version,accepted,profile,injuries,inventory,needs,garage';
+// Absent readings are not zero. Only the admin writes this field.
+const needFields = ['satiety','thirst','bladder','fatigue','sleepiness'];
+function normalizeNeeds(value) {
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!needFields.includes(k)))
+    fail(400,'Проверьте показатели нужд.');
+  const readings={};
+  for(const key of needFields){
+    const n=value[key];
+    if(n==null)continue;
+    if(!Number.isInteger(n)||n<0||n>100)fail(400,'Для каждой нужды укажите целое число от 0 до 100 или снимите показание.');
+    readings[key]=n;
+  }
+  return readings;
+}
 const documentFields = 'id,season,title,body,hidden,version';
 const staleMessage = 'Данные изменились в другой вкладке. Загрузите их снова.';
 
@@ -407,7 +793,14 @@ function normalizeProfile(value, accepted) {
   if (accepted && !name && !callSign) fail(400,'Укажите имя или позывной конвоира.');
   return {name,callSign,race:value.race,age:measurement(value.age,true),
     weight:measurement(value.weight),height:measurement(value.height),
-    role:archiveText(value.role ?? '',100),bio:archiveText(value.bio ?? '',6000)};
+    role:archiveText(value.role ?? '',100),bio:archiveText(value.bio ?? '',20000)};
+}
+// Live edits use a versioned character. The accepted submission stays intact.
+function dossierText(value) {
+  const limits=globalThis.PPKEnrollment.dossierLimits;
+  if (!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!Object.hasOwn(limits,k)))
+    fail(400,'Проверьте разделы личного дела.');
+  return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,archiveText(v,limits[k])]));
 }
 function normalizeInjuries(injuries) {
   if (!Array.isArray(injuries) || injuries.length > 128) fail(400,'Можно добавить до 128 отметок на теле.');
@@ -425,6 +818,7 @@ function normalizeInjuries(injuries) {
       if (typeof entry.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(entry.color)) fail(400,'Проверьте цвет отметки.');
       mark.color = entry.color;
     }
+    if(['visible','hidden'].includes(entry.visibility)) mark.visibility=entry.visibility;
     return mark;
   });
 }
@@ -432,7 +826,7 @@ function normalizeInjuries(injuries) {
 // Only upgrade trusted v23 data read from the database. A stale browser cannot
 // obtain the demo grant or reset a wallet by posting an old inventory shape.
 const legacyGear = inv => Object.hasOwn(inv,'gear') && !Object.hasOwn(inv,'wallet');
-const storedInventory = (inv,demo) => legacyGear(inv) ? globalThis.PPKInventoryModel.upgrade(inv,demo) : inv;
+const storedInventory = (inv,demo) => globalThis.PPKInventoryModel.upgrade(inv,demo);
 async function legacyDemo(repo,uid,inv) {
   if (!legacyGear(inv)) return false;
   const [demo] = await repo.select('evo_demo',{select:'uid',uid:'eq.'+uid});
@@ -444,37 +838,60 @@ function sheet(row, user = null, demo = false) {
     if (!user) return null;
     return {...account,accountId:user.id,version:0,accepted:false,
       profile:normalizeProfile({race:'Человек',name:user.display_name ?? ''},false),
-      injuries:[],inventory:globalThis.PPKInventoryModel.empty()};
+      garage:fleetOf(null),needs:{},injuries:[],inventory:globalThis.PPKInventoryModel.empty()};
   }
-  return {...account,accountId:row.uid,version:row.version,accepted:row.accepted,
-    profile:row.profile,injuries:row.injuries,inventory:storedInventory(row.inventory,demo)};
+  const neuro=row.profile?.neuro===true;
+  const injuries=user?row.injuries:globalThis.PPKInventoryModel.visibleInjuries(row.injuries||[],neuro);
+  const {fileEdits,...profile}=row.profile;
+  const inv=storedInventory(row.inventory,demo);
+  // Never send the bag or item descriptions to a locked player, including garage responses.
+  const inventory=!user&&inv.locked?{...inv,items:[]}:inv;
+  return {...account,accountId:row.uid,version:row.version,accepted:row.accepted,neuro,
+    profile,garage:fleetOf(row),needs:row.needs??{},injuries,inventory};
 }
 function evoDocument(row, admin) {
   const {id,season,title,body:text,hidden,version} = row;
   return admin ? {id,season,title,text,hidden,version} : {id,season,title,text};
 }
-async function evoList(repo, uid) {
+async function evoList(repo, session) {
+  const uid=session?.uid;
   const [roster,docs,[own]] = await Promise.all([
-    repo.select('evo_roster',{select:'id,name,callsign,race,role',order:'name.asc,id.asc'},true),
-    repo.select('evo_documents',{select:'id,season,title,body',hidden:'eq.false',order:'created_at.desc,id.desc'},true),
-    uid ? repo.select('evo_characters',{uid:'eq.'+uid,accepted:'eq.true',select:sheetFields}) : [],
+    repo.select('evo_roster',{select:'id,name,callsign,race,role,active_count,done_count,failed_count,average_score,score_count',order:'callsign.asc,name.asc,id.asc'},true),
+    repo.select('evo_documents',{removed:'eq.false',select:'id,season,title,body',hidden:'eq.false',order:'created_at.desc,id.desc'},true),
+    uid ? repo.select('evo_characters',{uid:'eq.'+uid,removed:'eq.false',accepted:'eq.true',select:sheetFields}) : [],
   ]);
+  const tasks=own ? await repo.select('tasks',{select:taskFields,uid:'eq.'+uid,removed:'eq.false',unlocked:'eq.true',order:orderOfTasks},true) : [];
   return result({
-    roster:roster.map(({id,name,callsign:callSign,race,role})=>({id,name,callSign,race,role})),
+    operatorId:uid||null,operator:uid?(session.displayName||session.login):null,
+    // Whitelist the public card; never merge a sheet or an account into this object.
+    roster:roster.map(({id,name,callsign,race,role,active_count,done_count,failed_count,average_score,score_count})=>({
+      id,callSign:callsign?.trim()||'',name:callsign?.trim()?'':name||'',race,role,
+      stats:{active:active_count??0,done:done_count??0,failed:failed_count??0},
+      reputation:{average:average_score??null,count:score_count??0}
+    })),
     documents:docs.map(row=>evoDocument(row,false)),
-    character:own ? sheet(own,null,await legacyDemo(repo,uid,own.inventory)) : null,
+    tasks:tasks.map(taskView),
+    character:own ? {...sheet(own,null,await legacyDemo(repo,uid,own.inventory)),...recordOfService(tasks)} : null,
   });
 }
 async function adminEvo(repo) {
-  const [users,sheets,docs,[demo]] = await Promise.all([
-    repo.select('accounts',{select:'id,login,active,display_name',order:'login.asc,id.asc'},true),
-    repo.select('evo_characters',{select:sheetFields,order:'uid.asc'},true),
-    repo.select('evo_documents',{select:documentFields,order:'created_at.desc,id.desc'},true),
-    repo.rpc('evo_credentials',{}),
+  const [users,sheets,docs,[demo],scores,acceptedForms] = await Promise.all([
+    repo.select('accounts',{removed:'eq.false',select:'id,login,active,display_name,version',order:'login.asc,id.asc'},true),
+    repo.select('evo_characters',{select:sheetFields+',removed',order:'uid.asc'},true),
+    repo.select('evo_documents',{removed:'eq.false',select:documentFields,order:'created_at.desc,id.desc'},true),
+    repo.rpc('evo_credentials',{}),serviceRows(repo),
+    repo.select('applications',{select:'id,uid',status:'eq.accepted',order:'uid.asc'},true),
   ]);
+  const byUid=serviceByUid(scores);
   const byUser = new Map(sheets.map(row=>[row.uid,row]));
+  const forms=new Map(acceptedForms.map(a=>[a.uid,a.id]));
   return result({
-    characters:users.map(user=>sheet(byUser.get(user.id),user,demo?.uid === user.id)),
+    characters:users.map(user=>{
+      const row=byUser.get(user.id);
+      const service=byUid.get(user.id)??recordOfService([]);
+      if (row?.removed) return {...sheet(null,user),removedVersion:row.version,...service};
+      return {...sheet(row,user,demo?.uid===user.id),...service,applicationId:row?forms.get(user.id):undefined};
+    }),
     documents:docs.map(row=>evoDocument(row,true)),
     demo:demo ? {accountId:demo.uid,login:demo.login,password:demo.password} : null,
   });
@@ -494,18 +911,40 @@ async function saveEvoRow(repo, table, select, filter, version, next) {
 }
 async function saveCharacter(repo, data) {
   const version = evoVersion(data.version,true);
-  const {accepted,inventory} = data;
+  const {accepted} = data;
   const uid = positiveId(data.accountId);
   if (!uid || typeof accepted !== 'boolean') fail(400,'Укажите игрока и статус анкеты.');
   const profile = normalizeProfile(data.profile,accepted);
+  profile.neuro=(data.neuro??data.profile?.neuro)===true;
   const injuries = normalizeInjuries(data.injuries);
+  const [[user],[existing]]=await Promise.all([
+    repo.select('accounts',{id:'eq.'+uid,removed:'eq.false',select:'id,login,active'}),
+    version?repo.select('evo_characters',{uid:'eq.'+uid,version:'eq.'+version,removed:'eq.false',select:'profile,inventory'}):[]
+  ]);
+  if (!user) fail(404,'Игрок не найден.');
+  if(version&&!existing)fail(409,staleMessage);
+  const replace=!version && data.removedVersion!==undefined;
+  const expected=replace?evoVersion(data.removedVersion):version;
+  // Access-only saves reconstruct the bag from the matching database version.
+  let inventory=data.inventory;
+  if(Object.hasOwn(data,'inventoryAccess')){
+    if(inventory!==undefined||!existing||typeof data.inventoryAccess!=='boolean')fail(400,'Проверьте доступ к инвентарю.');
+    const saved=existing.inventory;
+    const bag=saved.gmRows!==undefined?saved:storedInventory(saved,await legacyDemo(repo,uid,saved));
+    inventory={...bag,locked:!data.inventoryAccess};
+  }
   const error = globalThis.PPKInventoryModel.validate(inventory);
   if (error) fail(400,error);
-  const [user] = await repo.select('accounts',{id:'eq.'+uid,select:'id,login,active'});
-  if (!user) fail(404,'Игрок не найден.');
-  const row = await saveEvoRow(repo,'evo_characters',sheetFields,{uid:'eq.'+uid},version,
-    {uid,accepted,profile,injuries,inventory});
-  return result({character:sheet(row,user)},version ? 200 : 201);
+  if(Object.hasOwn(data.profile,'dossier'))profile.dossier=dossierText(data.profile.dossier);
+  else if(existing?.profile?.dossier)profile.dossier=existing.profile.dossier;
+  if(existing?.profile?.fileEdits)profile.fileEdits=existing.profile.fileEdits;
+  if(Object.hasOwn(data,'filePatch'))profile.fileEdits=await fileOverrides(repo,profile.fileEdits,data.filePatch);
+  // Preserve existing readings when an older editor omits the field.
+  const readings=Object.hasOwn(data,'needs')?{needs:normalizeNeeds(data.needs)}:replace?{needs:{}}:{};
+  const row=await saveEvoRow(repo,'evo_characters',sheetFields,
+    {uid:'eq.'+uid,removed:'eq.'+replace},expected,
+    {uid,accepted,profile,injuries,inventory,...readings,...(replace?{garage:{}}:{}),removed:false});
+  return result({character:{...sheet(row,user),...recordOfService(await serviceRows(repo,uid))}},version ? 200 : 201);
 }
 async function updateInventory(repo, uid, data, take) {
   const field = take ? 'offerId' : 'inventory';
@@ -514,11 +953,12 @@ async function updateInventory(repo, uid, data, take) {
     fail(400,'Выберите лот.');
   }
   const version = evoVersion(data.version);
-  const filter = {uid:'eq.'+uid,accepted:'eq.true'};
+  const filter = {uid:'eq.'+uid,removed:'eq.false',accepted:'eq.true'};
   const [current] = await repo.select('evo_characters',{...filter,select:'version,inventory'});
   if (!current) fail(403,'Для этого действия нужен принятый персонаж.');
   if (current.version !== version) fail(409,staleMessage);
   const before = storedInventory(current.inventory,await legacyDemo(repo,uid,current.inventory));
+  if(before.locked)fail(403,'Мастер закрыл доступ к инвентарю.');
   const model = globalThis.PPKInventoryModel;
   let inventory;
   if (take) {
@@ -528,19 +968,19 @@ async function updateInventory(repo, uid, data, take) {
     if (result.error) fail(400,result.error);
     inventory = result.inventory;
   } else {
-    const problem = model.validateMove(before,data.inventory);
-    if (problem) fail(400,problem);
-    // Keep stack order but copy only placement onto server-side possessions.
-    const items = new Map(before.items.map(item=>[item.id,item]));
-    inventory = {...before,items:data.inventory.items.map(({id,slot,x,y,rot})=>
-      ({...items.get(id),slot,x,y,rot}))};
+    const moved = model.commitMove(before,data.inventory);
+    if (moved.error) fail(400,moved.error);
+    inventory = moved.inventory;
   }
   const error = model.validate(inventory);
   if (error) fail(400,error);
   // A single conditional PATCH commits gear, balance and stock together, or
   // none of them if a concurrent purchase, move or GM edit changed the version.
-  const row = await saveEvoRow(repo,'evo_characters',sheetFields,filter,version,{inventory});
-  return result({character:sheet(row)});
+  // The action tag is chosen on the server, scoped to this request only.
+  const scoped=Object.create(repo);
+  scoped.headers={...repo.headers,'x-ppk-action':take?'take':'move'};
+  const row = await saveEvoRow(scoped,'evo_characters',sheetFields,filter,version,{inventory});
+  return result({character:{...sheet(row),...recordOfService(await serviceRows(repo,uid))}});
 }
 async function saveEvoDocument(repo, data) {
   const version = evoVersion(data.version,true);
@@ -553,8 +993,424 @@ async function saveEvoDocument(repo, data) {
     next.season = archiveText(data.season,80,true);
     next.body = archiveText(data.text,40000,true);
   } else if (data.hidden === undefined) fail(400,'Укажите изменения.');
-  const row = await saveEvoRow(repo,'evo_documents',documentFields,{id:'eq.'+data.id},version,next);
+  const row = await saveEvoRow(repo,'evo_documents',documentFields,{id:'eq.'+data.id,removed:'eq.false'},version,next);
   return result({document:evoDocument(row,true)},version ? 200 : 201);
+}
+
+// Explicit capabilities for each module. No arbitrary PostgREST table or field from the caller.
+const targets = new Map([
+  ['account',['accounts','id']],
+  ['item',['items','id']],
+  ['code',['codes','id']],
+  ['character',['evo_characters','uid']],
+  ['task',['tasks','id']],
+  ['document',['evo_documents','id']],
+]);
+async function adminRemove(repo, data) {
+  const spec = targets.get(data.kind);
+  if (!spec) fail(400,'Выберите запись.');
+  const [table,key] = spec;
+  const id = ['document','task'].includes(data.kind) ? (typeof data.id==='string' && uuid.test(data.id) && data.id) : positiveId(data.id);
+  if (!id) fail(400,'Укажите номер записи.');
+  const version=evoVersion(data.version);
+  const [row]=await repo.write(table,'PATCH',{
+    [key]:'eq.'+id,version:'eq.'+version,removed:'eq.false',select:key
+  },{removed:true,version:version+1});
+  if (!row) fail(409,staleMessage);
+  return result({ok:true});
+}
+async function historyPage(repo, params) {
+  const kind=params.get('kind')||'', query=(params.get('q')||'').trim();
+  if (query.length>128 || (kind && !targets.has(kind) && !['archive','session','enrollment'].includes(kind))) fail(400,'Проверьте фильтр.');
+  const rows=await repo.rpc('history',{
+    p_kind:kind,p_query:query,p_before:positiveId(params.get('before'))||null,p_bin:params.get('bin')==='1'
+  });
+  return result({events:rows.slice(0,40),more:rows.length>40});
+}
+async function restoreChange(repo, data) {
+  const id=positiveId(data.id), tip=positiveId(data.tip);
+  if (!id||!tip) fail(400,'Выберите действие.');
+  const answer=await repo.rpc('undo',{p_id:id,p_tip:tip});
+  if (answer==='occupied') fail(409,'Логин, команда, код задания или право на находку уже заняты. Сначала устраните конфликт.');
+  if (answer==='parent') fail(409,'Сначала восстановите связанный аккаунт или находку.');
+  if (answer!=='ok') fail(409,'История изменилась. Обновите журнал и проверьте последнее действие с этой записью.');
+  return result({ok:true});
+}
+
+// EVO-5 assignments. A locked dispatch and its art are never part of the feed.
+// Identifiers and roles for player operations come exclusively from the session.
+const taskFields='id,uid,title,body,stage,version,delivery,unlocked,outpost,client,category,payment,amount,reward,color,image_count,rating,review,created_at,accepted_at,completed_at';
+const orderOfTasks='created_at.desc,id.desc';
+function taskView(row) {
+  const {id,uid,title,body,stage,version,delivery,unlocked,outpost,client,category,payment,
+    amount,reward,color,rating,review}=row;
+  return {id,uid,title,body,stage,version,delivery,unlocked,outpost,client,category,
+    payment,amount,reward,color,rating,review,imageCount:row.image_count,createdAt:row.created_at,
+    acceptedAt:row.accepted_at,completedAt:row.completed_at};
+}
+const finishedStage = stage => stage==='done'||stage==='failed';
+function recordOfService(rows) {
+  const stats={active:0,done:0,failed:0};
+  let total=0,count=0;
+  for(const row of rows){
+    if(row.unlocked===false||row.removed||!Object.hasOwn(stats,row.stage))continue;
+    stats[row.stage]++;
+    if(finishedStage(row.stage)&&Number.isInteger(row.rating)){total+=row.rating;count++;}
+  }
+  return {stats,reputation:{average:count?Math.round(10*total/count)/10:null,count}};
+}
+function serviceByUid(rows) {
+  const groups=new Map();
+  for(const row of rows){
+    if(!groups.has(row.uid))groups.set(row.uid,[]);
+    groups.get(row.uid).push(row);
+  }
+  for(const [uid,items] of groups)groups.set(uid,recordOfService(items));
+  return groups;
+}
+async function serviceRows(repo,uid) {
+  return repo.select('tasks',{select:'id,uid,stage,rating',removed:'eq.false',unlocked:'eq.true',
+    stage:'in.(active,done,failed)',...(uid?{uid:'eq.'+uid}:{}),order:'id.asc'},true);
+}
+async function adminTasks(repo){
+  const rows=await repo.select('tasks',{select:taskFields,removed:'eq.false',order:orderOfTasks},true);
+  const stats={},reputations={};
+  for(const [uid,metrics] of serviceByUid(rows)){
+    stats[uid]=metrics.stats;
+    reputations[uid]=metrics.reputation;
+  }
+  return result({tasks:rows.map(taskView),reputations,stats});
+}
+async function adminTaskArt(repo,data){
+  if(typeof data.id!=='string'||!uuid.test(data.id))fail(400,'Выберите задание.');
+  const [row]=await repo.select('tasks',{select:'images',removed:'eq.false',id:'eq.'+data.id,version:'eq.'+evoVersion(data.version)});
+  if(!row)fail(409,staleMessage);
+  return result({images:row.images});
+}
+function assignmentCode(value){
+  const code=typeof value==='string'?value.normalize('NFKC').toUpperCase().replace(/[\s\u2010-\u2015-]/g,''):'';
+  if(!/^[A-ZА-ЯЁ0-9]{4,40}$/u.test(code))fail(400,'Код должен содержать от 4 до 40 букв или цифр.');
+  return code;
+}
+const assignmentDigest=(uid,code)=>hash('ppk-task-v1/'+uid+'/'+code);
+async function playerTask(repo,uid,data){
+  const action=data.action;
+  if(!['unlock','accept','art'].includes(action))fail(400,'Операция недоступна.');
+  const unlock=action==='unlock';
+  if(!unlock&&(typeof data.id!=='string'||!uuid.test(data.id)))fail(400,'Выберите задание.');
+  if(unlock)await rate(repo,'task-code/'+uid,15,300);
+  const row=await repo.rpc('player_task',{p_uid:uid,p_action:action,p_id:unlock?null:data.id,
+    p_version:unlock?null:evoVersion(data.version),
+    p_digest:unlock?await assignmentDigest(uid,assignmentCode(data.code)):null});
+  if(!row)fail(unlock?400:409,unlock?'Код недействителен или уже использован.':'Задание изменено или недоступно. Обновите список.');
+  return result(action==='art'?{images:row.images}:{task:taskView(row)});
+}
+async function saveTask(repo,data) {
+  const version=evoVersion(data.version,true);
+  const uids=version?[data.uid]:(data.uids??[data.uid]);
+  if(!Array.isArray(uids)||uids.length<1||uids.length>30||uids.some(n=>!Number.isSafeInteger(n)||n<1)||new Set(uids).size!==uids.length){
+    fail(400,'Выберите от одного до 30 разных конвоиров.');
+  }
+  const uid=uids[0];
+  const {stage,delivery,payment,color,amount,rating=null}=data;
+  if(!['direct','code'].includes(delivery)||!['new','active','done','failed'].includes(stage)||(!version&&stage!=='new'))
+    fail(400,'Проверьте этап и способ выдачи задания.');
+  if(!['talon','credits','barter','other'].includes(payment)||!Number.isInteger(amount)||amount<0||amount>999999999||
+     (['talon','credits'].includes(payment)?!amount:amount!==0))fail(400,'Проверьте сумму и способ оплаты.');
+  const reward=archiveText(data.reward??'',240),review=archiveText(data.review??'',1500);
+  if(payment==='barter'&&!reward)fail(400,'Укажите, что получит конвоир за обмен.');
+  if(typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color))fail(400,'Проверьте цвет задания.');
+  if((!finishedStage(stage)&&(rating!==null||review))||(rating!==null&&(!Number.isInteger(rating)||rating<1||rating>5)))
+    fail(400,'Для завершённого задания укажите оценку от 1 до 5 или оставьте поле пустым.');
+  const values={title:archiveText(data.title,150,true),body:archiveText(data.body,8000,true),
+    stage,delivery,payment,color,amount,rating,reward,review,
+    outpost:archiveText(data.outpost??'',90),client:archiveText(data.client??'',120),category:archiveText(data.category??'',60)};
+  if(data.images!==undefined){
+    if(!Array.isArray(data.images)||data.images.length>3||!data.images.every(globalThis.PPKEnrollment.isImage))
+      fail(400,'Можно прикрепить до трёх изображений WebP.');
+    values.images=data.images;
+  }
+  const code=delivery==='code'&&data.code?assignmentCode(data.code):null;
+  try{
+    if(!version){
+      if(delivery==='code'&&!code)fail(400,'Укажите код задания.');
+      const rows=await repo.rpc('dispatch_tasks',{p_uids:uids,p_values:values,
+        p_digests:await Promise.all(uids.map(n=>code?assignmentDigest(n,code):null))});
+      if(!Array.isArray(rows)||rows.length!==uids.length)fail(409,'Один из получателей недоступен. Обновите список.');
+      const tasks=rows.map(taskView);
+      return result({task:tasks[0],tasks},201);
+    }
+    if(typeof data.id!=='string'||!uuid.test(data.id))fail(400,'Выберите задание.');
+    const filter={id:'eq.'+data.id,uid:'eq.'+uid,removed:'eq.false',version:'eq.'+version};
+    const [old]=await repo.select('tasks',{...filter,select:'stage,delivery,unlocked,accepted_at,completed_at'});
+    if(!old)fail(409,staleMessage);
+    if((old.stage!=='new'||(old.delivery==='code'&&old.unlocked))&&(delivery!==old.delivery||code))
+      fail(409,'Способ получения уже зафиксирован.');
+    if(old.stage!=='new'&&stage==='new')fail(409,'Принятое задание нельзя вернуть во входящие.');
+    if(delivery==='direct'){values.code_digest=null;values.unlocked=true;}
+    else{
+      if(old.delivery!=='code'&&!code)fail(400,'Укажите код задания.');
+      if(code)values.code_digest=await assignmentDigest(uid,code);
+      values.unlocked=old.delivery==='code'&&old.unlocked;
+      if(!values.unlocked&&stage!=='new')fail(409,'Сначала конвоир должен ввести код.');
+    }
+    if(old.stage==='new'&&finishedStage(stage))fail(409,'Сначала задание нужно принять в работу.');
+    const time=new Date().toISOString();
+    values.accepted_at=stage==='new'?null:old.accepted_at||time;
+    values.completed_at=finishedStage(stage)?old.completed_at||time:null;
+    const [row]=await repo.write('tasks','PATCH',{...filter,select:taskFields},{...values,version:version+1});
+    if(!row)fail(409,staleMessage);
+    const task=taskView(row);
+    return result({task,tasks:[task]});
+  }catch(error){
+    if(error.databaseCode==='23505')fail(409,'У получателя уже есть задание с таким кодом. Выберите другой код.');
+    if(error.databaseCode==='23503')fail(409,'Проверьте список получателей.');
+    throw error;
+  }
+}
+async function editCatalog(repo,data) {
+  const id=positiveId(data.id),version=evoVersion(data.version);
+  if(!id||typeof data.color!=='string'||!/^#[a-fA-F0-9]{6}$/.test(data.color))fail(400,'Проверьте находку и цвет этикетки.');
+  const [row]=await repo.write('items','PATCH',{id:'eq.'+id,version:'eq.'+version,removed:'eq.false',select:'id'},
+    {title:archiveText(data.title,100,true),description:archiveText(data.description,1500),color:data.color});
+  if(!row)fail(409,staleMessage);
+  return result({ok:true});
+}
+
+const enrollment=globalThis.PPKEnrollment;
+const registrySummary='id,version,uid,login,discord,name,race,status,created_at,updated_at';
+const registryFields=registrySummary+',form,commission,comment,scenario';
+const applicantRecord=r=>!r?null:{
+  id:r.id,version:r.version,status:r.status,accountId:r.uid,login:r.login,
+  discord:r.discord,name:r.name,race:r.race,createdAt:r.created_at,updatedAt:r.updated_at,
+  form:r.form,commission:r.commission,comment:r.comment,scenario:r.scenario
+};
+// Accessed only by the authenticated owner or the admin. Keep large images out
+// of /evo polling and preserve the signed-off original in ppk_applications.
+async function liveFile(repo,uid,admin){
+  if(!uid)fail(400,'Выберите конвоира.');
+  const [[row],[original],config]=await Promise.all([
+    repo.select('evo_characters',{uid:'eq.'+uid,removed:'eq.false',...(!admin?{accepted:'eq.true'}:{}),select:'version,profile'}),
+    repo.select('applications',{uid:'eq.'+uid,status:'eq.accepted',select:registryFields}),
+    admin?enrollmentConfig(repo):null
+  ]);
+  if(!row&&!admin)return {application:null};
+  const source=row?applicantRecord(original):null;
+  const {commission,comment,origin,...fields}=row?.profile?.fileEdits||{};
+  const form={...source?.form,...fields};
+  // This read is never a way to recover the contents of a blocked inventory.
+  delete form.inventory;
+  const scenario=origin??source?.scenario??null;
+  if(scenario)form.scenario=scenario.id;
+  const application={id:source?.id??null,accountId:uid,form,scenario,
+    commission:commission??source?.commission??null,comment:comment??source?.comment??''};
+  return {application,version:row?.version??0,...(admin?{scenarios:config.scenarios}:{})};
+}
+
+function reviewScore(raw,partial=false){
+  const Q=globalThis.PPKQualificationData;
+  // Accept incomplete drafts before the decision. Never coerce invalid scores to zero.
+  const value=n=>partial&&n===null||Number.isInteger(n)&&n>=-10&&n<=10;
+  if(!raw||!Array.isArray(raw.scores)||raw.scores.length!==Q.scales.length||!raw.scores.every(value)||
+      !value(raw.x)||!value(raw.y)||!Array.isArray(raw.marks)||Q.normalize(raw).marks.length!==raw.marks.length||
+      !Q.documentsComplete(raw))fail(400,'Проверьте оценки, координаты и места выдачи документов.');
+  return Q.normalize(raw);
+}
+async function fileOverrides(repo,previous,patch){
+  if(!patch||typeof patch!=='object'||Array.isArray(patch))fail(400,'Проверьте данные личного дела.');
+  const next={...previous};
+  for(const [key,value] of Object.entries(patch)){
+    switch(key){
+      case 'discord': {
+        const name=archiveText(value,64).normalize('NFKC').replace(/^@/,'');
+        if(name&&(name.length<2||name.length>64||/[\s\p{Cc}\p{Cf}]/u.test(name)))fail(400,'Проверьте ник Discord.');
+        next.discord=name;break;
+      }
+      case 'specialties': {
+        const Q=globalThis.PPKQualificationData;
+        if(!Array.isArray(value)||value.length>4||Q.lookup(value).length!==value.length)
+          fail(400,'Выберите не более четырёх разных специальностей.');
+        next.specialties=value;break;
+      }
+      case 'scenario': {
+        if(value===''){delete next.origin;break;}
+        const cfg=await enrollmentConfig(repo);
+        const plan=cfg.scenarios.find(s=>s.id===value);
+        if(!plan)fail(400,'Сценарий недоступен. Обновите список.');
+        // Changing a biography never issues grants, vehicles or a new inventory.
+        next.origin=plan;break;
+      }
+      case 'comment':next.comment=archiveText(value,4000);break;
+      case 'assessment':case 'commission':next[key]=reviewScore(value);break;
+      case 'portrait':
+        if(value!==''&&!enrollment.isImage(value))fail(400,'Проверьте портрет конвоира.');
+        next.portrait=value;break;
+      case 'images':
+        if(!Array.isArray(value)||value.length>4||!value.every(enrollment.isImage))fail(400,'Проверьте изображения анкеты.');
+        next.images=value;break;
+      default:fail(400,'Неизвестное поле личного дела.');
+    }
+  }
+  return next;
+}
+
+// Candidates can also be edited without accepting, sending back or creating
+// credentials. A simultaneous resubmission/decision wins by version and status.
+async function changeSubmission(repo,data){
+  const {id,form}=data,version=evoVersion(data.version);
+  if(typeof id!=='string'||!uuid.test(id))fail(400,'Выберите анкету.');
+  const [row]=await repo.select('applications',{id:'eq.'+id,version:'eq.'+version,select:registryFields});
+  if(!row)fail(409,staleMessage);
+  if(!['pending','revision'].includes(row.status))fail(409,'Принятая анкета редактируется через лист EVO-5.');
+  const config=await enrollmentConfig(repo);
+  const plan=form?.scenario===row.scenario?.id?row.scenario:config.scenarios.find(s=>s.active&&s.id===form?.scenario);
+  if(!plan)fail(400,'Выберите доступный сценарий.');
+  if(typeof form?.discord==='string')form.discord=form.discord.trim().normalize('NFKC').replace(/^@/,'');
+  let issues;
+  try{issues=enrollment.validate(form,{...config,minCharacter:0,minBio:0,scenarios:[{...plan,active:true}]});}
+  catch{fail(400,'Проверьте поля и вложения анкеты.');}
+  if(Object.keys(issues).length)fail(400,Object.values(issues)[0]);
+  for(const key of ['name','callSign','artificial'])form[key]=form[key].trim();
+  const commission=data.commission==null?null:reviewScore(data.commission,true);
+  const comment=archiveText(data.comment??'',4000,row.status==='revision');
+  const scoped=Object.create(repo);
+  scoped.headers={...repo.headers,'x-ppk-action':'edit_application'};
+  try{
+    const [saved]=await scoped.write('applications','PATCH',
+      {id:'eq.'+id,version:'eq.'+version,status:'eq.'+row.status,select:registryFields},
+      {form,scenario:plan,name:form.name||form.callSign,discord:form.discord,race:form.race,commission,comment,
+       version:version+1,updated_at:new Date().toISOString()});
+    if(!saved)fail(409,staleMessage);
+    return result({application:applicantRecord(saved)});
+  }catch(e){
+    if(e.databaseCode==='23505')fail(400,'Этот ник уже указан в другой заявке.');
+    throw e;
+  }
+}
+
+function enrollmentOutcome(r){
+  if(!r) fail(503,'Повторите запрос.');
+  if(r.error){
+    const reason={
+      config:'Условия изменились. Обновите список сценариев и проверьте анкету.',
+      account:'Проверьте, активна ли учётная запись.',
+      active:'У вас уже есть принятый конвоир.',
+      stale:'Анкета обновилась или уже отправлена. Проверьте её статус.',
+      duplicate:'Для этого ника или аккаунта уже есть заявка на проверке.',
+      wait:'Между отправками одной анкеты должна пройти минута.',
+      incomplete:'Заполните заключение комиссии.',
+      changed:'Лист изменился с момента подачи. Верните анкету на уточнение.',
+      login:'Логин занят. Выберите другой логин.'
+    }[r.error];
+    fail(r.error==='wait'?429:409,reason||'Данные изменились. Обновите анкету.');
+  }
+  return r;
+}
+async function enrollmentConfig(repo){
+  const [row]=await repo.select('enrollment_settings',{id:'eq.1',select:'config,version'});
+  if(!row)fail(503,'Список сценариев недоступен.');
+  return {...row.config,version:row.version};
+}
+async function editEnrollmentConfig(repo,data){
+  const previous=await enrollmentConfig(repo);
+  if(evoVersion(data.version)!==previous.version)fail(409,staleMessage);
+  const {minCharacter,minBio}=data;
+  if(!Number.isInteger(minCharacter)||minCharacter<0||minCharacter>12000||
+      !Number.isInteger(minBio)||minBio<0||minBio>20000)fail(400,'Проверьте ограничения объёма текста.');
+  const ids=new Set(),currencies=new Set(globalThis.PPKMarketModel.empty().wallet.map(c=>c.id));
+  if(!Array.isArray(data.scenarios)||!data.scenarios.length||data.scenarios.length>80)fail(400,'Допускается от 1 до 80 сценариев.');
+  const scenarios=data.scenarios.map(s=>{
+    if(!s||typeof s.id!=='string'||!/^[a-z0-9_-]{1,48}$/.test(s.id)||ids.has(s.id)||
+        s.id==='neuro'||(s.license&&(s.locked||s.id==='courier'))||['active','locked','license'].some(k=>typeof s[k]!=='boolean'))fail(400,'Проверьте параметры сценария.');
+    ids.add(s.id);
+    const title=archiveText(s.title,90,true),description=archiveText(s.description,3000,true),bonus=archiveText(s.bonus||'',1200);
+    if(title.length<3)fail(400,'В названии сценария нужно хотя бы три символа.');
+    const grants=s.grants;
+    if(!grants||typeof grants!=='object'||Array.isArray(grants)||Object.entries(grants).some(([k,n])=>
+        !currencies.has(k)||!Number.isInteger(n)||n<0||n>1e9)) fail(400,'Проверьте стартовые талоны.');
+    return {id:s.id,title,description,bonus,grants,active:s.active,license:s.license,locked:s.locked};
+  });
+  if(!scenarios.some(s=>s.active)||previous.scenarios.some(s=>!ids.has(s.id)))fail(400,'Оставьте хотя бы один открытый сценарий. Старые можно скрыть.');
+  const version=previous.version+1,config={version,minCharacter,minBio,scenarios};
+  const [saved]=await repo.write('enrollment_settings','PATCH',{id:'eq.1',version:'eq.'+previous.version,select:'version'}, {config,version});
+  if(!saved)fail(409,staleMessage);
+  return result(config);
+}
+async function playerEnrollment(repo,request,session,path) {
+  if(session?.uid===0)fail(403,'Для подачи анкеты выберите гостевой вход или аккаунт игрока.');
+  if(request.headers.has('Authorization')&&!session)fail(401,denied);
+  const peer=(request.headers.get('x-forwarded-for')||'unknown').split(',')[0].trim();
+  const uid=session?.uid||null;
+  if(path==='/enrollment/mine'){
+    if(!uid)fail(401,denied);
+    return result(await liveFile(repo,uid,false));
+  }
+  const submit=path==='/enrollment/submit';
+  await rate(repo,'registration/'+(submit?'post/':'read/')+peer,submit?30:300,300);
+  const data=await jsonBody(request,submit?1536*1024:2048);
+  if(!uid&&(typeof data.ticket!=='string'||!/^[a-f0-9]{64}$/.test(data.ticket)))fail(400,'Проверьте код доступа к анкете.');
+  const ticket=uid?null:await hash('registration/'+data.ticket);
+  if(!submit){
+    const filter=uid?{uid:'eq.'+uid}:{ticket_hash:'eq.'+ticket};
+    // Most polls are unchanged. Keep image data on the database for those.
+    if(typeof data.id==='string'&&uuid.test(data.id)&&Number.isInteger(data.version)&&data.version>0){
+      const [tag]=await repo.select('applications',{...filter,select:'id,version'});
+      if(tag&&tag.id===data.id&&tag.version===data.version)return result({unchanged:true});
+    }
+    const [own]=await repo.select('applications',{...filter,select:registryFields});
+    return result({application:applicantRecord(own)});
+  }
+  const version=evoVersion(data.version,true),config=await enrollmentConfig(repo);
+  if(data.configVersion!==config.version)enrollmentOutcome({error:'config'});
+  const form=data.form;
+  if(typeof form?.discord==='string')form.discord=form.discord.trim().normalize('NFKC').replace(/^@/,'');
+  let issues;
+  try{issues=enrollment.validate(form,config);}catch{fail(400,'Проверьте поля и вложения анкеты.');}
+  if(Object.keys(issues).length)fail(400,Object.values(issues)[0]);
+  for(const field of ['name','callSign','artificial'])form[field]=form[field].trim();
+  if(form.race!=='Искусственный')form.artificial='';
+  form.assessment=globalThis.PPKQualificationData.normalize(form.assessment);
+  // Restrict both the source and the candidate. A changed guest ticket cannot bypass the other buckets.
+  await rate(repo,'submit-source/'+peer,12,3600);
+  await rate(repo,'submit-owner/'+(uid||ticket),6,3600);
+  await rate(repo,'submit-discord/'+form.discord.toLowerCase(),6,3600);
+  const row=enrollmentOutcome(await repo.rpc('apply_convoy',{p_uid:uid,p_ticket:ticket,p_version:version,p_config:config.version,p_form:form}));
+  return result({application:applicantRecord(row)});
+}
+async function enrollmentDesk(repo,id){
+  if(id===null){
+    const [config,rows]=await Promise.all([enrollmentConfig(repo),repo.select('applications',{select:registrySummary,order:'updated_at.desc,id.asc'},true)]);
+    return result({config,applications:rows.map(applicantRecord)});
+  }
+  if(!uuid.test(id))fail(400,'Выберите анкету.');
+  const [row]=await repo.select('applications',{id:'eq.'+id,select:registryFields});
+  if(!row)fail(404,'Анкета не найдена.');
+  return result({application:applicantRecord(row)});
+}
+async function reviewEnrollment(repo,data){
+  const {id,action}=data,version=evoVersion(data.version);
+  if(typeof id!=='string'||!uuid.test(id)||!['accept','revision'].includes(action))fail(400,'Проверьте действие комиссии.');
+  const accept=action==='accept',comment=archiveText(data.comment??'',4000,!accept);
+  const commission=data.commission??null;
+  if(accept&&!enrollment.assessed(commission))fail(400,'Заполните все оценки комиссии перед принятием.');
+  const [row]=await repo.select('applications',{id:'eq.'+id,version:'eq.'+version,status:'eq.pending',select:'id,uid,form,scenario'});
+  if(!row)fail(409,staleMessage);
+  const create=accept&&!row.uid;
+  const name=create?loginName(data.login):null;
+  if(create&&!name)fail(400,'Задайте свободный логин из 2–64 букв, цифр или знаков . _ -');
+  // A return for revision never requires a score or credentials.
+  const assessment=enrollment.assessed(commission)?globalThis.PPKQualificationData.normalize(commission):null;
+  if(accept){
+    const conflict=enrollment.conflict(assessment,row.scenario,row.form.specialties);
+    if(conflict)fail(400,conflict);
+  }
+  const password=create?random(16):null;
+  const role=globalThis.PPKQualificationData.title(row.form.specialties);
+  const decision=enrollmentOutcome(await repo.rpc('review_convoy',{
+    p_id:id,p_version:version,p_action:action,p_comment:comment,p_commission:assessment,
+    p_login:name,p_verifier:password?await verifier(password):null,p_role:role
+  }));
+  return result({...decision,...(password?{password}:{})});
 }
 
 async function route(repo, request) {
@@ -564,8 +1420,10 @@ async function route(repo, request) {
   if (!write && request.method !== 'GET') fail(405,'Метод недоступен.');
   if (path === '/login' && write) return login(repo,request,await jsonBody(request));
   if (path === '/archive' && !write) return archiveList(repo,false);
+  if (!write && path==='/enrollment/config') return result(await enrollmentConfig(repo));
   const session = await resolveSession(repo,request);
-  if (path === '/evo' && !write) return evoList(repo,session?.uid);
+  if ((write && ['/enrollment/status','/enrollment/submit'].includes(path))||(!write && path==='/enrollment/mine')) return playerEnrollment(repo,request,session,path);
+  if (path === '/evo' && !write) return evoList(repo,session);
   if (path === '/session' && !write) return result(sessionInfo(session));
   if (!session) fail(401,denied);
   if (path === '/logout' && write) {
@@ -574,8 +1432,20 @@ async function route(repo, request) {
   }
   if (path === '/admin' || path.startsWith('/admin/')) {
     if (session.uid !== 0) fail(403,'Требуется учётная запись администратора.');
+    if(path==='/admin/evo/file'&&!write)return result(await liveFile(repo,positiveId(url.searchParams.get('accountId')),true));
+    if(path==='/admin/enrollment/edit'&&write)return changeSubmission(repo,await jsonBody(request,1536*1024));
+    if(path==='/admin/enrollment')return write?reviewEnrollment(repo,await jsonBody(request,32*1024)):enrollmentDesk(repo,url.searchParams.get('id'));
+    if(path==='/admin/enrollment/config'&&write)return editEnrollmentConfig(repo,await jsonBody(request,1024*1024));
+    if (path === '/admin/tasks' && !write) return adminTasks(repo);
+    if (path === '/admin/tasks' && write) return saveTask(repo,await jsonBody(request,640*1024));
+    if (path === '/admin/task-art' && write) return adminTaskArt(repo,await jsonBody(request));
+    if (path === '/admin/items' && write) return editCatalog(repo,await jsonBody(request,16*1024));
+    if (path === '/admin/history' && !write) return historyPage(repo,url.searchParams);
+    if (path === '/admin/remove' && write) return adminRemove(repo,await jsonBody(request));
+    if (path === '/admin/undo' && write) return restoreChange(repo,await jsonBody(request));
+    if(path==='/admin/garage'&&write)return garageRequest(repo,session,await jsonBody(request,32*1024),true);
     if (path === '/admin/evo' && !write) return adminEvo(repo);
-    if (path === '/admin/evo/character' && write) return saveCharacter(repo,await jsonBody(request,1024*1024));
+    if (path === '/admin/evo/character' && write) return saveCharacter(repo,await jsonBody(request,2560*1024));
     if (path === '/admin/evo/document' && write) return saveEvoDocument(repo,await jsonBody(request,192*1024));
     if (path === '/admin/archive') {
       return write ? saveArticle(repo,await jsonBody(request,384*1024)) : archiveList(repo,true);
@@ -587,6 +1457,8 @@ async function route(repo, request) {
     fail(404,'Страница не найдена.');
   }
   if (!session.uid) fail(403,'Требуется учётная запись игрока.');
+  if(path==='/evo/garage'&&write)return garageRequest(repo,session,await jsonBody(request,32*1024),false);
+  if (path === '/evo/task' && write) return playerTask(repo,session.uid,await jsonBody(request));
   if (path === '/evo/inventory' && write) return updateInventory(repo,session.uid,await jsonBody(request,640*1024),false);
   if (path === '/evo/take' && write) return updateInventory(repo,session.uid,await jsonBody(request),true);
   if (path === '/collection' && !write) {

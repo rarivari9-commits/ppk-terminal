@@ -393,19 +393,14 @@
   function boardSettings(root,inv,options){
     const ui=modal(root,'Поле мастера','Применить');
     const height=number(inv.gmRows,1,800);
-    const lock=el('select');
-    lock.append(new Option('Открыт','open'),new Option('Заблокирован','locked'));
-    lock.value=inv.locked?'locked':'open';
-    lock.disabled=inv.items.some(i=>i.slot!=='base');
     const rearrange=el('select');
     rearrange.append(new Option('Сохранить расположение','keep'),new Option('Уложить заново','pack'));
-    ui.content.append(field('Рядов по '+market.columns+' ячеек',height),field('Раскладка',rearrange),
-      field('Инвентарь конвоира',lock),el('span','mk-caption','Блокировка доступна только для пустого инвентаря. Пока он закрыт, забирать предметы с поля нельзя.'));
+    ui.content.append(field('Рядов по '+market.columns+' ячеек',height),field('Раскладка',rearrange));
     ui.form.addEventListener('submit',()=>{
       const gmRows=height.valueAsNumber;
       const offers=market.pack(inv.offers,gmRows,rearrange.value==='keep');
       if(!offers)return ui.error('Не все предметы помещаются. Добавьте ряды или выберите «Уложить заново».');
-      commit(ui,{...inv,offers,gmRows,locked:lock.value==='locked'},options);
+      commit(ui,{...inv,offers,gmRows},options);
     });
     ui.show();
   }
@@ -516,7 +511,7 @@
     heading.append(glyph('board'),el('strong','',options.boardTitle||'Поле мастера'),el('span','mk-count',numberOf(inv.offers.length)));
     const offers=el('div','mk-offers');
     if (editable) {
-      heading.append(iconButton('edit','Настроить поле и доступ к инвентарю',()=>boardSettings(root,inv,options)));
+      heading.append(iconButton('edit','Настроить поле мастера',()=>boardSettings(root,inv,options)));
       const add=button('Выложить предмет',()=>editOffer(root,inv,options),'mk-new');
       add.prepend(glyph('add'));
       add.disabled=inv.offers.length>=limits.offers;

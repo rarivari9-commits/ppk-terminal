@@ -355,6 +355,8 @@
   function validateStart(inv,limit,grants={},locked=false,adminRole=false){
     const err=validate(inv);
     if(err)return err;
+    // A no-gear starting scenario is separate from the live GM access switch.
+    if(inv.locked&&inv.items.some(i=>i?.slot!=='base'))return 'Инвентарь заблокирован. Разблокировка доступна мастеру.';
     if(inv.items.some(i=>i.uses&&(i.uses.locked||i.uses.max!==defaultUses(i)?.max)))
       return 'Установить лимит расхода и блокировку может только мастер.';
     if(inv.items.some(i=>i.equip==='evo5')!==!!adminRole)return 'Проверьте выдачу EVO-5 по специальности.';
@@ -463,7 +465,6 @@
   function validate(inv,allowStaging=false){
     if(!exact(inv,['items','limit','wallet','offers','locked','gmRows'])||typeof inv.locked!=='boolean'||!Array.isArray(inv.items)||inv.items.length>maxItems)return 'Проверьте состав инвентаря.';
     if(!bounded(inv.limit,100,250000))return 'Предел веса от 0,1 до 250 кг.';
-    if(inv.locked&&inv.items.some(i=>i?.slot!=='base'))return 'Инвентарь заблокирован. Разблокировка доступна мастеру.';
     const ids=new Set(),worn=new Set();
     for(const i of inv.items){
       const err=itemError(i);
@@ -577,6 +578,7 @@
   // Rebuild using server-owned records. Single items keep their IDs. For
   // stacks we conserve quantity per exact item type across ALL compartments.
   function commitMove(before,after){
+    if(before?.locked)return {error:'Инвентарь заблокирован.'};
     const error=validate(after);
     if(error)return {error};
     const denied={error:'Можно перемещать и разделять только выданные предметы.'};

@@ -129,7 +129,7 @@
       if(f.inventory){
         const supplies=el('dl','en-facts en-supplies');
         const kg=n=>(n/1000).toLocaleString('ru-RU',{maximumFractionDigits:3});
-        supplies.append(el('dt','','При себе'),el('dd','',kg(I.measure(f.inventory).total)+' из '+kg(f.inventory.limit)+' кг'));
+        if(!f.inventory.locked)supplies.append(el('dt','','При себе'),el('dd','',kg(I.measure(f.inventory).total)+' из '+kg(f.inventory.limit)+' кг'));
         for(const entry of f.inventory.wallet.filter(x=>x.amount||x.id==='talon'||x.id==='credits')){
           supplies.append(el('dt','',entry.name),el('dd','',entry.amount.toLocaleString('ru-RU')));
         }
@@ -153,7 +153,7 @@
       if(f.inventory.locked)kit.append(tip('Инвентарь заблокирован.'));
       if(wallet.length)kit.append(el('p','',wallet.map(x=>x.name+' × '+x.amount).join('   ·   ')));
       if(!f.inventory.items.length&&!f.inventory.locked)kit.append(tip('Без вещей'));
-      for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,I.mass(row)+' г',row.w+'×'+row.h,I.slotLabel(f.inventory,row),I.portionLabel(row),row.note].filter(Boolean).join(' · ')));
+      if(!f.inventory.locked)for(const row of f.inventory.items)kit.append(el('p','',[row.name+' × '+row.qty,I.mass(row)+' г',row.w+'×'+row.h,I.slotLabel(f.inventory,row),I.portionLabel(row),row.note].filter(Boolean).join(' · ')));
       block('Снаряжение и талоны',kit);
     }
     prose('Транспорт и оборудование',f.equipment);
