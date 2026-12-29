@@ -4,20 +4,24 @@
 // Both levels share the same silhouettes, stance and attachment points.
 // The cab-over tilts forward as a unit. The front protection, lamps and
 // optional rack share its trunnions. Driveline, steps and stacks stay put.
+function movable(g,key){return g.access==='all'||g.access===key;}
 function onCab(g,draw){
- if(g.access==='engine')g.hinge([0,-4.62,1.06],'x',1.125,draw);
+ if(movable(g,'engine'))g.hinge([0,-4.62,1.06],'x',1.125,draw,'engine');
  else draw();
 }
 function onDoor(g,s,draw){
- if(g.access==='cab'&&s<0)g.hinge([-1.482,-4.47,1.83],'z',1.324,draw);
- else onCab(g,draw);
+ // The driver leaf rotates in cab coordinates, including its accessory skin.
+ onCab(g,()=>{
+   if(g.access==='all'||s<0&&g.access==='cab')g.hinge([s*1.482,-4.47,1.83],'z',-s*1.324,draw,s<0?'cab':'passenger');
+   else draw();
+ });
 }
 function onGate(g,s,draw){
- if(g.access==='rear')g.hinge([s*1.468,4.925,2.035],'z',-s*2.087,draw);
+ if(movable(g,'rear'))g.hinge([s*1.468,4.925,2.035],'z',-s*2.087,draw,'rear');
  else draw();
 }
 function buildCrane(g,low=false,cut=false){
- const entry=g.access==='cab',service=g.access==='engine',loading=g.access==='rear';
+ const all=g.access==='all',entry=movable(g,'cab'),service=movable(g,'engine'),loading=movable(g,'rear');
  if(g.access)cut=false;
  const {plate,quad,rnd,bolt,torus}=g, S=[-1,1], pi=Math.PI;
  // Retain broad cushion and case bevels when rotating the open section.
@@ -94,17 +98,34 @@ function buildCrane(g,low=false,cut=false){
  function cockpit(){
    // The centre engine tunnel is open for service. Keep the two footwells
    // and the return flanges of the floor around the opening.
-   for(const s of S){
-     box('steel',[s*.90275,-3.42,1.656],[1.0355,2.26,.108],.012);
-     box('ink',[s*.376,-3.116,1.663],[.028,1.348,.15],.006);
-     box('alloy',[s*.379,-3.116,1.747],[.048,1.354,.022],.005);
-     if(!low)for(let j=0;j<7;j++)bolt('steel',[s*.379,-3.743+j*.209,1.764],.014);
+   if(all){
+     // The fixed engine stays between the cab floor rails. Its rear flange
+     // needs 2.313 m of radial clearance from the front trunnions.
+     for(const s of S){
+       box('steel',[s*.899,-3.42,1.698],[1.042,2.255,.024],.012);
+       box('ink',[s*.389,-3.058,1.989],[.028,1.438,.576],.008);
+       box('trim',[s*.397,-3.061,1.72],[.05,1.438,.021],.006);
+       for(let j=0;j<5;j++)box('trim',[s*1.085,-4.305+j*.44,1.676],[.601,.075,.019],.007);
+       // Uprights on the bumper side of the crossmember, clear of the engine tray.
+       skin('steel',s,.758,[[-4.681,1.038],[-4.59,1.038],[-4.598,1.768],[-4.639,1.681]],.065);
+     }
+     box('steel',[0,-4.164,1.698],[.762,.762,.024],.007);
+     box('ink',[0,-3.785,1.979],[.757,.024,.611],.005);
+     box('gasket',[0,-3.06,2.288],[.8,1.431,.022],.008);
+     for(let j=0;j<8;j++)box('trim',[0,-3.677+.176*j,2.275],[.661,.064,.005],.002);
+   }else{
+     for(const s of S){
+       box('steel',[s*.90275,-3.42,1.656],[1.0355,2.26,.108],.012);
+       box('ink',[s*.376,-3.116,1.663],[.028,1.348,.15],.006);
+       box('alloy',[s*.379,-3.116,1.747],[.048,1.354,.022],.005);
+       if(!low)for(let j=0;j<7;j++)bolt('steel',[s*.379,-3.743+j*.209,1.764],.014);
+     }
+     for(const [y,d] of [[-4.165,.77],[-2.37,.16]])box('steel',[0,y,1.656],[.771,d,.108],.007);
+     for(const y of [-3.775,-2.455])box('trim',[0,y,1.676],[.752,.034,.127],.005);
    }
-   for(const [y,d] of [[-4.165,.77],[-2.37,.16]])box('steel',[0,y,1.656],[.771,d,.108],.007);
-   for(const y of [-3.775,-2.455])box('trim',[0,y,1.676],[.752,.034,.127],.005);
    if(entry){
      // The insulated tunnel cover is lowered for driving.
-     box('gasket',[0,-3.092,2.011],[.725,1.316,.556],.054);
+     if(!all)box('gasket',[0,-3.092,2.011],[.725,1.316,.556],.054);
      box('seat',[0,-3.092,2.295],[.698,1.29,.041],.017);
      box('rubber',[0,-3.053,2.321],[.554,.57,.018],.008);
      for(const s of S){
@@ -112,17 +133,17 @@ function buildCrane(g,low=false,cut=false){
        torus('trim',[s*.154,-2.594,2.334],.081,.012,'z',20,6);
      }
    }else g.stock('power',()=>craneEngine(g,false,low));
-   box('paint',[0,-4.485,2.026],[2.84,.13,.652],.021);
-   box('trim',[0,-4.43,2.355],[2.84,.239,.038],.017);
-   box('paint',[0,-2.337,1.974],[2.841,.094,.544],.013);
-   box('trim',[0,-2.337,2.252],[2.841,.108,.023],.007);
+   box('paint',[0,-4.485,2.026],[all?2.676:2.84,.13,.652],.021);
+   box('trim',[0,-4.43,2.355],[all?2.659:2.84,.239,.038],.017);
+   box('paint',[0,all?-2.315:-2.337,1.974],[2.841,all?.05:.094,.544],.013);
+   box('trim',[0,-2.337,2.252],[2.841,all?.084:.108,.023],.007);
    box('ink',[0,-4.223,2.006],[2.643,.421,.543],.044);
-   box('trim',[0,-4.21,2.254],[2.749,.49,.133],.047);
+   box('trim',[0,-4.21,2.254],[all?2.601:2.749,.49,.133],.047);
    box('seat',[0,-4.308,2.318],[2.596,.206,.038],.013);
    if(!low)for(let j=0;j<26;j++)box('ink',[-1.213+j*.097,-4.296,2.34],[.043,.114,.008],.002);
    for(const s of S){
      const x=s*.808;
-     if(!entry||s>0){
+     if(!entry||s>0&&!all){
      box('paint',[s*1.371,-3.404,1.786],[.102,2.042,.195],.014);
      box('trim',[s*1.371,-3.404,1.891],[.111,2.042,.029],.007);
      }
@@ -147,7 +168,7 @@ function buildCrane(g,low=false,cut=false){
      bar('ink',[x+s*.345,-2.842,2.139],[x+s*.345,-2.842,2.337],.036);
      box('ink',[x+s*.345,-3.041,2.347],[.091,.414,.068],.022);
      for(let j=0;j<4;j++)box('steel',[x,-2.854+j*.014,2.288+j*.119],[.199,.035,.017],.004,[-.11,0,0]);
-     box('ink',[s*.713,-2.402,2.026],[.809,.078,.312],.024);
+     box('ink',[s*(all?.811:.713),-2.402,2.026],[.809,.078,.312],.024);
      // Dashboard wings and vents
      box('gasket',[s*1.205,-3.957,2.185],[.193,.044,.156],.016);
      for(let j=0;j<4;j++)mark('alloy',s*1.205,-3.926,2.136+j*.033,.159,.012);
@@ -201,7 +222,7 @@ function buildCrane(g,low=false,cut=false){
      for(const s of S){
        box('trim',[s*.738,-3.857,2.967],[.996,.256,.024],.01,[.146,0,0]);
        for(let j=0;j<7;j++)mark('ink',s*(.179+j*.037),-3.744,3.053,.019,.082);
-       if(s<0)continue;
+       if(s<0||all)continue;
        skin('ink',s,1.392,[[-4.31,2.32],[-3.822,3.038],[-2.85,3.038],[-2.85,2.32]],.018);
        skin('glass',s,1.386,[[-4.218,2.378],[-3.774,2.98],[-2.942,2.98],[-2.942,2.378]],.005);
        box('seat',[s*1.384,-3.553,2.122],[.068,1.483,.381],.033);
@@ -286,10 +307,10 @@ function buildCrane(g,low=false,cut=false){
      box('trim',[0,1.094,z],[2.563,.017,.041],.007);
    box('alloy',[0,1.061,2.401],[2.694,.073,.031],.007);
    for(const s of S){
-     box('steel',[s*1.342,2.942,2.151],[.058,3.672,.209],.012);
-     box('alloy',[s*1.331,2.936,2.384],[.061,3.718,.042],.008);
+     box('steel',[s*1.342,all?2.922:2.942,2.151],[.058,all?3.632:3.672,.209],.012);
+     box('alloy',[s*1.331,all?2.906:2.936,2.384],[.061,all?3.658:3.718,.042],.008);
      for(let j=0;j<=5;j++){
-       const y=1.142+.72*j;
+       const y=1.142+(all?.704:.72)*j;
        box('trim',[s*1.351,y,2.233],[.074,.069,.321],.008);
        box('steel',[s*1.392,y,2.127],[.031,.127,.148],.009);
        for(const z of [2.104,2.172])punct(s*1.413,y,z,.014);
@@ -303,7 +324,7 @@ function buildCrane(g,low=false,cut=false){
      for(const z of [2.115,2.358]){
        cyl('steel',[s*1.468,4.925,z],.025,.136,'z',14);
        cyl('bright',[s*1.468,4.925,z],.016,.156,'z',14);
-       box('steel',[s*1.452,4.891,z],[.077,.057,.091],.008);
+       box('steel',[s*1.452,4.891,z+(all?.047:0)],[.077,.057,all?.029:.091],.008);
      }
      onGate(g,s,()=>{
        box('trim',[s*.698,4.823,2.264],[1.377,.075,.357],.015);
@@ -323,7 +344,7 @@ function buildCrane(g,low=false,cut=false){
          box('steel',[s*1.351,4.879,z],[.076,.05,.058],.011);
          bolt('ink',[s*1.341,4.923,z],.015,'y');
        }
-       box('gasket',[s*.045,4.823,2.257],[.062,.087,.355],.012);
+       box('gasket',[s*.045,4.823,2.257],[.062,.087,all?.344:.355],.012);
        box('alloy',[s*.045,4.891,2.251],[.045,.044,.135],.011);
        bar('ink',[s*.044,4.915,2.27],[s*.151,4.915,2.334],.012);
        for(const x of [.18,.87,1.23])for(const z of [2.108,2.423])
@@ -332,7 +353,7 @@ function buildCrane(g,low=false,cut=false){
    }
  }
  // Backbone and twin chassis rails
- box('ink',[0,.015,1.274],[1.68,9.43,.44],.052);
+ box('ink',[0,all?.109:.015,1.274],[1.68,all?9.242:9.43,.44],.052);
  for(const y of axles){
    cyl('steel',[0,y,tireZ],.145,2.1,'x');
    if(!low)cyl('ink',[0,y,tireZ],.255,.57,'x');
@@ -346,7 +367,7 @@ function buildCrane(g,low=false,cut=false){
    }
  }
  for(const s of S){
-   box('steel',[s*.678,.036,1.067],[.161,9.36,.196],.023);
+   box('steel',[s*.678,all?.102:.036,1.067],[.161,all?9.228:9.36,.196],.023);
    for(const [y,len] of [[-2.0675,3.19],[2.6525,3.19]]){
      box('ink',[s*1.138,y,1.548],[.78,len,.104],.015);
      box('steel',[s*1.52,y,1.575],[.04,len,.062],.008);
@@ -366,20 +387,22 @@ function buildCrane(g,low=false,cut=false){
    for(const [y,d] of [[-4.186,.811],[-1.493,1.913]])box('ink',[0,y,1.517],[.774,d,.186],.01);
  }else box('ink',[0,-2.564,1.517],[1.683,4.055,.186],.025);
  // Chamfered cab shell. The glazing follows the same rake on front and side.
- const roof=[[-4.55,1.602],[-4.55,2.352],[-3.964,3.16],[-3.848,3.225],[-2.29,3.225],[-2.29,1.602]];
+ const floor=all?1.622:1.602;
+ const roof=[[-4.55,floor],[-4.55,2.352],[-3.964,3.16],[-3.848,3.225],[-2.29,3.225],[-2.29,floor]];
  const slope=-Math.atan2(.586,.808);
- if(cut||entry)cockpit();
+ if(cut||entry)onCab(g,cockpit);
  if(service){
    g.stock('power',()=>craneEngine(g,false,low));
    // Longitudinal engine cradle and retained hoses. The cab swings clear of
    // these, leaving the power pack in place between the original rails.
    for(const s of S){
-     box('steel',[s*.402,-3.117,1.607],[.086,1.425,.157],.011);
-     box('alloy',[s*.402,-3.117,1.695],[.105,1.409,.027],.008);
-     for(let i=0;i<7;i++)bolt('bright',[s*.405,-3.744+i*.208,1.717],.018);
+     const lift=all?-.046:0;
+     box('steel',[s*.402,-3.117,1.607+lift],[.086,1.425,.157],.011);
+     box('alloy',[s*.402,-3.117,1.695+lift],[.105,1.409,.027],.008);
+     for(let i=0;i<7;i++)bolt('bright',[s*.405,-3.744+i*.208,1.717+lift],.018);
      box('ink',[s*.602,-3.129,1.617],[.264,1.222,.036],.01);
-     for(let i=0;i<3;i++)rail(i===1?'rust':'trim',[[s*(.484+i*.058),-3.726,1.626],[s*(.484+i*.058),-3.658,1.678],[s*(.512+i*.058),-3.233,1.678],[s*(.512+i*.058),-2.502,1.678],[s*.54,-2.349,1.597]],.021);
-     for(const y of [-3.519,-2.687])box('alloy',[s*.565,y,1.701],[.177,.049,.022],.008);
+     for(let i=0;i<3;i++)rail(i===1?'rust':'trim',[[s*(.484+i*.058),-3.726,1.626],[s*(.484+i*.058),-3.658,1.678+lift],[s*(.512+i*.058),-3.233,1.678+lift],[s*(.512+i*.058),-2.502,1.678+lift],[s*.54,-2.349,1.597]],.021);
+     for(const y of [-3.519,-2.687])box('alloy',[s*.565,y,1.701+lift],[.177,.049,.022],.008);
      cyl('steel',[s*.721,-4.62,1.06],.069,.34,'x',18);
      cyl('alloy',[s*.721,-4.62,1.06],.043,.386,'x',18);
      punct(s*.927,-4.62,1.06,.023);
@@ -393,34 +416,34 @@ function buildCrane(g,low=false,cut=false){
  const cab=[-1.42,-1.376,1.376,1.42].map((x,i)=>(i===0||i===3?inset:roof).map(([y,z])=>[x,y,z]));
  const caps=[0,1,2,3,4,5];
  if(!entry)g.poly('paint',cab[0],[caps]);
- else{
+ else for(const s of all?S:[-1]){
    // Leave the actual opening free. The header follows the windscreen rake.
    const border=[[-4.448,1.66],[-4.448,2.347],[-3.892,3.134],[-2.75,3.134],[-2.75,1.66]];
    const outside=[...inset.slice(0,4),[-2.75,3.181],[-2.334,3.181],[-2.334,1.646],[-2.75,1.646]];
    const inside=[...border.slice(0,3),[-3.836,3.134],border[3],[-2.71,3.134],[-2.71,1.66],border[4]];
    for(let j=0;j<outside.length;j++){
      const k=(j+1)%outside.length;
-     skin('paint',-1,1.42,[outside[j],outside[k],inside[k],inside[j]],-.079);
+     skin('paint',s,1.42,[outside[j],outside[k],inside[k],inside[j]],-.079);
    }
-   skin('paint',-1,1.42,[[-2.75,1.66],[-2.75,3.134],[-2.71,3.134],[-2.71,1.66]],-.079);
-   rail('gasket',[...border,border[0]].map(([y,z])=>[-1.391,y,z]),.015);
-   box('steel',[-1.37,-2.741,2.193],[.095,.035,.126],.009);
-   rail('alloy',[[-1.354,-2.75,2.172],[-1.354,-2.79,2.172],[-1.354,-2.79,2.214],[-1.354,-2.75,2.214]],.009);
+   skin('paint',s,1.42,[[-2.75,1.66],[-2.75,3.134],[-2.71,3.134],[-2.71,1.66]],-.079);
+   rail('gasket',[...border,border[0]].map(([y,z])=>[s*1.391,y,z]),.015);
+   box('steel',[s*1.37,-2.741,2.193],[.095,.035,.126],.009);
+   rail('alloy',[[s*1.354,-2.75,2.172],[s*1.354,-2.79,2.172],[s*1.354,-2.79,2.214],[s*1.354,-2.75,2.214]],.009);
    for(const z of [1.92,2.156]){
-     box('steel',[-1.445,-4.494,z],[.071,.041,.09],.007);
-     cyl('alloy',[-1.482,-4.47,z],.02,.108,'z',12);
+     box('steel',[s*1.445,-4.494,z],[.071,.041,.09],.007);
+     cyl('alloy',[s*1.482,-4.47,z],.02,.108,'z',12);
    }
-   box('trim',[-1.36,-3.578,1.66],[.115,1.591,.034],.008);
-   for(let j=0;j<18;j++)box('alloy',[-1.361,-4.267+.081*j,1.681],[.092,.028,.009],.003);
+   box('trim',[s*1.36,-3.578,1.66],[.115,1.591,.034],.008);
+   for(let j=0;j<18;j++)box('alloy',[s*1.361,-4.267+.081*j,1.681],[.092,.028,.009],.003);
  }
- g.poly('paint',cab[3],[[...caps].reverse()]);
+ if(!all)g.poly('paint',cab[3],[[...caps].reverse()]);
  for(let i=1;i<4;i++)for(let j=0;j<6;j++){
    if(service&&i===2&&j===5)continue;
    if(entry&&i===2&&(j===0||j===5))continue;
    const k=(j+1)%6;
    quad('paint',[cab[i-1][j],cab[i][j],cab[i][k],cab[i-1][k]]);
  }
- if(service){
+ if(service&&!all){
    // Recessed centre tunnel inside the raised cab, with an insulated liner.
    for(const s of S){
      box('ink',[s*.913,-3.42,1.739],[.926,2.252,.058],.018);
@@ -516,7 +539,7 @@ function buildCrane(g,low=false,cut=false){
    };
    if(a<0)onCab(g,bumper);else bumper();
  }
- box('ink',[0,-4.155,1.366],[2.542,1.051,.484],.041);
+ box('ink',[0,all?-4.065:-4.155,1.366],[2.542,all?.871:1.051,.484],.041);
  for(const s of S){
    if(!cut)onDoor(g,s,()=>{
    skin('gasket',s,1.42,[[-4.448,1.66],[-4.448,2.347],[-3.892,3.134],[-2.75,3.134],[-2.75,1.66]],.016);
@@ -527,30 +550,31 @@ function buildCrane(g,low=false,cut=false){
    box('ink',[1.484*s,-2.996,2.172],[.061,.193,.07],.019);
    });
    box('ink',[s*1.35,-4.221,1.426],[.172,.727,.347],.029);
-   box('steel',[s*1.455,-4.22,1.57],[.24,.806,.078],.014);
+   box('steel',[s*1.455,all?-4.156:-4.22,1.57],[.24,all?.678:.806,.078],.014);
    for(let i=0;i<2;i++)box('alloy',[s*1.45,-4.22,1.083+i*.237],[.226,.712,.06],.014);
    for(const y of [-4.538,-3.91])box('steel',[s*1.422,y,1.252],[.083,.052,.418]);
    if(cut)continue;
    onDoor(g,s,()=>{
-   if(entry&&s<0){
+   if(entry&&(s<0||all)){
      // Inner door card and twist latch move with the glazing, not the pillar.
      skin('trim',s,1.418,[[-4.393,1.713],[-4.393,2.336],[-3.871,3.098],[-2.803,3.098],[-2.803,1.713]],-.042);
      skin('gasket',s,1.375,[[-4.35,2.327],[-3.845,3.05],[-2.881,3.05],[-2.881,2.327]],-.009);
      skin('glass',s,1.365,[[-4.236,2.385],[-3.805,2.995],[-2.939,2.995],[-2.939,2.385]],-.008);
-     box('seat',[-1.354,-3.574,2.078],[.052,1.449,.382],.024);
-     box('ink',[-1.303,-3.47,2.116],[.097,.66,.077],.022);
-     box('gasket',[-1.327,-3.042,2.188],[.053,.219,.098],.018);
-     box('alloy',[-1.29,-3.048,2.197],[.038,.171,.035],.009,[.153,0,0]);
-     rail('alloy',[[-1.338,-3.47,2.144],[-1.268,-3.463,2.173],[-1.275,-3.256,2.172],[-1.334,-3.239,2.147]],.013);
-     box('ink',[-1.325,-3.569,1.982],[.049,.747,.123],.012);
-     cyl('gasket',[-1.314,-4.094,2.063],.136,.056,'x',24);
-     cyl('grille',[-1.276,-4.094,2.063],.112,.022,'x',24);
-     torus('alloy',[-1.263,-4.094,2.063],.111,.007,'x',24,6);
-     for(let j=-4;j<=4;j++)box('trim',[-1.259,-4.094,2.063+.021*j],[.008,2*Math.sqrt(.011-.000441*j*j),.009]);
-     for(const z of [1.92,2.156])box('steel',[-1.47,-4.426,z],[.042,.084,.049],.01);
+     box('seat',[s*1.354,-3.574,2.078],[.052,1.449,.382],.024);
+     box('ink',[s*1.303,-3.47,2.116],[.097,.66,.077],.022);
+     box('gasket',[s*1.327,-3.042,2.188],[.053,.219,.098],.018);
+     box('alloy',[s*1.29,-3.048,2.197],[.038,.171,.035],.009,[.153,0,0]);
+     rail('alloy',[[s*1.338,-3.47,2.144],[s*1.268,-3.463,2.173],[s*1.275,-3.256,2.172],[s*1.334,-3.239,2.147]],.013);
+     box('ink',[s*1.325,-3.569,1.982],[.049,.747,.123],.012);
+     const speaker=all?-3.767:-4.094;
+     cyl('gasket',[s*1.314,speaker,2.063],.136,.056,'x',24);
+     cyl('grille',[s*1.276,speaker,2.063],.112,.022,'x',24);
+     torus('alloy',[s*1.263,speaker,2.063],.111,.007,'x',24,6);
+     for(let j=-4;j<=4;j++)box('trim',[s*1.259,speaker,2.063+.021*j],[.008,2*Math.sqrt(.011-.000441*j*j),.009]);
+     for(const z of [1.92,2.156])box('steel',[s*1.47,-4.426,z],[.042,.084,.049],.01);
    }
    // Rear-view mirror and three-point support
-   rail('ink',[[s*1.41,-4.065,3.146],[s*1.662,-4.294,3.122],[s*1.688,-4.376,2.356],[s*1.43,-4.381,2.272]],.025);
+   rail('ink',[[s*(all?1.453:1.41),all?-3.844:-4.065,all?3.067:3.146],[s*1.662,-4.294,3.122],[s*1.688,-4.376,2.356],[s*1.43,-4.381,2.272]],.025);
    box('ink',[s*1.691,-4.359,2.769],[.227,.144,.415],.045);
    box('alloy',[s*1.691,-4.278,2.769],[.193,.022,.351],.01);
    box('ink',[s*1.692,-4.38,2.482],[.19,.137,.137],.014);
@@ -619,7 +643,7 @@ function buildCrane(g,low=false,cut=false){
  box('trim',[0,-1.344,3.521],[1.54,.833,.058],.018);
  for(let i=0;i<8;i++)box('steel',[0,-1.687+i*.096,3.566],[1.422,.046,.039],.011);
  cyl('paint',[.923,-1.325,3.542],.171,.116);
- box('ink',[0,-2.14,2.348],[2.092,.302,1.503],.061);
+ box('ink',[0,-2.14,2.348],[2.092,all?.282:.302,1.503],.061);
  if(!low){
    // Flexible bellows between the two insulated bodies.
    for(let j=0;j<5;j++)box('rubber',[0,-2.247+.05*j,2.351],[2.162,.028,1.547],.013);
@@ -733,11 +757,14 @@ function buildCrane(g,low=false,cut=false){
  for(const x of [-.822,0,.822])box('trim',[x,4.874,1.869],[.088,.058,.355],.012);
  if(loading)rearGate();
  if(cut||loading)cargo();
- else g.stock('canopy',()=>{
+ if(all||!cut&&!loading)g.stock('canopy',()=>{
    // The tarp is drawn toward each tie-down. Adjacent spans sag, with smaller
    // creases converging at the eyelets. Compute normals from neighbouring ribs.
-   const ends=[1.11,4.77],count=low?10:80;
-   const outline=[[-1.431,2.061],[-1.437,2.19],[-1.382,2.369],[-1.294,2.501],[-1.131,2.545],[-.671,2.566],[0,2.578],[.671,2.566],[1.131,2.545],[1.294,2.501],[1.382,2.369],[1.437,2.19],[1.431,2.061]];
+   const ends=all?[1.014,4.723]:[1.11,4.77],count=low?10:80;
+   // The short factory canvas sits outboard of the full-width load bay.
+   // Keep the rear curtain rolled above the split gate and below the hook.
+   const outline=all?[[-1.451,2.061],[-1.458,2.19],[-1.453,2.375],[-1.43,2.481],[-1.285,2.552],[-.671,2.568],[0,2.578],[.671,2.568],[1.285,2.552],[1.43,2.481],[1.453,2.375],[1.458,2.19],[1.451,2.061]]:
+   [[-1.431,2.061],[-1.437,2.19],[-1.382,2.369],[-1.294,2.501],[-1.131,2.545],[-.671,2.566],[0,2.578],[.671,2.566],[1.131,2.545],[1.294,2.501],[1.382,2.369],[1.437,2.19],[1.431,2.061]];
    const ribs=Array.from({length:count+1},(_,j)=>{
      const y=ends[0]+(ends[1]-ends[0])*j/count, t=j*5/count,span=t%1;
      const slack=Math.sin(pi*span),corner=Math.abs(span-.5)*2;
@@ -763,7 +790,7 @@ function buildCrane(g,low=false,cut=false){
      });
      if(prev)for(let k=1;k<ring.length;k++)
        quad('ivory',[prev[k-1],prev[k],ring[k],ring[k-1]],[prevNormals[k-1],prevNormals[k],normals[k],normals[k-1]]);
-     if(!j||j===count)plate('ivory',ring,[0,j?.019:-.019,0]);
+     if(!j||j===count&&!all)plate('ivory',ring,[0,j?.019:-.019,0]);
      if(tight){
        const path=ring.map(([x,y,z],i)=>[x+normals[i][0]*.013,y,z+normals[i][2]*.013]);
        for(let k=1;k<path.length;k++){
@@ -785,7 +812,13 @@ function buildCrane(g,low=false,cut=false){
      }
      prev=ring;prevNormals=normals;
    }
-   for(const s of S){
+   if(all){
+     cyl('ivory',[0,4.763,2.548],.057,2.714,'x',18);
+     for(const s of S){
+       for(const x of [.592,1.146])cyl('ink',[s*x,4.763,2.548],.061,.048,'x',18);
+       cyl('trim',[s*1.358,4.763,2.548],.039,.021,'x',14);
+     }
+   }else for(const s of S){
      bar('ink',[s*1.244,4.801,2.483],[s*.707,4.88,2.061],.016);
      if(!low){
        box('alloy',[s*1.244,4.797,2.47],[.076,.042,.054],.009);
@@ -1140,7 +1173,7 @@ function cranePart(g,key,cut=false,low=false){
  const {box,rod,tube,bolt,cyl,torus,plate,quad}=g, sides=[-1,1];
  if(g.access)cut=false;
  if(key==='power'){
-   if(cut||g.access==='engine')craneEngine(g,true,low);
+   if(cut||movable(g,'engine'))craneEngine(g,true,low);
    craneCyclones(g,low);
    return;
  }
@@ -1266,7 +1299,8 @@ function cranePart(g,key,cut=false,low=false){
  if(key==='canopy'){
    craneJib(g,false,true);
    const tau=2*Math.PI;
-   const hoops=[1.128,1.836,2.573,3.319,4.063,4.785];
+   const all=g.access==='all';
+   const hoops=[1.128,1.836,2.573,3.319,4.063,all?4.706:4.785];
    const roof=[[-1.448,2.088],[-1.448,2.139],[-1.448,2.308],[-1.448,2.505],[-1.448,2.692],[-1.448,2.871],[-1.448,3.079],[-1.418,3.156],[-1.29,3.207],[-.655,3.246],[0,3.255],[.655,3.246],[1.29,3.207],[1.418,3.156],[1.448,3.079],[1.448,2.871],[1.448,2.692],[1.448,2.505],[1.448,2.308],[1.448,2.139],[1.448,2.088]];
    // A drop at the headboard clears the lifting ram. Rear hems are outside
    // the last hoop and leave the tailgate panniers free to open.
@@ -1287,7 +1321,7 @@ function cranePart(g,key,cut=false,low=false){
    for(const s of sides){
      const path=hoops.map(y=>[1.431*s,y,frame(y)[6][2]-.099]);
      tube('alloy',path,.014,7);
-     rod('steel',[s*1.45,1.117,2.13],[s*1.45,4.793,2.13],.017,8);
+     rod('steel',[s*1.45,1.117,2.13],[s*1.45,all?4.714:4.793,2.13],.017,8);
    }
    if(cut)return;
    // Canvas is stretched over the hoop edges. The roof sags gently between
@@ -1315,7 +1349,7 @@ function cranePart(g,key,cut=false,low=false){
      const r=ribs[j],y=r[0][1];
      if(j)for(let k=1;k<=20;k++)
        quad(k===1||k===20?'ink':'olive',[ribs[j-1][k-1],ribs[j-1][k],r[k],r[k-1]],[normal(j-1,k-1),normal(j-1,k),normal(j,k),normal(j,k-1)]);
-     if(j===0||j===60)plate('olive',r,[0,j?.012:-.012,0]);
+     if(j===0||j===60&&!all)plate('olive',r,[0,j?.012:-.012,0]);
      if(j%12===0){
        tube('trim',r.filter((_,k)=>k===0||k===20||k>=6&&k<=14),.016,6);
        for(const s of sides){
@@ -1331,6 +1365,18 @@ function cranePart(g,key,cut=false,low=false){
        cyl('ink',[x+s*.021,y,2.132],.012,.01,'x',8);
        for(const t of sides)rod('ink',[x+s*.024,y,2.132],[s*1.515,y+t*.185,2.012],.011,7);
      }
+   }
+   if(all){
+     cyl('olive',[0,4.771,3.136],.082,2.68,'x',18);
+     for(const s of sides){
+       for(const x of [.556,1.022]){
+         cyl('ink',[s*x,4.771,3.136],.089,.054,'x',18);
+         box('alloy',[s*x,4.855,3.137],[.057,.015,.039],.005);
+         box('ink',[s*x,4.737,3.212],[.054,.077,.064],.011);
+       }
+       cyl('trim',[s*1.341,4.771,3.136],.046,.011,'x',14);
+     }
+     return;
    }
    for(const s of sides){
      box('ink',[s*.965,4.804,2.599],[.036,.013,.969]);
@@ -1436,9 +1482,9 @@ function cranePart(g,key,cut=false,low=false){
  if(key==='supplies'){
    // Two tailgate panniers bolt to a drop-down tray. The gate remains fitted
    // in inspection mode. Keep its rear lights and reflective panels visible.
-   if(g.access!=='rear')box('steel',[0,5.067,1.623],[1.479,.471,.067],.012);
+   if(!movable(g,'rear'))box('steel',[0,5.067,1.623],[1.479,.471,.067],.012);
    for(const s of sides)onGate(g,s,()=>{
-     if(g.access==='rear'){
+     if(movable(g,'rear')){
        box('steel',[s*.382,5.089,1.623],[.722,.438,.067],.012);
        for(const x of [.13,.652])box('alloy',[s*x,4.89,1.916],[.041,.034,.568],.009);
      }

@@ -1,8 +1,8 @@
 (() => {
 'use strict';
 function buildBody(g){
-  const hatch=g.access==='rear',engine=g.access==='engine';
-  const aft=(s,fn)=>engine?g.hinge([s*1.871,5.32,3.06],'z',-s*1.72,fn):fn();
+  const live=g.access==='all',hatch=live||g.access==='rear',engine=live||g.access==='engine';
+  const aft=(s,fn)=>engine?g.hinge([s*1.871,5.32,3.06],'z',-s*1.72,fn,'engine'):fn();
   const {box,cyl,rod,plate,bolt,tube,torus,rnd}=g;
   const sides=[-1,1],pi=Math.PI;
   // Welded tub. The track shoulders are deliberately proud of the cabin walls.
@@ -161,7 +161,7 @@ function buildBody(g){
     cyl('glass',[-1.928,1.224,3.551],.206,.012,'x',32);
   }
   };
-  if(hatch)g.hinge([-2.176,1.801,3.12],'z',-1.61,loadingDoor);else loadingDoor();
+  if(hatch)g.hinge([-2.176,1.801,3.12],'z',-1.61,loadingDoor,'rear');else loadingDoor();
   // Rear double doors, embedded lamps, ladder.
   for(const s of sides){
     aft(s,()=>{
@@ -268,7 +268,7 @@ function buildBody(g){
 }
 /* Dimensions in metres. -Y is the direction of travel. */
 function buildCab(g) {
-  const open=g.access==='cab';
+  const open=g.access==='cab'||g.access==='all';
   const {box,cyl,rod,poly,plate,tube}=g;
   // Seat every hex head through its skin, including on the raked windscreen.
   const bolt=(m,c,r,axis)=>g.bolt(m,c,r,axis,r*1.65);
@@ -309,7 +309,7 @@ function buildCab(g) {
   ];
   ['ink','steel','paint','ivory','ivory','paint','gasket','alloy','paint','paint'].forEach((m,i)=>shell(m,stations[i],stations[i+1]));
   if(open){
-    cutBody(g,false);
+    if(g.access!=='all')cutBody(g,false);
     box('tread',[0,-3.596,2.156],[3.774,2.91,.026],.009);
     for(const s of sides){
       box('rubber',[s*.975,-4.473,2.183],[1.125,1.012,.024],.007);
@@ -458,7 +458,7 @@ function buildCab(g) {
       for(const y of [-4.258,-4.124])bolt('bright',S(y,z,.045),.012,'x');
     }
     };
-    if(open&&s<0)g.hinge([-2.024,-4.19,3.17],'z',1.283,leaf);else leaf();
+    if(open&&(s<0||g.access==='all'))g.hinge([s*2.024,-4.19,3.17],'z',-s*1.283,leaf,s<0?'cab':'passenger');else leaf();
     // Side grab rails, recessed side panel and roof pillar air intake.
     for(const z of [2.493,3.626]){
       side('steel',-2.729,z,.088,.154,.014,.002,.023);
@@ -1275,7 +1275,7 @@ function cutBody(g,low){
   const {box,cyl,tube,rod,torus,bolt,plate}=g,sides=[-1,1];
   const B=(m,x,y,z,a,b,c,r=0)=>box(m,[x,y,z],[a,b,c],low?0:r);
   const C=(m,x,y,z,r,d,axis='z')=>cyl(m,[x,y,z],r,d,axis,low?9:20);
-  const cabin=g.access==='cab',port=g.access==='rear';
+  const live=g.access==='all',cabin=live||g.access==='cab',port=live||g.access==='rear';
   if(!g.access){
   B('steel',0,.01,1.666,2.04,9.98,.61,.104);
   B('gasket',0,.012,1.981,4.07,10.43,.081,.028);
@@ -1342,7 +1342,7 @@ function cutBody(g,low){
     B('steel',s*.69,3.867,2.212,.156,2.411,.179,.03);
     B('stripe',s*.507,.081,2.134,.034,4.569,.019);
   }
-  if(g.access==='engine'){
+  if(live||g.access==='engine'){
     g.stock('power',()=>powerUnit(g,false,low));
     for(const s of sides){
       B('steel',s*.69,3.882,2.212,.156,2.411,.179,.03);
@@ -1357,9 +1357,9 @@ function cutBody(g,low){
       B('alloy',s*.73,5.079,2.212,.199,.092,.203,.01);
     }
     for(const y of [3.27,4.51])B('steel',0,y,2.238,2.446,.166,.11,.015);
-    return;
+    if(!live)return;
   }
-  if(!port){
+  if(!port||live){
   // Instruments and a separate pitched steering column.
   rod('steel',[-.975,-4.812,2.675],[-.975,-4.314,3.033],.066);
   const hub=[-.975,-4.314,3.033];
@@ -1376,7 +1376,7 @@ function cutBody(g,low){
   B('rubber',0,-3.856,2.597,.466,.624,.047,.021);
   rod('ink',[0,-3.891,2.611],[0,-3.848,2.846],.031);
   B('alloy',0,-3.848,2.878,.102,.128,.081,.034);
-  if(cabin)return;
+  if(cabin&&!live)return;
   }
   // Insulated service space, electronics bay and bunk across the aisle.
   B('ink',1.294,-1.248,2.858,.913,1.2,1.472,.049);
@@ -1398,7 +1398,7 @@ function cutBody(g,low){
   B('olive',1.266,1.874,3.039,.723,.791,.286,.043);
   for(const v of [1.672,2.076])B('ink',1.266,v,3.196,.721,.052,.039,.008);
   if(port){
-    for(let k=0;k<9;k++)B('trim',0,-1.62+k*.469,2.129,.89,.029,.012);
+    if(!live)for(let k=0;k<9;k++)B('trim',0,-1.62+k*.469,2.129,.89,.029,.012);
     for(const y of [-1.515,-.32,.904,2.164]){
       B('steel',0,y,3.995,3.672,.093,.052,.011);
       B('light',-.53,y,3.951,1.692,.062,.025,.006);
@@ -1446,7 +1446,10 @@ globalThis.PPKGeometry.builders.mt07=(g,run,id,key,cut,low)=>{
       run('body',g=>cutBody(g,low));run('tracks',g=>buildTracks(g,false,low));return;
     }
     if(cut&&['supplies','thermal','rack','expedition','survey','service'].includes(key))return;
-    if(key==='power')return cut?powerUnit(g,true,low):coolingPack(g);
+    if(key==='power'){
+      if(g.access==='all')coolingPack(g);
+      return cut?powerUnit(g,true,low):coolingPack(g);
+    }
     if(!key&&low)return buildDrivingMesh(g);
     if(!key){run('body',buildBody);run('cab',buildCab);run('tracks',buildTracks);return;}
     const kits={expedition:buildExpedition,survey:buildSurvey,service:buildService};

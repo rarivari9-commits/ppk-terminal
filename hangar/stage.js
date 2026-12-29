@@ -1,6 +1,50 @@
 /* EVO-5 | white service hall. World units in metres; the four free bays face in. */
 (function(){
 'use strict';
+// One program for all finishes. Keep the two existing patina samples in
+// part space so deposits stay attached to moving doors and their fittings.
+const paintWear={paint:1,ivory:1,stripe:1,danger:1,ink:.84,trim:.59,
+  steel:.47,alloy:.51,bright:.36,tread:.65};
+const roadWear=new Set([...Object.keys(paintWear),'rubber','rust','grille','gasket','light']);
+window.PPKSurface=function(shader,name){
+  shader.uniforms.finishWear={value:[paintWear[name]||0,roadWear.has(name)?1:0,name==='rubber'?1:0]};
+  shader.fragmentShader='uniform vec3 finishWear;\n'+shader.fragmentShader
+    .replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec2 coords=vec2(vMetal.x+vMetal.y*.846,vMetal.z+vMetal.y*.345-vMetal.x*.408);
+      vec3 dust=texture2D(patina,coords*.44).rgb;
+      vec3 speck=texture2D(patina,coords*1.281).bgr;
+      float grime=wear*clamp(.39*dust.x+.27*dust.y+.19*speck.y-.288,0.,.5);
+      diffuseColor.rgb*=1.-grime*vec3(.76,.97,1.15);
+      // Interpolated unit normals shorten on bevels, never on a flat sheet.
+      float lip=finishWear.x*smoothstep(.032,.39,1.-dot(vPanel,vPanel));
+      float pits=smoothstep(.537,.772,.44*speck.r+.36*dust.b+.2*dust.g);
+      float chip=lip*(.047+.93*pits);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.054,.041,.033),chip);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.38,.392,.401),chip*chip);
+      // A ragged tide line of dried salt above the road film. Workshop
+      // interiors, seats, lamps and packages do not get a tide line.
+      float splash=.49*dust.x+.33*speck.b+.18*dust.g;
+      float heightOnBody=vMetal.z*climate.z;
+      float roadRubber=finishWear.z*(1.-smoothstep(1.35,1.56,heightOnBody));
+      float edge=mix(heightOnBody-1.,-.43,roadRubber)+(splash-.5)*1.71+(speck.r-.5)*.53;
+      float low=finishWear.y*wear*(1.-smoothstep(-.95,.34,edge));
+      float mud=low*(.061+.73*smoothstep(.303,.769,.58*speck.r+.42*dust.x));
+      float brine=finishWear.y*wear*(1.-smoothstep(.017,.168,abs(edge+.155)));
+      float salt=(.46*brine+.21*low)*smoothstep(.47,.79,.68*dust.b+.32*speck.g);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.087,.066,.049),mud);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.414,.38),salt);
+    `)
+    .replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      float abrasion=clamp(mud*.54+salt*.82,0.,1.);
+      roughnessFactor=clamp(roughnessFactor+(dust.y-.46)*.164*wear+abrasion*.55-chip*.145,.085,1.);
+    `)
+    .replace('#include <metalnessmap_fragment>',`
+      #include <metalnessmap_fragment>
+      metalnessFactor=mix(metalnessFactor,.77,chip)*(1.-abrasion);
+    `);
+};
 window.PPKHangar=function(T,scene,tex){
   const PI=Math.PI,group=new T.Group();
   scene.add(group);
@@ -121,8 +165,9 @@ window.PPKHangar=function(T,scene,tex){
   const receiver=new T.Mesh(new T.PlaneGeometry(23,23),new T.ShadowMaterial({opacity:.32,depthWrite:false}));
   receiver.rotation.x=-PI*.5;receiver.position.y=.005;receiver.receiveShadow=true;group.add(receiver);
   // Spatial batches per primitive; world-space grunge, light falloff and shading are static.
-  const boxes=[],rods=[],bulbs=[],halos=[];
+  const boxes=new Map(),rods=new Map(),bulbs=new Map(),halos=new Map(),swatches=new Map();
   const vec=(...a)=>new T.Vector3(...a),Y=vec(0,1,0);
+  const matrix=new T.Matrix4(),point=vec(),scale=vec();
   let frame=new T.Matrix4();
   function at(x,z,r,fn){
     const saved=frame;
@@ -130,8 +175,29 @@ window.PPKHangar=function(T,scene,tex){
     fn();frame=saved;
   }
   function part(bin,x,y,z,w,h,d,c,rot){
-    const m=new T.Matrix4().compose(vec(x,y,z),rot||new T.Quaternion(),vec(w,h,d));
-    bin.push([m.premultiply(frame),new T.Color(c)]);
+    if(rot)matrix.compose(point.set(x,y,z),rot,scale.set(w,h,d));
+    else matrix.makeScale(w,h,d).setPosition(x,y,z);
+    const m=matrix.premultiply(frame).elements;
+    // Bin as we build. Tall columns stay on their own wall; long beams
+    // crossing multiple bays get a separate conservative bounding volume.
+    const wide=w>10||d>10,size=bin===rods?15:10;
+    const key=bin===bulbs||bin===halos||wide?0:
+      256+Math.floor(m[12]/size)+16*Math.floor(m[14]/size)+(m[13]>7?512:0);
+    let b=bin.get(key);
+    if(!b){b={transforms:[],colors:[],bounds:new T.Box3()};bin.set(key,b);}
+    matrix.toArray(b.transforms,b.transforms.length);
+    if(bin!==halos){
+      if(!swatches.has(c))swatches.set(c,new T.Color(c));
+      swatches.get(c).toArray(b.colors,b.colors.length);
+    }
+    // Exact world bounds of the transformed unit box. Cylinder radii are
+    // one and their length is one, so expand both radial axes accordingly.
+    const half=bin===rods?1:.5;
+    const dx=half*(Math.abs(m[0])+Math.abs(m[8]))+.5*Math.abs(m[4]);
+    const dy=half*(Math.abs(m[1])+Math.abs(m[9]))+.5*Math.abs(m[5]);
+    const dz=half*(Math.abs(m[2])+Math.abs(m[10]))+.5*Math.abs(m[6]);
+    b.bounds.expandByPoint(point.set(m[12]-dx,m[13]-dy,m[14]-dz));
+    b.bounds.expandByPoint(point.set(m[12]+dx,m[13]+dy,m[14]+dz));
   }
   const box=(...a)=>part(boxes,...a);
   const tube=(x,y,z,r,h,c)=>part(rods,x,y,z,r,h,r,c);
@@ -438,7 +504,7 @@ window.PPKHangar=function(T,scene,tex){
   });
   const lampMat=new T.MeshBasicMaterial({color:new T.Color(3.2,3.7,4.4)});
   const glowMat=new T.ShaderMaterial({
-    transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,
+    transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
     vertexShader:`
       varying vec2 u;
       void main(){
@@ -457,26 +523,17 @@ window.PPKHangar=function(T,scene,tex){
         gl_FragColor=vec4(vec3(.66,.84,1.),s*.32);
       }`
   });
-  function batch(g,m,list){
-    const o=new T.InstancedMesh(g,m,list.length);
-    list.forEach(([matrix,color],i)=>{o.setMatrixAt(i,matrix);o.setColorAt(i,color)});
-    group.add(o);return o;
-  }
-  // The shelves around the camera used to share one bounding sphere.
-  // Partition them once, so off-screen stock never enters the vertex shader.
-  function cells(geo,list){
-    const tiles=new Map();
-    for(const entry of list){
-      const m=entry[0].elements;
-      const span=Math.max(Math.abs(m[0]),Math.abs(m[5]),Math.abs(m[10]));
-      const key=span>5?'wide':Math.floor(m[12]/9)+','+Math.floor(m[14]/9);
-      if(!tiles.has(key))tiles.set(key,[]);
-      tiles.get(key).push(entry);
+  function batch(g,m,tiles){
+    for(const {transforms,colors,bounds} of tiles.values()){
+      const mesh=new T.InstancedMesh(g,m,transforms.length/16);
+      mesh.instanceMatrix.array.set(transforms);
+      if(colors.length)mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(colors),3);
+      mesh.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
+      group.add(mesh);
     }
-    for(const entries of tiles.values())batch(geo,structure,entries);
   }
-  cells(new T.BoxGeometry(),boxes);
-  cells(new T.CylinderGeometry(1,1,1,8),rods);
+  batch(new T.BoxGeometry(),structure,boxes);
+  batch(new T.CylinderGeometry(1,1,1,8),structure,rods);
   batch(new T.BoxGeometry(),lampMat,bulbs);
   batch(new T.PlaneGeometry(),glowMat,halos);
   // The building never moves. Camera changes only need the cached world

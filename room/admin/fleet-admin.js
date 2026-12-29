@@ -159,7 +159,7 @@
           function modelLink(){
             inspect.hidden=!F.rendered(model.value);
             if(inspect.hidden)inspect.removeAttribute('href');
-            else inspect.href='../../hangar/?v=h7#'+model.value;
+            else inspect.href='../../hangar/?v=h8#'+model.value;
           }
           const setName=()=>{name.value=model.value==='custom'?'':F.models[model.value];};
           setName();
@@ -206,7 +206,7 @@
               const exact=F.exclusive[visual.value];
               const model=exact||g.vehicles.find(v=>F.rendered(v.model)&&F.fits(v.model,slot.value,visual.value))?.model||'crane';
               const param=slot.value==='paint'?'paint':'part';
-              sample.href='../../hangar/?v=h7'+(mt?'':'&'+param+'='+visual.value)+'#'+(mt?visual.value:model);
+              sample.href='../../hangar/?v=h8'+(mt?'':'&'+param+'='+visual.value)+'#'+(mt?visual.value:model);
               hint.append(exact?' Только для модели «'+F.models[exact]+'». ':visual.value==='terrain'?' Для колёсных машин. ':visual.value==='chains'?' Цепи для колёс или грунтозацепы для МТ-07. ':' ',sample);
             }
           }
@@ -281,7 +281,7 @@
         const inspect=previewLink(unit?'Осмотреть после ремонта':'Осмотреть с отметками');
         const spec=F.appearance(g,car);
         refresh=()=>{
-          const query=new URLSearchParams({v:'h7'});
+          const query=new URLSearchParams({v:'h8'});
           if(car.model==='mt07')query.set('kit',spec.kit);
           if(spec.paint)query.set('paint',spec.paint);
           for(const value of Object.values(spec.parts))query.append('part',value);

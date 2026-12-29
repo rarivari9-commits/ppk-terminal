@@ -4,11 +4,12 @@
 // All parts of one moving assembly share a pivot, including optional equipment.
 const rallyJoints={
  rear:[[.683,1.935,1.082],'z',-1.608],
+ passenger:[[.918,-.638,1.082],'z',-1.28],
  cab:[[-.918,-.638,1.082],'z',1.28],
  engine:[[0,-.856,1.332],'x',-1.17]
 };
 function mount(g,part,draw){
- if(part&&g.access===part)g.hinge(...rallyJoints[part],draw);
+ if(part&&(g.access===part||g.access==='all'))g.hinge(...rallyJoints[part],draw,part);
  else draw();
 }
 
@@ -123,7 +124,7 @@ function buildRally(g,low=false,cut=false){
  for(const s of S){
    const wall=(mat,profile,x,d=.006)=>plate(mat,profile.map(([y,z])=>[s*x,y,z]),[s*d,0,0]);
    const windowPane=(mat,profile,x,d=.006)=>plate(mat,profile.map(([y,z])=>[s*(sideX(z)+x),y,z]),[s*d,0,0]);
-   const driver=access&&s===-1;
+   const driver=access&&(s===-1||g.access==='all');
    // Faceted fenders wrap from the shoulder to the outermost swage, with continuous rubber lips.
    for(const y of [-1.235,1.204]){
      const arc=[[-.573,.553],[-.549,.703],[-.475,.86],[-.362,.967],[-.215,1.025],[-.108,1.037],[.115,1.037],[.237,1.015],[.379,.946],[.477,.838],[.549,.701],[.576,.553]];
@@ -257,24 +258,18 @@ function buildRally(g,low=false,cut=false){
 function rallyOpenwork(g,low,sideX){
  const {box,plate,cyl,bolt}=g,S=[-1,1];
  const tube=(m,points,r)=>g.tube(m,points,r,low?5:8);
- const post=(m,profile,x,d)=>plate(m,profile.map(([y,z])=>[x,y,z]),[d,0,0]);
- const pane=(m,profile,offset,d)=>plate(m,profile.map(([y,z])=>[-sideX(z)-offset,y,z]),[-d,0,0]);
  // Raked pillars, header and the 3/4 rear quarter frame.
  const corners=[[-.792,1.249],[-.28,1.974],[1.695,1.974],[1.767,1.249]];
  const cab=S.flatMap(s=>corners.map(([y,z])=>[s*sideX(z),y,z]));
- g.poly('paint',cab,[[4,7,6,5],[0,4,5,1],[1,5,6,2]]);
+ const both=g.access==='all';
+ g.poly('paint',cab,both?[[0,4,5,1],[1,5,6,2]]:[[4,7,6,5],[0,4,5,1],[1,5,6,2]]);
  const rake=-Math.atan2(.512,.725);
  box('ink',[0,-.52,1.606],[1.511,.023,.82],.009,[rake,0,0]);
  box('glass',[0,-.503,1.598],[1.424,.011,.758],.005,[rake,0,0]);
  for(const s of S){
    plate('glass',[[.59,1.301],[.59,1.87],[1.592,1.87],[1.628,1.301]].map(([y,z])=>[s*(sideX(z)-.049),y,z]),[-s*.009,0,0]);
  }
- plate('glass',[[-.653,1.3],[-.226,1.88],[.445,1.88],[.445,1.3]].map(([y,z])=>[sideX(z)-.047,y,z]),[-.009,0,0]);
- pane('paint',[[-.792,1.238],[-.28,1.974],[-.209,1.974],[-.639,1.37],[-.639,1.238]],0,-.065);
- pane('paint',[[.514,1.237],[.514,1.974],[1.695,1.974],[1.767,1.237]],0,-.047);
- pane('ink',[[-.62,1.24],[-.62,1.37],[-.232,1.918],[-.202,1.904],[-.598,1.351],[-.598,1.24]],-.021,-.054);
- tube('ink',[[-.797,-.613,1.232],[-.797,-.613,1.368],[-.748,-.238,1.895],[-.748,.518,1.895],[-.792,.518,1.245]],.018);
- box('trim',[-.793,.142,1.926],[.101,.739,.064],.011);
+ if(!both) plate('glass',[[-.653,1.3],[-.226,1.88],[.445,1.88],[.445,1.3]].map(([y,z])=>[sideX(z)-.047,y,z]),[-.009,0,0]);
  for(const s of S){
    box('ink',[s*.807,1.704,1.572],[.068,.064,.709],.019,[.093,0,0]);
    box('trim',[s*.819,1.063,1.278],[.047,1.086,.053],.012);
@@ -294,6 +289,19 @@ function rallyOpenwork(g,low,sideX){
    box('gasket',[0,y,1.881],[.207,.083,.038],.011);
    box('mark',[0,y,1.861],[.178,.061,.014],.005);
  }
+ // Mirror the same aperture, door seals and moving trim across the centreline.
+ for(const side of (both?[1,-1]:[1])){
+ const point=([x,y,z])=>[side*x,y,z];
+ const at=fn=>(m,p,...args)=>fn(m,point(p),...args);
+ const box=at(g.box),cyl=at(g.cyl),bolt=at(g.bolt),torus=at(g.torus);
+ const tube=(m,points,r)=>g.tube(m,points.map(point),r,low?5:8);
+ const post=(m,profile,x,d)=>g.plate(m,profile.map(([y,z])=>[side*x,y,z]),[side*d,0,0]);
+ const pane=(m,profile,offset,d)=>g.plate(m,profile.map(([y,z])=>[-side*(sideX(z)+offset),y,z]),[-side*d,0,0]);
+ pane('paint',[[-.792,1.238],[-.28,1.974],[-.209,1.974],[-.639,1.37],[-.639,1.238]],0,-.065);
+ pane('paint',[[.514,1.237],[.514,1.974],[1.695,1.974],[1.767,1.237]],0,-.047);
+ pane('ink',[[-.62,1.24],[-.62,1.37],[-.232,1.918],[-.202,1.904],[-.598,1.351],[-.598,1.24]],-.021,-.054);
+ tube('ink',[[-.797,-.613,1.232],[-.797,-.613,1.368],[-.748,-.238,1.895],[-.748,.518,1.895],[-.792,.518,1.245]],.018);
+ box('trim',[-.793,.142,1.926],[.101,.739,.064],.011);
  // Front wing and rear quarter panel retain the sill line around the aperture.
  for(const [a,b] of [[-1.838,-.654],[.518,1.802]]){
    box('paint',[-.807,(a+b)*.5,1.089],[.191,b-a,.302],.021);
@@ -329,7 +337,7 @@ function rallyOpenwork(g,low,sideX){
    cyl('alloy',[-.918,-.638,z],.017,.104,'z',14);
    for(const q of S)bolt('ink',[-.918,-.638,z+q*.055],.012);
  }
- mount(g,'cab',()=>{
+ mount(g,side>0?'cab':'passenger',()=>{
    // Outer skin, bevelled return, removable armour and door card move together.
    const edge=[[-.631,1.243],[-.624,.68],[-.565,.583],[.414,.583],[.502,.656],[.502,1.243]];
    post('paint',edge,-.852,-.049);
@@ -354,7 +362,7 @@ function rallyOpenwork(g,low,sideX){
    box('ink',[-.714,.267,1.138],[.046,.129,.072],.013);
    box('steel',[-.686,.274,1.141],[.019,.096,.029],.008);
    cyl('grille',[-.715,-.391,.919],.074,.041,'x');
-   g.torus('steel',[-.694,-.391,.919],.061,.005,'x',18,5);
+   torus('steel',[-.694,-.391,.919],.061,.005,'x',18,5);
    if(!low){
      for(let i=-3;i<=3;i++)box('steel',[-.691,-.391,.919+i*.013],[.007,.102-.009*Math.abs(i),.004]);
      for(const z of [.865,1.172])for(const y of [-.526,.405])bolt('bright',[-.729,y,z],.009,'x');
@@ -373,6 +381,7 @@ function rallyOpenwork(g,low,sideX){
    box('ink',[-1.052,-.593,1.484],[.215,.103,.155],.031);
    box('alloy',[-1.052,-.538,1.484],[.17,.011,.116],.005);
  });
+ }
  rallyRear(g,low);
  rallyHood(g,low);
 }
@@ -483,7 +492,7 @@ function rallyCabin(g,low){
  box('paint',[0,-1.746,1.174],[1.774,.166,.062],.017);
  box('steel',[0,-1.655,1.166],[1.473,.042,.034],.008);
  for(const s of S){
-   if(!g.access||s===1){
+   if(!g.access||s===1&&g.access!=='all'){
      box('paint',[s*.807,-.018,1.089],[.191,3.64,.302],.027);
      box('paint',[s*.805,-.004,.756],[.189,1.431,.448],.026);
      box('ink',[s*.689,.492,.921],[.037,2.307,.048],.006);
@@ -501,7 +510,7 @@ function rallyCabin(g,low){
    box('rubber',[s*.381,-.329,.771],[.488,.526,.013],.005);
    if(!low){
      for(let j=0;j<7;j++)box('steel',[s*.381,-.535+j*.062,.781],[.431,.014,.006]);
-     if(!g.access||s===1){
+     if(!g.access||s===1&&g.access!=='all'){
        for(const y of [-1.564,-.904,-.587,.477,.994,1.608])g.bolt('steel',[s*.778,y,1.247],.012);
        cyl('grille',[s*.652,.186,.936],.061,.026,'x');
        g.torus('steel',[s*.635,.186,.936],.052,.005,'x',18,5);
@@ -787,7 +796,7 @@ function rallyPart(g,key,cut=false,low=false){
    const skin=(m,offset,profile,depth)=>g.plate(m,profile.map(([y,z])=>[s*offset,y,z]),[s*depth,0,0]);
    // Independent door and rear-quarter skins. Leave the door gap and filler free.
    const outline=[[-.615,.958],[-.575,1.005],[.421,1.005],[.484,.939],[.484,.693],[.391,.602],[-.553,.602],[-.615,.681]];
-   mount(g,s<0?'cab':null,()=>{
+   mount(g,s<0?'cab':g.access==='all'?'passenger':null,()=>{
      for(const y of [-.54,.39])box('ink',[s*.916,y,.806],[.039,.089,.345],.007);
      skin('ink',.925,outline,.022);
      skin('steel',.947,[[-.6,.951],[-.564,.99],[.409,.99],[.469,.93],[.469,.701],[.385,.615],[-.546,.615],[-.6,.688]],.014);

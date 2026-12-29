@@ -155,6 +155,10 @@
       float z=vMetal.z*climate.z;
       float crust=clamp(.24*dust.x+.31*speck.b+.45*speck.r,0.,1.);
       float exposed=climate.w<0.?1.:max(smoothstep(climate.w-.26,climate.w,abs(vMetal.x)),1.-smoothstep(.83,1.19,z));
+      float sill=min(min(shelter.x-abs(vMetal.x),shelter.w-vMetal.z),
+                     min(vMetal.y-shelter.y,shelter.z-vMetal.y));
+      float cabin=smoothstep(.012,.115,sill)*smoothstep(.96,1.223,z);
+      exposed*=1.-cabin*(1.-glazing);
       float upper=smoothstep(.26,.967,vPanel.z);
       float wall=1.-smoothstep(.17,.95,abs(vPanel.z));
       if(climate.x>0.){
@@ -192,11 +196,18 @@
   window.PPKWear=function(T){
     const shards=new T.MeshStandardMaterial({name:'shards',color:0xe9f3f6,roughness:.287,metalness:.27,side:T.DoubleSide});
     const climate={value:new T.Vector4()},buckle={value:new T.Vector4()},impact={value:new T.Vector4()};
-    const sweep={value:new T.Vector4()};
+    // Cabin limits in closed-body coordinates. Trim inside an open door
+    // stays dry while ice and mud on its exterior travel with the panel.
+    const cabins={
+      rally:[.86,-.762,1.682,1.917],crane:[1.398,-4.505,-2.613,3.257],
+      scout:[1.308,-3.04,1.70,2.184],apc:[1.33,-3.04,1.70,2.59],
+      mt07:[1.95,-5.147,5.13,4.228]
+    };
+    const shelter={value:new T.Vector4()},sweep={value:new T.Vector4()};
     function extend(shader){
-      Object.assign(shader.uniforms,{climate,buckle,impact,sweep});
+      Object.assign(shader.uniforms,{climate,buckle,impact,sweep,shelter});
       shader.vertexShader='varying vec3 vPanel;\n'+shader.vertexShader.replace('vMetal=position;','vMetal=position; vPanel=normal;');
-      shader.fragmentShader='varying vec3 vPanel; uniform vec4 climate,buckle,impact,sweep;\n'+shader.fragmentShader
+      shader.fragmentShader='varying vec3 vPanel; uniform vec4 climate,buckle,impact,sweep,shelter;\n'+shader.fragmentShader
         .replace('#include <alphamap_fragment>',coating+'\n#include <alphamap_fragment>')
         .replace('#include <metalnessmap_fragment>',`
           #include <metalnessmap_fragment>
@@ -214,6 +225,7 @@
     }
     function apply(id,marks,cut,mats,slots,beams){
       const on=k=>Number(marks.includes(k)),[x,y,z,ry,rz,rake]=strike[id];
+      shelter.value.set(...cabins[id]);
       sweep.value.set(...(wipers[id]||[0,0,0,0]));
       const show=!cut||id==='rally';
       impact.value.set(show?on('dentL'):0,show?on('dentR'):0,x-.2,rake);

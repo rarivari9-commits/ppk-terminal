@@ -250,3 +250,28 @@ for(const model of Object.keys(F.bays)){
   assert.ok(F.rearrange(car,null).cargo.every(l=>!l.place));
 }
 console.log('PASS — 15 movable assemblies, saved grid coordinates, support and reset');
+
+// Live mode carries every moving panel on a single rigid shell. A hinge
+// belongs to a control regardless of trim material or installable part.
+for(const model of ['crane','rally','mt07','scout','apc']){
+  require('../hangar/models/'+model+'Live.ao.js');
+  const body=bake(model,true,'',false,[],'all');
+  const keys=['cab','rear','engine'];
+  if(['rally','crane','mt07'].includes(model))keys.push('passenger');
+  assert.deepEqual(new Set(body.filter(o=>o.joint).map(o=>o.joint.leaf)),new Set(keys));
+  for(const key of ['',...Object.keys(F.visuals.drive),'panels','power','supplies','rack']){
+    const batches=key?bake(model,true,key,false,[],'all'):body;
+    for(const {p,n,color,i,joint} of batches){
+      assert.ok(p.length===n.length&&p.length===color.length&&p.every(Number.isFinite));
+      assert.ok(i.length%3===0&&i.every(j=>j*3<p.length));
+      for(let j=joint;j;j=j.parent){
+        assert.ok(keys.includes(j.leaf),model+' '+key+' '+j.leaf);
+        assert.ok(j.pivot.every(Number.isFinite)&&Math.abs(j.angle)<Math.PI);
+      }
+      if(model==='crane'&&['cab','passenger'].includes(joint?.leaf)){
+        assert.equal(joint.parent?.leaf,'engine');
+      }
+    }
+  }
+}
+console.log('PASS — live hinges, attached equipment and baked lighting for five vehicles');

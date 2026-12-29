@@ -244,3 +244,9 @@ main.stowing #model:active{cursor:grabbing}
   main.hold:has(#arrange:not([hidden])) .angles{display:grid;grid-template-columns:repeat(2,1fr)}
   #arrange{align-self:stretch}
 }
+
+/* Keep the header height and the projection fixed when a handle is toggled. */
+#section{min-width:6.25em}
+@container(max-width:500px){
+  #section{min-width:5.25em}
+}

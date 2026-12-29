@@ -5,7 +5,9 @@ function makeVehicle(build,access=""){
   const buckets=new Map();
   let group='body',seed=78196,joint=null;
   const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-  const add=(a,b)=>a.map((v,k)=>v+b[k]),sub=(a,b)=>a.map((v,k)=>v-b[k]),scale=(a,s)=>a.map(x=>x*s);
+  const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+  const scale=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   const cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a];
   const norm=a=>scale(a,1/(Math.sqrt(dot(a,a))||1));
@@ -21,7 +23,8 @@ function makeVehicle(build,access=""){
     if(dot(n,n)<.5)return;
     const rev=hint&&dot(hint,n)<0;if(rev)n=scale(n,-1);
     for(let i=0;i<pts.length;i++){
-      b.p.push(...pts[i]);b.n.push(...(normals?normals[i]:n));
+      const p=pts[i],q=normals?normals[i]:n;
+      b.p.push(p[0],p[1],p[2]);b.n.push(q[0],q[1],q[2]);
       if(i>1)b.i.push(start,start+i-(rev?0:1),start+i-(rev?1:0));
     }
   }
@@ -39,14 +42,14 @@ function makeVehicle(build,access=""){
     }
   }
   function box(m,c,dim,rad=0,rot=null){
-    const b=batch(m),h=dim.map(d=>Math.abs(d)*.5);
-    rad=Math.min(rad,...h.map(d=>d*.88));
+    const b=batch(m),h=[Math.abs(dim[0])*.5,Math.abs(dim[1])*.5,Math.abs(dim[2])*.5];
+    rad=Math.min(rad,h[0]*.88,h[1]*.88,h[2]*.88);
     let rotate=p=>p;
     if(rot){
       const [x,y,z]=rot,[a,d,e]=rot.map(Math.cos),[u,v,w]=rot.map(Math.sin);
       rotate=([i,j,k])=>[d*e*i-d*w*j+v*k,(u*v*e+a*w)*i+(a*e-u*v*w)*j-u*d*k,(u*w-a*v*e)*i+(a*v*w+u*e)*j+a*d*k];
     }
-    const corner=(s,main)=>add(c,rotate(s.map((sign,k)=>sign*(h[k]-(k===main?0:rad)))));
+    const corner=(s,main)=>add(c,rotate([s[0]*(h[0]-(main===0?0:rad)),s[1]*(h[1]-(main===1?0:rad)),s[2]*(h[2]-(main===2?0:rad))]));
     const xyz=(k,s,t,r)=>k===0?[s,t,r]:k===1?[r,s,t]:[t,r,s];
     const sides=[-1,1];
     for(let k=0;k<3;k++)for(let s of sides){
@@ -80,7 +83,7 @@ function makeVehicle(build,access=""){
       lo.push(l);hi.push(h);
       const i=start+t*2,j=start+((t+1)%segments)*2;
       if(segments>8){
-        b.p.push(...l,...h);b.n.push(...no,...no);
+        b.p.push(l[0],l[1],l[2],h[0],h[1],h[2]);b.n.push(no[0],no[1],no[2],no[0],no[1],no[2]);
         b.i.push(i,j,i+1,j,j+1,i+1);
       }
     }
@@ -121,9 +124,9 @@ function makeVehicle(build,access=""){
   }
   // A leaf and its hardware keep their original coordinates, including
   // normals and material space. Only the joint matrix moves at runtime.
-  function hinge(pivot,axis,angle,draw){
+  function hinge(pivot,axis,angle,draw,leaf=access){
     const old=joint;
-    joint={pivot,axis,angle,id:':'+pivot.join(',')+axis+angle};
+    joint={pivot,axis,angle,leaf,parent:old,id:(old?.id||'')+':'+leaf+pivot.join(',')+axis+angle};
     draw();joint=old;
   }
   const g={access,hinge,box,cyl,rod,torus,poly,plate,bolt,tube,rnd,quad,stock};
@@ -156,8 +159,11 @@ function lighting(id){
   return samples;
 }
 function bake(id,cut,key,low=false,cargo=[],access=''){
-  const light=access&&!key?lighting(id):null;
-  const packed=atob(low||access?'':maps[aoKey(id,cut,key)]||'');
+  // The interactive shell and interior share a single precomputed light map.
+  // Remapping the two source meshes happens offline, never on a door click.
+  const live=access==='all',map=live&&!key?id+'Live':aoKey(id,cut,key);
+  const light=access&&!key&&!(live&&maps[map])?lighting(id):null;
+  const packed=atob(low||access&&!live?'':maps[map]||'');
   let k=0;
   // One bucket per finish for the whole manifest, not per package.
   const mesh=key==='cargo'?makeVehicle(g=>{
@@ -188,8 +194,13 @@ function bake(id,cut,key,low=false,cargo=[],access=''){
 function script(name){
   if(!pending.has(name))pending.set(name,new Promise((resolve,reject)=>{
     const root=['running','dents','parcels'].includes(name);
-    const src=(root?'':'models/')+name+'.js?v='+(name.endsWith('.ao')?'h4':'h7');
-    if(typeof importScripts==='function'){importScripts(src);resolve();return;}
+    const src=(root?'':'models/')+name+'.js?v='+(name.endsWith('.ao')&&!name.endsWith('Live.ao')?'h4':root?'h7':'h8');
+    if(typeof importScripts==='function'){
+      // Fetch model, light map and any equipment simultaneously. Support
+      // classic worker environments without dynamic module imports too.
+      import('./'+src).then(resolve,()=>{try{importScripts(src);resolve();}catch(e){reject(e);}});
+      return;
+    }
     const tag=document.createElement('script');
     tag.onload=resolve;tag.onerror=reject;tag.src=src;document.head.appendChild(tag);
   }));
@@ -204,16 +215,16 @@ function shapeKey(key,flags){
 }
 async function request({id,cut,keys,damage=[],cargo=[],access=""}){
   if(!['apc','scout','crane','rally','mt07'].includes(id))throw Error('Модель недоступна');
-  if(access&&(!cut||!['rear','cab','engine'].includes(access)))throw Error('Неизвестный механизм');
+  if(access&&(!cut||!['rear','cab','engine','all'].includes(access)))throw Error('Неизвестный механизм');
   const files=keys.some(k=>k!=='cargo')?[file(id)]:[];
-  if(access&&keys.includes(''))files.push(id+'.ao');
+  if(access&&access!=='all'&&keys.includes(''))files.push(id+'.ao');
   if(keys.includes('cargo')&&cargo.length)files.push('parcels');
   const flat=damage.includes('flatL')||damage.includes('flatR');
   const dent=damage.includes('dentL')||damage.includes('dentR');
   if(flat)files.push('running');
   if(dent)files.push('dents');
   for(const key of keys){
-    const map=aoKey(id,cut,key);
+    const map=access==='all'&&!key?id+'Live':aoKey(id,cut,key);
     if(map)files.push(map+'.ao');
   }
   await Promise.all(files.map(script));
@@ -223,7 +234,7 @@ async function request({id,cut,keys,damage=[],cargo=[],access=""}){
     const batches=result[key]=bake(id,cut,key==='low'?'':key.replace(/^proxy-/,''),small,cargo,access);
     const mask=shapeKey(key,damage);
     if(flat&&mask.includes('flat'))globalThis.PPKRunning.damage(id,key,batches,damage);
-    if(dent&&mask.includes('dent'))globalThis.PPKDents.damage(id,key,batches,damage,cut);
+    if(dent&&mask.includes('dent'))globalThis.PPKDents.damage(id,key,batches,damage,cut&&!access);
   }
   return result;
 }

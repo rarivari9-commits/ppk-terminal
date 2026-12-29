@@ -5,20 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b151b">
   <title>Ангар · Транспорт EVO-5</title>
-  <link rel="stylesheet" href="motorpool.css?v=h7">
+  <link rel="preload" href="../room/three.min.js" as="script" media="(min-width:931px) and (min-height:441px)">
+  <link rel="preload" href="stage.js?v=h8" as="script" media="(min-width:931px) and (min-height:441px)">
+  <link rel="preload" href="geometry.js?v=h8" as="script" media="(min-width:931px) and (min-height:441px)">
+  <link rel="preload" href="wear.js?v=h8" as="script" media="(min-width:931px) and (min-height:441px)">
+  <link rel="stylesheet" href="motorpool.css?v=h8">
   <link rel="stylesheet" href="workshop.css?v=h7">
   <script defer src="../room/evo/transport.js?v=h7"></script>
   <script defer src="workshop.js?v=h7"></script>
   <script defer src="stow.js?v=h7"></script>
-  <script defer src="motorpool.js?v=h7"></script>
+  <script defer src="motorpool.js?v=h8"></script>
 </head>
 <body>
   <main>
     <div id="view">
-      <canvas id="model" tabindex="0" aria-label="Вращение стрелками, масштаб клавишами плюс и минус. Сброс клавишей Home. В режиме расстановки стрелки сдвигают груз, Enter сохраняет, R поворачивает, Escape завершает."></canvas>
+      <canvas id="model" tabindex="0" aria-label="Вращение стрелками, масштаб клавишами плюс и минус. F приближает открытый узел. Escape закрывает все двери. Сброс клавишей Home. В режиме расстановки стрелки сдвигают груз, Enter сохраняет, R поворачивает, Escape завершает."></canvas>
       <img id="photo" hidden alt="">
       <div id="boot" role="status">Подготовка ангара…</div>
-      <aside id="tips" hidden>Потяни для поворота · Нажми на дверь или люк для осмотра</aside>
+      <aside id="tips" hidden>Нажми на дверь · Лупа приближает</aside>
     </div>
     <header>
       <div class="selector">
@@ -57,6 +61,7 @@
       </button>
       <button id="plus" aria-label="Приблизить" title="Приблизить"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button>
       <button id="minus" aria-label="Отдалить" title="Отдалить"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button>
+      <button id="closeup" aria-label="Рассмотреть открытый узел" title="Рассмотреть открытый узел (F)" hidden><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6M10 7v6M7 10h6"/></svg></button>
       <button id="reset" aria-label="Сбросить ракурс" title="Сбросить ракурс"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></svg></button>
     </div>
     <footer>
@@ -134,7 +139,7 @@
       <div class="bottom">
         <button id="fit" aria-controls="attachments" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Примерка<span id="count"></span></button>
       <button id="arrange" hidden title="Разместить груз вручную">Расставить</button>
-      <div class="angles" role="group" aria-label="Ракурс">
+      <div class="angles" role="group" aria-label="Осмотр и механизмы">
         <button data-look="all" aria-pressed="true">Обзор</button>
         <button data-look="cab" aria-pressed="false">Кабина</button>
         <button data-look="engine" aria-pressed="false">Мотор</button>
