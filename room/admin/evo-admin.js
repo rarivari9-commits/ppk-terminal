@@ -191,6 +191,7 @@
         const caption=el('h2','',docs?current.title || 'Новый документ':displayName(current));
         const subtitle=el('div','kicker',docs?'Архив конвоиров':'Аккаунт · '+current.login);
         meta.append(subtitle,caption);
+        if(!docs)meta.append(el('p','task-reputation',window.PPKDispatchDesk.reputation(current.reputation)));
         header.append(meta);
         const visible=el('input');
         visible.type='checkbox';
@@ -380,6 +381,11 @@
             const result=await request(base+(docs?'/document':'/character'),payload);
             if (session!==s) return;
             const saved=docs?result.document:result.character;
+            if(!docs){
+              saved.reputation??=current.reputation;
+              current.reputation=saved.reputation;
+              meta.querySelector('.task-reputation').textContent=window.PPKDispatchDesk.reputation(current.reputation);
+            }
             replaceRow(saved);
             current.version=saved.version;
             if(current.removedVersion){delete current.removedVersion;content.querySelector('.ev-warning')?.remove();}
@@ -448,7 +454,7 @@
       }
       const links=el('div','ev-links');
       const url=el('a','primary','Открыть EVO-5 ↗');
-      Object.assign(url,{href:'../evo-net/?v=26',target:'_blank',rel:'noopener noreferrer'});
+      Object.assign(url,{href:'../evo-net/?v=49',target:'_blank',rel:'noopener noreferrer'});
       url.addEventListener('click',hide);
       links.append(url);
       const demo=()=>s.data.characters.find(row=>row.accountId===account.accountId);

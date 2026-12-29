@@ -1,0 +1,112 @@
+/* Admin dispatch register. Keep the task colour as a signal, never as the only label. */
+#tasks-tab .dispatch-filters{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.15fr) minmax(0,.9fr) auto}
+.dispatch-list{margin-top:8px}
+.dispatch-row{
+  position:relative;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(114px,auto) minmax(0,1.15fr);
+  align-items:center;gap:14px;border-top:1px solid var(--line);padding:17px 0 17px 18px;overflow-wrap:anywhere
+}
+.dispatch-row::before{
+  content:"";position:absolute;inset:17px auto 17px 0;width:5px;border-radius:4px;
+  background:var(--task-color);box-shadow:inset 0 0 0 1px #232b2826
+}
+.dispatch-row .row-actions{gap:6px;justify-content:flex-end}
+.dispatch-row .row-actions button{padding-inline:.65rem}
+.dispatch-main,.dispatch-owner,.dispatch-progress,.dispatch-fields,.dispatch-side,.dispatch-assessment,.dispatch-artwork{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:6px
+}
+.dispatch-main summary{font-weight:650;cursor:pointer;line-height:1.35}
+.dispatch-main details>p{margin-top:8px;white-space:pre-wrap;font-size:.92rem;line-height:1.48}
+.dispatch-main details small{display:block;font:12px/1.5 var(--mono);margin:8px 0;color:var(--sub)}
+.dispatch-main .hint,.dispatch-progress small{font-size:.78rem;color:var(--sub)}
+.dispatch-pay,.task-reputation{color:var(--active);font-size:.84rem;line-height:1.45}
+.task-reputation{margin-top:6px}
+.dispatch-owner{gap:2px;font-size:.94rem}
+.dispatch-progress{justify-items:start}
+.dispatch-progress .dispatch-done{background:#e8e7e0;color:#50564e}
+.dispatch-progress .dispatch-active{background:#dfebf0;color:#204e5b}
+.dispatch-review{border-left:2px solid var(--line);padding-left:12px}
+#modal:has(.dispatch-compose){width:min(980px,calc(100vw - 24px));max-width:none;scroll-padding-block:60px 96px}
+#modal:has(.dispatch-artwork){width:min(850px,calc(100vw - 24px));overflow-wrap:anywhere}
+.dispatch-artwork{gap:16px}
+.dispatch-artwork img{width:100%;max-height:76vh;object-fit:contain;background:#e8e7e0;border-radius:4px}
+#modal:has(.dispatch-compose) #dialog-error{position:sticky;top:0;z-index:3;box-shadow:0 6px 12px #2426220d}
+#dialog-body form:has(.dispatch-compose)>button[type=submit]{
+  position:sticky;bottom:0;z-index:2;min-height:44px;
+  box-shadow:0 -8px 0 var(--card),0 25px 0 var(--card),0 -9px var(--line)
+}
+.dispatch-compose{
+  display:grid;grid-template-columns:minmax(0,1.4fr) minmax(290px,1fr);
+  align-items:start;gap:26px;overflow-wrap:anywhere
+}
+.dispatch-compose label,.dispatch-assessment label{min-width:0}
+.dispatch-compose :is(input,textarea,select),.dispatch-assessment :is(select,textarea){
+  font:400 .94rem/1.38 "Segoe UI",Arial,sans-serif
+}
+.dispatch-compose input[type=color]{height:44px;padding:4px;width:62px;cursor:pointer}
+.dispatch-compose textarea,.dispatch-assessment textarea{resize:vertical;line-height:1.48}
+.dispatch-compose :disabled{opacity:.76;background:#e5e3d9}
+.dispatch-fields,.dispatch-assessment,.dispatch-side{gap:14px}
+.dispatch-compose .muted,.dispatch-assessment .muted{font-size:.83rem}
+.dispatch-people,.dispatch-code{
+  display:grid;gap:11px;grid-template-columns:minmax(0,1fr);min-width:0;
+  border:1px solid var(--line);border-radius:5px;padding:14px;margin:0
+}
+.dispatch-people legend{font-weight:650;font-size:.86rem;padding-inline:5px}
+.dispatch-search,.dispatch-title,.dispatch-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.dispatch-search button{min-height:42px}
+.dispatch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dispatch-options{max-height:162px;overflow:auto;overscroll-behavior:contain}
+.dispatch-options label{
+  display:flex;align-items:center;padding:8px;gap:12px;cursor:pointer;min-height:44px;
+  line-height:1.3;border-radius:4px
+}
+.dispatch-options label:hover{background:#efeee5}
+.dispatch-options label:has(:checked){background:#e2ebdf;color:var(--active)}
+.dispatch-options label small{display:block;color:var(--sub);font-weight:400;font-size:.76rem}
+.dispatch-options input{width:18px;height:18px;min-height:0;flex:none;margin:0;accent-color:var(--active)}
+.dispatch-code{background:#f0ede3}
+.dispatch-side{position:sticky;top:0}
+.dispatch-side .kicker{margin:0}
+.dispatch-proof{
+  display:grid;gap:12px;align-content:start;max-height:35dvh;overflow:auto;
+  padding:18px;border:1px solid #29332d;border-left:4px solid var(--task-color);border-radius:4px;
+  font:14px/1.48 var(--mono);color:#e0e6df;background:repeating-linear-gradient(#fff0 0 3px,#ffffff05 3px 4px),#101d1c
+}
+.dispatch-proof h3{font-size:1.15rem;color:color-mix(in srgb,var(--task-color) 54%,white)}
+.dispatch-proof small{letter-spacing:.025em;color:#aac6bb}
+.dispatch-proof p{white-space:pre-wrap}
+.dispatch-proof strong{padding-top:10px;border-top:1px solid #f1f7e42e;color:#ffe0a6}
+.dispatch-images{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.dispatch-images:empty{display:none}
+.dispatch-thumb img{display:block;width:100%;height:100px;border-radius:3px;object-fit:contain;background:#e8e7e0}
+.dispatch-thumb button{margin-top:5px;padding-inline:0;width:100%}
+.dispatch-side .error button{margin:6px 0 0;display:block}
+@media(max-height:820px){.dispatch-side{position:static}.dispatch-proof{max-height:420px}}
+@media(max-width:980px){
+  .dispatch-row{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 120px}
+  .dispatch-row .row-actions{grid-column:1/-1;justify-content:flex-start}
+  #tasks-tab .dispatch-filters{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #tasks-tab .dispatch-filters label:first-child{grid-column:1/3}
+}
+@media(max-width:780px){
+  .dispatch-compose{grid-template-columns:minmax(0,1fr);gap:18px}
+  .dispatch-compose :is(input,textarea,select),.dispatch-assessment :is(select,textarea),#tasks-tab .dispatch-filters :is(input,select){font-size:16px}
+  .dispatch-side{position:static}
+  .dispatch-row{grid-template-columns:minmax(0,1fr) auto;gap:10px;padding-left:13px}
+  .dispatch-row .dispatch-owner{grid-column:1/-1;grid-row:2}
+  .dispatch-row .dispatch-progress{align-self:start;justify-items:end}
+  #modal:has(.dispatch-compose){padding:15px}
+  .dispatch-compose button,#tasks-tab button{min-height:42px}
+  .dispatch-proof{max-height:260px}
+}
+@media(max-width:540px){
+  #tasks-tab .dispatch-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #tasks-tab .dispatch-filters label:first-child{grid-column:1/-1}
+  .dispatch-grid,.dispatch-code .dispatch-search{grid-template-columns:minmax(0,1fr)}
+  .dispatch-people{padding:10px}
+  .dispatch-options{max-height:138px}
+  .dispatch-search button{padding-inline:7px}
+  .dispatch-row{grid-template-columns:minmax(0,1fr)}
+  .dispatch-row .dispatch-progress{justify-items:start;display:flex;align-items:center;gap:12px}
+  .dispatch-row .row-actions button{flex:auto}
+}

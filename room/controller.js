@@ -15,7 +15,7 @@
     evoHinge:['Шарнир',()=>ui.hinge?'Сложить створки':'Раскрыть створки'],
     evoLCD:['Дисплей EVO-5','Сменить страницу индикатора'],
     evoPad:['Площадка КУС','Для карт конвоира и администратора'],
-    evoScanner:['ИК-сканер','Для физических карт задания'],
+    evoScanner:['ИК-сканер','Ввести код задания'],
     evoDimmer:['Оптика −','Уменьшить яркость'],evoBrighter:['Оптика +','Увеличить яркость'],
     evoReset:['Калибровка','Восстановить яркость проекции'],
     evoTab0:['SYS','Состояние системы'],evoTab1:['VOL','Уровень звука'],evoTab2:['JOB','Новые заказы']
@@ -94,7 +94,7 @@
   // draft and history intact. A hidden preview must not poll, play, or focus.
   const ui=window.PPKEvoDisplay.panel,projector=window.PPKEvoProjection;
   let dockTimer=0,monitorTimer=0,dockUser=null,visibleDock=false;
-  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=39',location.href);
+  const sourceURL=()=>new URL(window.PPK_EVO_URL||'evo-net/index.html?v=49',location.href);
   function releaseEvo(){
     projector.attach(null);dockedEvo?.remove();dockedEvo=null;
     visibleDock=false;ui.jobs=0;PPKEvoDisplay.show();
@@ -162,7 +162,9 @@
     if(id==='evoPower'){note=ui.power?'ЗАПУСК':'';}
     if(id==='evoAuto'){ui.auto=!ui.auto;if(ui.auto){ui.hinge=state.evoAccepted;ui.manual=false;}note=ui.auto?'АВТОПУСК':'ВРУЧНУЮ';}
     if(id==='evoHinge'){ui.hinge=!ui.hinge;ui.manual=ui.hinge;note=ui.hinge?'ОТКРЫТЬ':'СЛОЖИТЬ';}
-    if(id==='evoPad'||id==='evoScanner')note=id==='evoPad'?'НЕТ КАРТЫ':'НЕТ НОСИТ.';
+    if(id==='evoPad')note='НЕТ КАРТЫ';
+    const scan=id==='evoScanner'&&canInteract('evoScreen');
+    if(id==='evoScanner')note=scan?'КОД ЗАКАЗА':!state.evoAccepted?'НЕТ ЧД':'НЕТ СВЯЗИ';
     if(id==='evoLCD')ui.tab=(ui.tab+1)%3;
     if(id.startsWith('evoTab'))ui.tab=Number(id.slice(-1));
     if(['evoDimmer','evoBrighter','evoReset'].includes(id)){
@@ -187,6 +189,7 @@
 
     toDock({type:'ppk:evo:audio',volume:outputLevel()});
     monitorChange(id,note);
+    if(scan)openEvoScreen(true);
   }
 
   const viadeyl=window.PPKViadeylBridge, drive=window.PPKDiskDrive;
@@ -826,7 +829,7 @@
       history('article', event.data.id, event.data.title);
     }
   }
-  async function openTerminal(id, restoring=false, evo=false) {
+  async function openTerminal(id, restoring=false, evo=false, scan=false) {
     if(journey||drive.active)return;
     const serial=beginJourney(evo ? 'enter-evo' : 'boot');
     const local=!evo&&viadeyl;
@@ -902,6 +905,10 @@
       if(local)viadeyl.ready(resumedLocal&&archiveId(id)?id:null);
       frame.focus({preventScroll:true});
       if(evo)frame.contentWindow.focus();
+      if(evo&&scan){
+        if(!resume)sendTerminalProfile();
+        frame.contentWindow.postMessage({type:'ppk:evo:scan'},terminalOrigin==='null'?'*':terminalOrigin);
+      }
     }
     if(local){
       if(resumedLocal)sendTerminalProfile();
@@ -917,15 +924,15 @@
     },evo?28000:15000);
     if(!resume)document.body.append(frame);
   }
-  async function openEvoScreen(){
+  async function openEvoScreen(scan=false){
     if(!canInteract('evoScreen') || journey || projector.towardShelf)return;
     if(dockedEvo&&!dockedEvo.dataset.ready){
       if(projector.failed){releaseEvo();syncDock();}
-      else projector.queueOpen();
+      if(dockedEvo)projector.queueOpen(scan?()=>openEvoScreen(true):null);
       return;
     }
     sound('evoLink');
-    return openTerminal('',false,true);
+    return openTerminal('',false,true,scan);
   }
   function changeDeckVolume(value,click=true) {
     if(journey||panel||window.PPKRadio.busy())return;
@@ -1194,7 +1201,7 @@
     if(isCabinetPart(id)){
       window.PPKCabinet.activate(id);return;
     }
-    if (id!=='evoScreen' && bayParts.includes(id) && !scene('getBay')) {
+    if (id!=='evoScreen' && !(id==='evoScanner'&&canInteract('evoScreen')) && bayParts.includes(id) && !scene('getBay')) {
       scene('setBay',true);
     }
     if (Object.hasOwn(tapes,id)) {

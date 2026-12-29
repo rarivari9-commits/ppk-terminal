@@ -395,6 +395,10 @@
     return api(layout===undefined?'evo':'evo/inventory',layout,signal);
   }
   function evoTake(order,signal) { return api('evo/take',order,signal); }
+  function evoTask(order,signal) {
+    if(guestMode)throw Error('Для работы с заданиями войдите в аккаунт конвоира.');
+    return api('evo/task',order,signal);
+  }
   // The deck accepts only a cassette in this player's current collection.
   async function cassetteSource(id) {
     const item=items.find(n=>n.id===id&&(n.kind||'cassette')==='cassette');
@@ -414,5 +418,5 @@
     }
   });
   window.PPKCollection = {stationUser:()=>!guestMode&&user?.role==='player'?
-    {role:'player',id:user.id,displayName:user.displayName||user.login}:null,cassetteSource,evo,evoTake,enrollment,canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
+    {role:'player',id:user.id,displayName:user.displayName||user.login}:null,cassetteSource,evo,evoTake,evoTask,enrollment,canUseSession,guestMessage,accountRoomUrl,accountLink,asGuest:()=>guestMode,enterGuest,checkSession,signIn,openTerminal,openTape,openNote,refresh,items:()=>items.slice(),isOpen:()=>dialog.open};
 })();

@@ -18,7 +18,8 @@
   let operator='', connected=null, dirty=false, saving=false, inv=null, rev=0, controller, alertTimer, activePanel=0,flip=null;
   let query='', season='', formPending=false, sample=false, bioScreen=null, registration=null;
   const selfLabel=document.querySelector('[data-go=self] strong');
-  const stages={new:'Новое',active:'В работе',done:'Завершено'};
+  const notice=document.querySelector('[data-go=tasks] .job-count');
+  let orders=null,scanPending=false;
   // A standalone sheet may be opened from the admin panel in its own tab.
   const logout=button('Сменить аккаунт',async()=>{
     if(!discard())return;
@@ -95,6 +96,8 @@
       if(seq!==rev||saving||dirty||document.querySelector('dialog[open]'))return;
       if(!Array.isArray(next.roster)||!Array.isArray(next.documents))throw new Error('Неверный ответ станции.');
       const personal=['self','tasks','trade'].includes(section);
+      const sameOwner=!!next.character&&!!data.character&&next.operatorId===data.operatorId&&
+        next.character.accountId===data.character.accountId;
       const changed=personal?
         (page.querySelector('.pending-link')||next.operator!==data.operator||next.operatorId!==data.operatorId||
          next.character?.version!==data.character?.version||next.character?.accountId!==data.character?.accountId||
@@ -107,7 +110,10 @@
       if(Object.hasOwn(data,'operator'))operator=data.operator||'';
       setStatus();
       if($('alert').dataset.network){delete $('alert').dataset.network;inform('');}
-      if(changed){
+      if(sameOwner&&orders){
+        // Keep input, selection, zoom and scroll when another dispatch arrives.
+        if(changed)orders.update(data.tasks||[],data.character.reputation);
+      }else if(changed){
         // Keep the search caret and expanded dossiers through a roster refresh.
         const open=[...page.querySelectorAll('details[open] summary')].map(n=>n.textContent);
         const pos=page.scrollTop,search=page.querySelector('input[type=search]');
@@ -116,6 +122,9 @@
         page.querySelectorAll('details').forEach(n=>{n.open=open.includes(n.firstChild.textContent);});
         page.scrollTop=pos;
         if(caret!==null){const field=page.querySelector('input[type=search]');field?.focus({preventScroll:true});field?.setSelectionRange(caret,caret);}
+      }
+      else if(section==='self'&&sameOwner){
+        page.querySelector('.job-reputation')?.replaceWith(window.PPKOrders.reputation(data.character.reputation));
       }
       if(lost)inform('Личное дело недоступно. Проверьте вход и статус анкеты.');
     } catch(e) {
@@ -130,7 +139,7 @@
       }
     } finally {
       clearTimeout(timeout);
-      if(req===controller)controller=null;
+      if(req===controller){controller=null;focusScan();}
     }
   }
   function discard() {
@@ -145,6 +154,7 @@
     if(sample){
       sample=false;data.character=null;setStatus();
     }
+    if(where!=='tasks')scanPending=false;
     query='';activePanel=panel;
     previous=where==='files'&&section==='team'?'team':'home';
     if(where==='trade')shop.tab='catalog';
@@ -165,6 +175,11 @@
   function updateDisplay(){
     const view=section==='self'?(data.character?(activePanel?'pack':'health'):'login'):section;
     const jobs=(data.tasks||[]).filter(job=>job.stage==='new').length;
+    const count=jobs>99?'99+':String(jobs);
+    if(notice.textContent!==count){
+      notice.hidden=!jobs;notice.textContent=count;
+      notice.setAttribute('aria-label','Входящие, '+jobs);
+    }
     if(room)parent.postMessage({type:'ppk:evo:display',page:view,jobs,
       ready:profileReady&&laidOut&&!paused,linked:offline?false:connected,
       graph:view==='home'?window.PPKGraph.projection():null},
@@ -172,6 +187,7 @@
   }
   window.addEventListener('evo:layout',updateDisplay);
   function draw() {
+    orders?.destroy();orders=null;
     registration?.destroy();registration=null;delete document.body.dataset.species;
     inv?.destroy(); inv=null; bioScreen?.destroy?.();bioScreen=null;flip=null;
     const home=section==='home';
@@ -318,18 +334,43 @@
       button('Регистрация и вход',()=>go('self'),'control accent'));
     page.append(paper);
   }
-  function tasks(){
-    const paper=el('section','paper orders'),list=data.tasks||[];
-    paper.append(title('Задания','Открыто · '+list.filter(x=>x.stage!=='done').length,'h1'));
-    if(!list.length)paper.append(el('p','field-note','У вас пока нет заданий. Новые поручения мастера появятся здесь.'));
-    for(const state of ['active','new','done']){
-      for(const row of list.filter(x=>x.stage===state)){
-        const block=el('details','order'),heading=el('summary');
-        heading.append(el('span','',stages[state]),row.title);
-        block.append(heading,el('div','field-note',row.body));paper.append(block);
-      }
+  function sendTask(payload,signal){
+    if(room){
+      if(!room.evoTask)throw Error('Нет связи с приёмником заданий.');
+      return room.evoTask(payload,signal);
     }
-    page.append(paper);
+    return api.request('evo/task',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload),signal});
+  }
+  async function mutateTask(payload){
+    if(saving||!data.character||paused)throw Error('Приёмник занят.');
+    saving=true;
+    ++rev;controller?.abort();controller=null;
+    const req=new AbortController(),timer=setTimeout(()=>req.abort(),16000);
+    try{
+      const {task}=await sendTask(payload,req.signal);
+      if(!task||task.uid!==data.character.accountId)throw Error('Получатель изменился.');
+      data.tasks=[task,...(data.tasks||[]).filter(row=>row.id!==task.id)];
+      updateDisplay();
+      return {task,tasks:data.tasks,reputation:data.character.reputation};
+    }catch(error){
+      if(error.status===401){
+        data.character=null;data.tasks=[];data.operatorId=data.operator=null;operator='';
+        draw();setStatus();
+      }
+      if([401,403,409].includes(error.status)||error.name==='AbortError')queueMicrotask(()=>refresh(true));
+      if(error.name==='AbortError')throw Error('Нет подтверждения от заказчика.');
+      throw error;
+    }finally{clearTimeout(timer);saving=false;}
+  }
+  function tasks(){
+    orders=window.PPKOrders.mount(page,{send:sendTask,mutate:mutateTask,refresh:()=>refresh(true)});
+    orders.update(data.tasks||[],data.character.reputation);
+  }
+  function focusScan(){
+    if(!scanPending||controller||section!=='tasks')return;
+    scanPending=false;
+    if(!paused&&window.frameElement?.id==='room-terminal-screen')orders?.scan();
   }
   async function takeOffer(character,offerId,signal){
     const payload={version:character.version,offerId};
@@ -376,7 +417,7 @@
         const item=inventory.offers.find(x=>x.id===id);
         try{
           const reply=await takeOffer(character,id,req.signal);
-          data.character=reply.character;
+          data.character={reputation:character.reputation,...reply.character};
           draw();inform((item?.price?'Куплено · ':'Получено · ')+(item?.name||'Предмет'));
         }catch(e){
           if(e.status===409||e.name==='AbortError')inform('Закройте окно и обновите список предложений.',()=>refresh(true));
@@ -442,6 +483,7 @@
       row.append(el('dt','',key),el('dd','',value==null||value===''?'—':String(value)+(unit?' '+unit:'')));
       details.append(row);
     }
+    if(!sample)info.append(window.PPKOrders.reputation(character.reputation));
     info.append(el('div','diagnostic',sample||character.neuro?'НейроЧД · Точная диагностика':'Самочувствие · По ощущениям'));
     if(!sample&&window.PPKRegistration)info.append(button('Анкета и оценка комиссии',()=>window.PPKRegistration.dossier(page,enrollmentApi()),'en-btn'));
     info.append(details);
@@ -481,7 +523,7 @@
       const req=new AbortController(),timeout=setTimeout(()=>req.abort(),14000);
       try {
         const response=await task(req.signal);
-        character=data.character=response.character;
+        character=data.character={reputation:character.reputation,...response.character};
         dirty=false;savebar.hidden=true;pack.classList.remove('changed');
       } finally {
         clearTimeout(timeout);saving=false;
@@ -511,8 +553,9 @@
   $('training').addEventListener('click',leanBack);
   document.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||modal()||paused)return;
-    if(e.key==='Escape'){back();return;}
+    if(e.key==='Escape'){if(!orders?.toList())back();return;}
     if(e.target.closest('input,textarea,select,[contenteditable=true]'))return;
+    if(e.key==='ArrowDown'&&e.target.closest('.job-detail,.job-list'))return;
     if(e.key==='ArrowDown'&&room&&!e.repeat){e.preventDefault();leanBack();}
     if(flip&&['ArrowLeft','ArrowRight'].includes(e.key)){
       e.preventDefault();flip(e.key==='ArrowRight'?1:0);
@@ -588,6 +631,7 @@
     document.body.classList.toggle('reduced-effects',reduced);
     document.body.classList.toggle('quiet',reduced);
     const resume=paused;paused=false;
+    if(window.evoProjecting)orders?.clearCode();
     if(window.evoProjecting)page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
     animateView(section==='home');
     profileReady=true;
@@ -598,6 +642,15 @@
   }
   window.addEventListener('message',e=>{
     if(e.source!==window.parent||e.origin!==location.origin)return;
+    if(e.data?.type==='ppk:evo:scan'){
+      if(!room||paused||!profileReady||window.frameElement?.id!=='room-terminal-screen'||modal())return;
+      if(section!=='tasks')go('tasks',0,document.querySelector('[data-go=tasks]'));
+      if(section==='tasks'){
+        scanPending=true;
+        if(!controller)focusScan();
+      }
+      return;
+    }
     if(e.data?.type==='ppk:evo:audio'){
       const v=Number(e.data.volume);
       if(v>=0&&v<=1)document.querySelectorAll('audio,video').forEach(node=>node.volume=v);
@@ -605,6 +658,7 @@
     }
     if(e.data?.type!=='ppk:evo:sleep')return;
     document.querySelectorAll('audio,video').forEach(node=>node.pause());
+    orders?.clearCode();scanPending=false;
     paused=true;$('training').hidden=true;window.PPKGraph.play(false,true);window.PPKMatrix.state(false,true,true);
     page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
     if(!saving){++rev;controller?.abort();controller=null;}

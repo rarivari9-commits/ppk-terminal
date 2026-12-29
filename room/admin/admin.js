@@ -150,6 +150,7 @@
     const actions = el('div', undefined, 'actions');
     actions.append(action('Имя персонажа', () => editCharacter(u)), action('Заменить пароль', () => reset(u)), action(u.active ? 'Отключить вход' : 'Включить вход', () => changeStatus(u)));
     actions.prepend(action('Лист EVO-5',()=>{if(evoEditor.target(u.id))navigate('evo');},'small sheet-link'));
+    actions.append(action('Выдать задание',()=>modules.get('tasks').issue(u.id),'small'));
     actions.append(action('Удалить аккаунт',()=>remove('account',u,u.login,
       'Игрок выйдет из системы. Его лист, задания и коды останутся привязаны к аккаунту.'),'small danger'));
     const heading = el('div', undefined, 'subhead');

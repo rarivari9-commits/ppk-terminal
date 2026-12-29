@@ -235,9 +235,10 @@ window.PPKEvoProjection=(()=>{
       failed=false;
       if(key)refresh();
       if(queued){
-        queued=false;
+        const next=queued;queued=false;
         queueMicrotask(()=>{
-          if(source===frame&&!cabinet&&!asleep&&!window.roomGame.blocked())glass.click();
+          if(source!==frame||cabinet||asleep||window.roomGame.blocked())return;
+          if(typeof next==='function')next();else glass.click();
         });
       }
     }
@@ -375,14 +376,14 @@ window.PPKEvoProjection=(()=>{
     if(redraw)refresh();
     else if(glass.dataset.phase==='page')frame.style.opacity=String(alpha*.98);
     glass.style.opacity=String(alpha);
-    if(panel.jobs)glass.dataset.job='✉  НОВЫЙ ЗАКАЗ  ·  '+panel.jobs;
+    if(panel.jobs)glass.dataset.job=panel.jobs===1?'НОВЫЙ ЗАКАЗ':'ВХОДЯЩИЕ  ·  '+panel.jobs;
     else if(glass.hasAttribute('data-job'))delete glass.dataset.job;
     beam.style.opacity=String(placement.beam);
   }
   return {place,rect,hide,attach,project,setCabinet,receive,travel,settle,redraw,
     atNetwork(source){return snapshots.get(source)?.page==='home'&&source.contentWindow.PPKEvoFlight?.home();},
     get travelling(){return !!flight;},get progress(){return flight?.u??1;},
-    queueOpen(){queued=true;},
+    queueOpen(next){queued=next||true;},
     setAway(value){away=value;if(away)queued=false;},
     get failed(){return failed;},get towardShelf(){return cabinet>0||away;},get parked(){return cabinet>=parkAt;}};
 })();
