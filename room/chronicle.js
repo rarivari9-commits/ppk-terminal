@@ -41,8 +41,44 @@
     const el=document.createElement(tag);el.className=cls;el.textContent=text;return el;
   }
   async function digest(data){
-    const hash=await crypto.subtle.digest('SHA-256',data);
-    return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+    // An HTTPS terminal inside an HTTP page loses WebCrypto. Still verify
+    // every byte against the very same manifest, including the early cover.
+    if(window.crypto?.subtle?.digest){
+      try{
+        const hash=await crypto.subtle.digest('SHA-256',data);
+        return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+      }catch{} // A browser policy may also reject an exposed method.
+    }
+    const {sha256}=await import('./vendor/js-sha256-0.11.1.js');
+    const bytes=data instanceof Uint8Array?data:new Uint8Array(data);
+    const hash=sha256.create(),block=1024*1024;
+    for(let i=0;i<bytes.length;i+=block){
+      if(i)await new Promise(resolve=>setTimeout(resolve,0));
+      hash.update(bytes.subarray(i,i+block));
+    }
+    return hash.hex();
+  }
+  function inflate(stream){
+    if(typeof DecompressionStream==='function')return stream.pipeThrough(new DecompressionStream('gzip'));
+    // Keep the same streaming interface in older browsers. In particular,
+    // firstPage can cancel at the verified header without needing the tail.
+    const reader=stream.getReader();
+    let decoder;
+    return new ReadableStream({
+      async start(controller){
+        const {Inflate}=await import('./vendor/pako-inflate-2.1.0.js');
+        decoder=new Inflate({windowBits:31});
+        decoder.onData=chunk=>controller.enqueue(chunk);
+      },
+      async pull(controller){
+        const {value,done}=await reader.read();
+        if(done){
+          if(!decoder.ended||decoder.err)throw Error('Incomplete gzip');
+          controller.close();
+        }else if(!decoder.push(value,false))throw Error('Invalid gzip');
+      },
+      cancel(){return reader.cancel()}
+    });
   }
   function stitch(source,copy) {
     const marker='__PPK_COPY_V1__';
@@ -54,12 +90,13 @@
     const admin=options.admin===true,manual=options.request;
     const channel=admin?null:window.PPKPrivateAPI?.forRole('guest');
     const url=(admin?'/api/admin/':'')+'evo/edition?id='+encodeURIComponent(doc.id)+'&v='+encodeURIComponent(doc.version);
-    async function once(part,front){
+    async function once(part,front,attempt){
       if(signal.aborted)throw new DOMException('Closed','AbortError');
-      const path=url+(part===undefined?(front?'&front='+front:''):'&part='+part+'&format=bin');
+      const binary=attempt<2&&!options.compat;
+      const path=url+(part===undefined?(front?'&front='+front:''):'&part='+part+(binary?'&format=bin':''));
       const ctl=new AbortController(),cancel=()=>ctl.abort();
       signal.addEventListener('abort',cancel,{once:true});
-      const timer=setTimeout(cancel,45000);
+      const timer=setTimeout(cancel,attempt&&part!==undefined?120000:45000);
       try{
         const reply=await (admin?manual(path,undefined,undefined,undefined,ctl.signal):channel.request(path,{signal:ctl.signal}));
         if(part===undefined)return reply;
@@ -73,9 +110,11 @@
     // a stale version, a rate limit or a request cancelled by the reader.
     return async function read(part,front){
       for(let attempt=0;;attempt++){
-        try{return await once(part,front)}
+        try{return await once(part,front,attempt)}
         catch(e){
-          if(signal.aborted||attempt>=2||(e.status&&e.status!==408&&e.status<500))throw e;
+          // A proxy can truncate a 200 response or replace its MIME type.
+          // The final attempt uses the same authorised endpoint in JSON mode.
+          if(signal.aborted||attempt>=2||(e.status>=400&&e.status!==408&&e.status<500))throw e;
           await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)+Math.random()*180));
         }
       }
@@ -91,7 +130,7 @@
     if(meta.sha256!==serial.hash||meta.frontHash!==serial.front||!meta.front)return null;
     const bytes=decode64(meta.front);
     if(await digest(bytes)!==serial.front)return null;
-    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return new Response(inflate(new Blob([bytes]).stream())).text();
   }
   const matches=(a,b)=>a?.id===b.id&&a.version===b.version;
   function prepare(doc,options={}){
@@ -139,7 +178,7 @@
   // instead of closing a truncated gzip stream and ignoring a checksum error.
   async function firstPage(a,b){
     const input=new ReadableStream({start(c){c.enqueue(a);c.enqueue(b)}});
-    const reader=input.pipeThrough(new DecompressionStream('gzip')).getReader();
+    const reader=inflate(input).getReader();
     const head=new Uint8Array(serial.bytes);
     const timeout=setTimeout(()=>reader.cancel(),10000);
     try{
@@ -180,7 +219,7 @@
   }
   async function feed(stream,port,signal,split,restored){
     // Consume only the verified data arguments. No evaluation of downloaded text.
-    const reader=stream.pipeThrough(new DecompressionStream('gzip')).getReader();
+    const reader=stream.getReader();
     let header=split?new Uint8Array(serial.bytes):null;
     let skip=serial.bytes,carry='',n=0;
     const fragments=[];
@@ -225,14 +264,14 @@
   // Inflate and parse the large embedded strings away from both rendering
   // threads. Transfer a second port directly into the sandbox, not through
   // the DOM. Older browsers without transferable streams keep the local path.
-  function deliver(media,port,signal,split,restored,onError){
+  function deliver(media,port,signal,split,restored,onError,compat){
     const stream=()=>media instanceof Blob?media.stream():media;
-    if(typeof Worker==='function'&&!restored){
+    if(!compat&&typeof Worker==='function'&&typeof DecompressionStream==='function'&&!restored){
       let worker,url;
       try{
         const code=['const serial=',JSON.stringify({bytes:serial.bytes,packs:serial.packs}),';\n',
           String(sceneryFrom),'\n',String(feed),'\n',
-          'onmessage=({data:{media,pipe,split}})=>feed(media instanceof Blob?media.stream():media,pipe,{},split,false).then(()=>postMessage(true),()=>postMessage(false));'];
+          'onmessage=({data:{media,pipe,split}})=>feed((media instanceof Blob?media.stream():media).pipeThrough(new DecompressionStream("gzip")),pipe,{},split,false).then(()=>postMessage(true),()=>postMessage(false));'];
         url=URL.createObjectURL(new Blob(code,{type:'text/javascript'}));
         worker=new Worker(url);
         const stop=()=>{worker.terminate();signal.removeEventListener('abort',stop)};
@@ -246,7 +285,7 @@
       }catch{worker?.terminate()}
       finally{if(url)URL.revokeObjectURL(url)}
     }
-    feed(stream(),port,signal,split,restored).catch(onError);
+    feed(inflate(stream()),port,signal,split,restored).catch(onError);
   }
   async function open(doc,options={}){
     active?.stop();
@@ -264,7 +303,7 @@
     intro.append(image,node('strong','ppk-name',doc.story.name),node('span','ppk-sub',doc.title),meter,status);
     dialog.append(intro);
     let frame,objectURL,watch,transfer,port,media,streamController,split=false,finished=false;
-    let loaded=0,reuse=null;
+    let loaded=0,reuse=null,stage='загрузка';
     function progress(value){
       loaded=value;
       port?.postMessage({kind:'progress',value});
@@ -292,12 +331,18 @@
       if(signal.aborted||active!==current)return;
       cleanup();meter.remove();dialog.classList.remove('ppk-ready');
       if(!intro.isConnected)dialog.append(intro);
+      const damaged=/^(Damaged |Oversize |Invalid manifest)/.test(e.message);
       status.textContent=e.status===404?'Запись недоступна. Обновите список архива.':
-        e.status===401||e.status===403?'Войдите в панель заново.':
-        'Не удалось прочитать издание. Проверьте подключение и повторите попытку.';
+        e.status===401||e.status===403?(admin?'Войдите в панель заново.':'Нет доступа к изданию.'):
+        e.status===429?'Слишком много запросов. Повторите попытку позже.':
+        damaged?'Файл не прошёл проверку целостности. Загрузите издание повторно.':
+        e.name==='AbortError'?'Сервер долго не отвечал. Повторите загрузку.':
+        'Не удалось открыть издание. Этап — '+stage+(e.status>=400?' (HTTP '+e.status+')':'')+'.';
       if(e.status!==404&&e.status!==401&&e.status!==403){
         const retry=node('button','ppk-try','Повторить');
-        retry.onclick=()=>{stop();open(doc,options)};intro.append(retry);retry.focus();
+        // A manual retry uses the alternate wire format and local reader.
+        // Recheck access even when the previous download was complete.
+        retry.onclick=()=>{stop();open(doc,{...options,compat:true})};intro.append(retry);retry.focus();
         dialog.onclick=event=>{if(event.target===dialog)stop()};
       }else setTimeout(stop,3200);
     }
@@ -305,7 +350,7 @@
       if(!port||!media||finished||signal.aborted)return;
       finished=true;clearTimeout(transfer);
       if(reuse)port.postMessage({kind:'restore',masks:reuse},reuse.map(m=>m.buffer));
-      deliver(media,port,signal,split,!!reuse,error);
+      deliver(media,port,signal,split,!!reuse,error,options.compat);
       reuse=null;media=null;
     }
     function message(e){
@@ -360,7 +405,7 @@
       const known=entrances.has(doc.id);
       const memory=proof?.id===doc.id&&proof.admin===admin?proof:null;
       const first=[];
-      const lanes=navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType)?2:4;
+      const lanes=options.compat?1:navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType)?2:4;
       function prime(){
         if(signal.aborted||first.length)return;
         for(let i=0;i<lanes;i++){
@@ -426,8 +471,9 @@
       }
       if(pack)await legacyCover();
       else{
-        await Promise.all(Array.from({length:Math.min(fast?lanes:3,parts)},()=>take(parts)));
+        await Promise.all(Array.from({length:Math.min(lanes,fast?4:3,parts)},()=>take(parts)));
         if(signal.aborted)return;
+        stage='проверка файла';
         pack=new Blob(packets);
         if(received!==bytes||await digest(await pack.arrayBuffer())!==sha256)throw Error('Damaged edition');
         if(signal.aborted)return;
@@ -440,8 +486,11 @@
       packets.length=0;
       proof=bytes<48000000?{admin,id:doc.id,version:doc.version,sha256,pack,head,split}:null;
       progress(1);
+      stage='подготовка обложки';
       if(fast){if(!finished){media??=pack;dispatch()}return}
-      const template=await new Response(pack.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      stage='распаковка';
+      const template=await new Response(inflate(pack.stream())).text();
+      stage='подготовка обложки';
       launch(template,copy,false);
     }catch(e){error(e)}
   }

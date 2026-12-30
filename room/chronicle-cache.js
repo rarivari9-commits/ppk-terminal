@@ -7,7 +7,8 @@
   let latest=null;
 
   function usable(id,meta){
-    return validId(id)&&Number.isSafeInteger(meta?.bytes)&&meta.bytes>0&&meta.bytes<=maxBytes&&
+    // Never persist an unencrypted book when WebCrypto is unavailable.
+    return !!window.crypto?.subtle&&validId(id)&&Number.isSafeInteger(meta?.bytes)&&meta.bytes>0&&meta.bytes<=maxBytes&&
       typeof meta.sha256==='string'&&hex.test(meta.sha256)&&typeof meta.cacheKey==='string'&&hex.test(meta.cacheKey);
   }
   async function keyFor(meta,usage){
