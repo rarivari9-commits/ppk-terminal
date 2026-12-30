@@ -391,8 +391,9 @@
     return user;
   }
   // Same-origin EVO screen shares the active room session, including memory-only sessions.
-  function evo(layout,signal) {
-    return api(layout===undefined?'evo':'evo/inventory',layout,signal);
+  function evo(layout,signal,view) {
+    const path=view==='terminal'?'evo?view=terminal':'evo';
+    return api(layout===undefined?path:'evo/inventory',layout,signal);
   }
   function evoTake(order,signal) { return api('evo/take',order,signal); }
   function evoGarage(order,signal) {

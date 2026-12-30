@@ -82,8 +82,8 @@
   }
   async function send(payload,signal) {
     if(sample&&payload)return {character:{...data.character,inventory:payload.inventory,version:payload.version+1}};
-    if(room)return room.evo(payload,signal);
-    return payload===undefined?api.request('evo',{signal}):api.request('evo/inventory',{
+    if(room)return room.evo(payload,signal,'terminal');
+    return payload===undefined?api.request('evo?view=terminal',{signal}):api.request('evo/inventory',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal
     });
   }

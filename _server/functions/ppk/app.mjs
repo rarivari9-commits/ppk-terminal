@@ -1515,7 +1515,13 @@ async function route(repo, request) {
   if (!write && path==='/enrollment/config') return result(await enrollmentConfig(repo));
   const session = await resolveSession(repo,request);
   if ((write && ['/enrollment/status','/enrollment/submit'].includes(path))||(!write && path==='/enrollment/mine')) return playerEnrollment(repo,request,session,path);
-  if (path === '/evo' && !write) return evoList(repo,session);
+  if (path === '/evo' && !write) {
+    if(url.searchParams.get('view')==='terminal')return evoList(repo,session);
+    // Previous embedded terminals still display public titles inside the graph.
+    const [list,shelf]=await Promise.all([evoList(repo,session),evoShelf(repo)]);
+    list.data.documents=shelf.data.documents;
+    return list;
+  }
   if (path === '/session' && !write) return result(sessionInfo(session));
   if (!session) fail(401,denied);
   if (path === '/logout' && write) {

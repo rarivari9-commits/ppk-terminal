@@ -193,8 +193,12 @@ test('EVO polling skips documents and the standalone shelf never reads private a
   repo.select=async(...args)=>{reads.push(args[0]);return select(...args);};
   for(const who of [null,'player','admin']){
     reads.length=0;
-    assert.deepEqual((await send('evo',who)).documents,[]);
+    assert.deepEqual((await send('evo?view=terminal',who)).documents,[]);
     assert(!reads.includes('evo_documents'));
+    // Terminals from before the standalone reader still consume the public shelf.
+    assert.deepEqual((await send('evo',who)).documents,[
+      {id:entry.id,title:entry.title,season:entry.season,text:entry.body}
+    ]);
     reads.length=0;
     assert.deepEqual(await send('evo/shelf',who),{
       documents:[{id:entry.id,title:entry.title,season:entry.season,text:entry.body}]
