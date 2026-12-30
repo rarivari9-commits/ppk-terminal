@@ -82,6 +82,11 @@ async function fixture() {
     if (status === null) return response.status;
     assert.equal(response.status,status,path);
     assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+    if(response.headers.get('Content-Type')==='application/octet-stream'){
+      assert.equal(response.headers.get('Content-Encoding'),null);
+      assert.equal(response.headers.get('X-Content-Type-Options'),'nosniff');
+      return new Uint8Array(await response.arrayBuffer());
+    }
     return response.json();
   }
   return {data,send,repo};
@@ -538,24 +543,31 @@ test('season editions: no hidden metadata or streams, private preview, safe vers
   const binding={pieces:5,sha256:'aa',bytes:490,accent:'#450415',cover:'data:image/webp;base64,CA=='};
   data.evo_documents.push({id,title,season,body:JSON.stringify(story),binding,hidden:true,version:1,removed:false});
   const get=(v,suffix='')=>'evo/edition?id='+id+'&v='+v+suffix;
+  const plates=[Uint8Array.of(31,139,8,0,254,255),Uint8Array.of(128,0,254,255)];
+  const encoded=plates.map(bytes=>Buffer.from(bytes).toString('base64'));
   const rpc=repo.rpc;
   repo.rpc=async(name,args)=>{
     if(name!=='evo_plate')return rpc(name,args);
     const d=data.evo_documents.find(item=>item.id===args.p_doc);
     if(!d||d.removed||d.version!==args.p_version||d.hidden&&!args.p_admin||args.p_part>1)return null;
-    return 'TEST-PART-'+args.p_part;
+    return encoded[args.p_part];
   };
   assert.deepEqual((await send('evo')).documents,[]);
   for(const who of [null,'player','admin']){
     await send(get(1),who,null,404);
     await send(get(1,'&part=0&admin=true'),who,null,404);
+    await send(get(1,'&part=0&format=bin&admin=true'),who,null,404);
   }
   await send('admin/'+get(1),null,null,401);
+  await send('admin/'+get(1,'&part=0&format=bin'),null,null,401);
   await send('admin/'+get(1,'&part=0'),'player',null,403);
+  await send('admin/'+get(1,'&part=0&format=bin'),'player',null,403);
   const manifest=await send('admin/'+get(1),'admin');
   assert.equal(manifest.parts,2);
   assert.deepEqual(manifest.copy.story,story);
-  assert.equal((await send('admin/'+get(1,'&part=1'),'admin')).data,'TEST-PART-1');
+  assert.deepEqual(await send('admin/'+get(1,'&format=bin'),'admin'),manifest);
+  assert.equal((await send('admin/'+get(1,'&part=1'),'admin')).data,encoded[1]);
+  assert.deepEqual(await send('admin/'+get(1,'&part=1&format=bin'),'admin'),plates[1]);
   const save={id,title,season,version:1,story:structuredClone(story)};
   await send(path,'player',save,403);
   await send(path,'admin',{...save,story:{...story,chapters:[]}},400);
@@ -576,13 +588,19 @@ test('season editions: no hidden metadata or streams, private preview, safe vers
   assert.equal(list[0].story.notes,undefined);assert.equal(list[0].story.chapters,undefined);
   assert.equal(list[0].binding,undefined);
   assert.equal((await send(get(3))).copy.story.chapters[0].ps[0],'Новая строка');
-  assert.equal((await send(get(3,'&part=0'))).data,'TEST-PART-0');
+  assert.deepEqual(await send(get(3,'&part=0')),{part:0,data:encoded[0]});
+  assert.deepEqual(await send(get(3,'&part=0&format=bin')),plates[0]);
+  assert.deepEqual(await send(get(3,'&format=bin&part=1'),'player'),plates[1]);
+  await send(get(2,'&part=0&format=bin'),null,null,404);
+  await send(get(3,'&part=128&format=bin'),null,null,404);
   await send(get(2,'&part=0'),null,null,404);
   await send(get(3,'&part=-1'),null,null,404);
   await send(path,'admin',{id,version:3,hidden:true});
   await send(get(3,'&part=0'),null,null,404);
   await send(get(4,'&part=0'),null,null,404);
+  await send(get(4,'&part=0&format=bin'),null,null,404);
   assert.deepEqual((await send('evo')).documents,[]);
   data.evo_documents[0].removed=true;
   await send('admin/'+get(4),'admin',null,404);
+  await send('admin/'+get(4,'&part=0&format=bin'),'admin',null,404);
 });

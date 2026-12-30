@@ -33,7 +33,10 @@
         throw new Error('Неверный адрес запроса к архиву.');
       }
       const headers = new Headers(options.headers);
-      headers.set('Accept', 'application/json');
+      const plate = (!options.method || options.method === 'GET') &&
+        /^(?:admin\/)?evo\/edition$/.test(url.pathname.slice(endpoint.pathname.length)) &&
+        url.searchParams.has('part') && url.searchParams.get('format') === 'bin';
+      headers.set('Accept', plate ? 'application/octet-stream, application/json' : 'application/json');
       const sentToken = token;
       if (sentToken && path !== 'login') headers.set('Authorization', 'Bearer ' + sentToken);
       let response;
@@ -42,6 +45,9 @@
       } catch (e) {
         if (e.name === 'AbortError') throw e;
         throw new Error('Нет связи с сервером архива. Проверьте подключение и повторите попытку.');
+      }
+      if (plate && response.ok && /^application\/octet-stream(?:;|$)/i.test(response.headers.get('Content-Type'))) {
+        return response.arrayBuffer();
       }
       const body = await response.json().catch(() => null);
       if (!response.ok || !body) {

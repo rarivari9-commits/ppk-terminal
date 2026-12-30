@@ -72,7 +72,10 @@
     }
     const intro=el('div','ev-jacket-body');
     intro.append(heading,synopsis);
-    jacket.append(bookArt(story,'ev-jacket-art'),intro,button('Предпросмотр',openPreview,'small'));
+    const view=button('Предпросмотр',openPreview,'small');
+    view.setAttribute('aria-haspopup','dialog');
+    jacket.append(bookArt(story,'ev-jacket-art'),intro,view);
+    jacket.addEventListener('click',e=>{if(!view.contains(e.target))view.click()});
     describe();
     const tools=el('div','ev-page-tools'),select=el('select');
     select.setAttribute('aria-label','Раздел сказа');
@@ -500,6 +503,7 @@
               if(!window.PPKChronicle?.open)return notice.set('Не удалось загрузить просмотр. Обновите страницу.',true);
               window.PPKChronicle.open(structuredClone(current),{admin:true,request});
             });
+            window.PPKChronicle?.bind?.(book.node.querySelector('.ev-jacket'),()=>current,{admin:true,request});
             book.fields.prepend(names,seasons);
             content.append(book.node);
           }else{
@@ -816,7 +820,7 @@
       }
       const links=el('div','ev-links');
       const url=el('a','primary','Открыть EVO-5 ↗');
-      Object.assign(url,{href:'../../evo-5/?v=h1',target:'_blank',rel:'noopener noreferrer'});
+      Object.assign(url,{href:'../../evo-5/?v=folio2',target:'_blank',rel:'noopener noreferrer'});
       url.addEventListener('click',hide);
       links.append(url);
       const demo=()=>s.data.characters.find(row=>row.accountId===account.accountId);

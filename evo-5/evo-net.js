@@ -366,13 +366,14 @@
     const copy=el('span','season-info');
     copy.append(el('span','season-issue',doc.season),el('strong','season-title',doc.title));
     if(teaser)copy.append(el('span','season-excerpt',teaser));
-    copy.append(el('span','season-read','Открыть'));
+    copy.append(el('span','season-read','Открыть обложку'));
     book.append(front,copy);
+    window.PPKChronicle?.bind?.(book,()=>doc);
     return book;
   }
   function directory() {
     const paper=el('section','plate paper');
-    const head=title('Прошлые сезоны','','h1');
+    const head=title(data.documents.some(d=>d.story)?'Архив конвоиров':'Прошлые сезоны','','h1');
     const search=el('input');search.type='search';
     search.placeholder='Имя, название или текст';
     search.setAttribute('aria-label',search.placeholder);
@@ -743,6 +744,7 @@
     document.body.classList.toggle('reduced-effects',reduced);
     document.body.classList.toggle('quiet',reduced);
     const resume=paused;paused=false;
+    if(window.evoProjecting&&section==='files')window.PPKChronicle?.sync?.([]);
     if(window.evoProjecting)orders?.clearCode();
     if(window.evoProjecting)page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
     animateView(section==='home');

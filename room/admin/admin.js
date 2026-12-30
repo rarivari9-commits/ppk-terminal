@@ -67,8 +67,8 @@
     byId('search').value = '';
     for (const id of ['items', 'users', 'player', 'operator']) byId(id).replaceChildren();
   }
-  async function request(path, payload, file, mime) {
-    const options = { credentials: 'same-origin', cache: 'no-store', headers: {} };
+  async function request(path, payload, file, mime, signal) {
+    const options = { credentials: 'same-origin', cache: 'no-store', headers: {}, signal };
     if (payload !== undefined || file) {
       options.method = 'POST';
       options.headers['Content-Type'] = file ? mime : 'application/json';
@@ -86,7 +86,15 @@
     }
     let response;
     try { response = await fetch(path, options); }
-    catch { throw new Error('Нет связи с сервером архива. Проверьте соединение.'); }
+    catch (e) {
+      if (e.name === 'AbortError') throw e;
+      throw new Error('Нет связи с сервером архива. Проверьте соединение.');
+    }
+    if (!options.method && path.startsWith('/api/admin/evo/edition?') && response.ok &&
+        /^application\/octet-stream(?:;|$)/i.test(response.headers.get('Content-Type'))) {
+      const params = new URL(path, location.href).searchParams;
+      if (params.has('part') && params.get('format') === 'bin') return response.arrayBuffer();
+    }
     const body = await response.json().catch(() => null);
     if (!response.ok || body === null) {
       if ((response.status === 401 || response.status === 403) && state.user && path !== '/api/login') {

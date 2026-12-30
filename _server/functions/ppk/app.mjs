@@ -878,6 +878,14 @@ function evoDocument(row, admin) {
   if(admin)Object.assign(story,{chapters,notes});
   return {...doc,version,story,text:chapters.map(ch=>[ch.title,...ch.ps].join('\n\n')).join('\n\n')};
 }
+// A plate is a base64 slice of a gzip stream, not a standalone gzip member.
+// Avoid JSON and base64 on the last hop. Keep the legacy response for old tabs.
+function plateBytes(data){
+  if(typeof Uint8Array.fromBase64==='function')return Uint8Array.fromBase64(data);
+  const raw=atob(data),bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  return bytes;
+}
 async function edition(repo,params,admin){
   const id=params.get('id'),version=Number(params.get('v')),part=params.get('part');
   const missing='Издание недоступно. Обновите список архива.';
@@ -887,6 +895,7 @@ async function edition(repo,params,admin){
     // Check publication and version for every single range, not just at open.
     const data=await repo.rpc('evo_plate',{p_doc:id,p_version:version,p_part:Number(part),p_admin:admin});
     if(!data||typeof data!=='string')fail(404,missing);
+    if(params.get('format')==='bin')return result(plateBytes(data));
     return result({part:Number(part),data});
   }
   const [row]=await repo.select('evo_documents',{
@@ -1559,6 +1568,10 @@ export function createHandler(config, repo = new Repository(config.project,confi
     }
     try {
       const {data,status}=await route(repo,request);
+      if(data instanceof Uint8Array){
+        headers['Content-Type']='application/octet-stream';
+        return new Response(data,{status,headers});
+      }
       return new Response(JSON.stringify(data),{status,headers});
     } catch (error) {
       if (error instanceof ApiError) return new Response(JSON.stringify({error:error.message}),{status:error.status,headers});

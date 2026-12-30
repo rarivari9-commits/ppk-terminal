@@ -187,6 +187,7 @@ main:has(#evo-tab:not([hidden]) .ev-split:not([hidden]) .ev-load:not([hidden])){
 .ev-access-hint,.ev-page .muted{font-size:.875rem;line-height:1.45}
 .ev-manuscript{container-type:inline-size}
 .ev-jacket{
+ cursor:pointer;
  --binding:#681222;
  display:grid;grid-template-columns:clamp(86px,19%,136px) minmax(0,1fr) auto;align-items:center;
  gap:clamp(14px,3cqi,26px);padding:14px 20px 14px 14px;min-width:0;

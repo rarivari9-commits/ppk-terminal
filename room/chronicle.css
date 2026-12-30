@@ -15,18 +15,26 @@ dialog.ppk-edition::backdrop{background:#10090a}
 .ppk-edition .ppk-fill::-webkit-progress-bar{background:#45332b}
 .ppk-edition .ppk-fill::-webkit-progress-value{background:#dbb06a}
 .ppk-edition .ppk-state{font:normal 14px/1.5 system-ui,sans-serif;color:#d6c6b0}
-.ppk-edition button.ppk-leave,.ppk-edition button.ppk-try{
+.ppk-edition button.ppk-try{
   display:block;margin:0;padding:0;min-height:0;min-width:0;background:#120a0a9c;color:#f3d09e;
   border:1px solid #eec98664;text-align:center;cursor:pointer;letter-spacing:0;border-radius:0;
   touch-action:manipulation;transition:background .25s,opacity .25s
 }
-.ppk-edition button.ppk-leave{
-  position:absolute;z-index:2;top:max(env(safe-area-inset-top),12px);left:max(env(safe-area-inset-left),12px);
-  width:44px;height:44px;border-radius:50%;font:400 25px/1 Georgia,serif
-}
 .ppk-edition button.ppk-try{padding:9px 16px;font:normal 15px/1.35 system-ui,sans-serif}
-.ppk-edition.ppk-ready button.ppk-leave{opacity:.52;border-color:transparent;background:#1a080966}
-.ppk-edition.ppk-ready button.ppk-leave:is(:focus-visible,:hover),.ppk-edition button.ppk-try:hover{
+.ppk-edition button.ppk-try:hover{
   opacity:1;border-color:#e3c18d;background:#1a0809
 }
 @media(max-height:390px){.ppk-edition .ppk-opening{gap:4px}.ppk-edition .ppk-fill{margin-top:5px}}
+
+dialog.ppk-edition[open]{background:radial-gradient(ellipse at 50% 70%,#5e1117,#21080d 62%,#12070a);overscroll-behavior:contain}
+.ppk-edition .ppk-curtain{position:absolute;inset:0;display:block;width:100%;height:100%;z-index:5;pointer-events:none}
+dialog.ppk-edition.ppk-igniting[open],dialog.ppk-edition.ppk-igniting::backdrop{background:transparent}
+.ppk-edition.ppk-igniting>:not(.ppk-curtain){visibility:hidden}
+.ppk-edition.ppk-ready .ppk-opening{position:absolute;z-index:1;pointer-events:none;bottom:max(15px,env(safe-area-inset-bottom));display:block;max-width:90%;width:210px}
+.ppk-edition.ppk-ready .ppk-opening>:not(.ppk-fill,.ppk-state){display:none}
+.ppk-edition.ppk-ready .ppk-fill{display:block;width:100%;height:2px;margin:0 auto 6px;box-shadow:0 1px 5px #270505}
+.ppk-edition.ppk-ready:not(.ppk-waiting) .ppk-state{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.ppk-edition.ppk-waiting .ppk-state{display:inline-block;background:#23060adc;color:#ffdd9c;border-radius:4px;padding:4px 12px}
+.ppk-edition.ppk-unfold{animation:ppk-unfold .64s cubic-bezier(.16,.76,.24,1) both}
+@keyframes ppk-unfold{from{clip-path:inset(0 48% 0 48%);opacity:.2}to{clip-path:inset(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.ppk-edition.ppk-ready .ppk-stage{transition:none}}
