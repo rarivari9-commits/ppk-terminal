@@ -4,15 +4,14 @@
   'use strict';
   let active=null,proof=null,warm=null;
   const workspace=document.getElementById('workspace');
-  // Identity, not a mutable name, selects the entrance. Other books never inherit fire.
-  const entrances=new Map([['39a3a0b4-46f5-4b40-b91e-24f89096c2b5','fire']]);
+  const entrances=new Set(['39a3a0b4-46f5-4b40-b91e-24f89096c2b5']);
   // Only this known, immutable build exposes feedPack/feedAudio. A replacement
   // automatically uses the complete-file loader until it has its own verified split.
   const serial={
     hash:'db831fea3d90516cd003d15bd709c5cb509237edfe0a1e852e44dece8d4a268c',
     front:'c051c1fd6127de0c2e92524184c1cb97b3df9dc4e9b4322d4e7f93b8f3dceaf8',
     head:'18c3ae4ee3c3f0d2cdcf8d9733b6c3d16badd51c8a37330c03aa95256d18ba91',
-    bytes:4294708,packs:65,
+    bytes:4294708,packs:65,masks:1025,
     // Authenticating the first ten pieces individually allows the original
     // worker to decode frames during download. The last one waits for the
     // digest of the complete master, including the gzip trailer.
@@ -102,13 +101,24 @@
        matches(warm,doc)&&warm.admin===admin||admin&&workspace?.hidden)return;
     warm?.controller.abort();
     const controller=new AbortController(),read=transport(doc,options,controller.signal);
-    // Warm just the independent cover while the book is in view. Keep neither
-    // the editor's copy nor its grant. Both are requested again on activation.
+    // Warm the cover and check the local cache while the book is in view.
+    // Never download the 27 MB master just for visiting the shelf.
     const entry=warm={admin,id:doc.id,version:doc.version,controller};
-    entry.head=read(undefined,'1').then(frontPage).catch(()=>null);
+    entry.head=read(undefined,'1').then(meta=>{
+      if(!controller.signal.aborted&&meta.sha256===serial.hash&&meta.cacheKey){
+        // A storage read can overlap the view of the shelf, without starting
+        // a media download. Still request current permissions on every open.
+        entry.cache=window.PPKChronicleCache?.read(doc.id,meta);
+      }
+      return frontPage(meta);
+    }).catch(()=>null);
     setTimeout(()=>{if(warm===entry){warm=null;controller.abort()}},120000);
   }
   function bind(book,getDoc,options={}){
+    if(entrances.has(getDoc()?.id)&&window.PPKJaeger){
+      book.classList.add('ppk-quill');
+      book.style.setProperty('--ppk-ember',window.PPKJaeger.ember);
+    }
     let timer;
     function later(){clearTimeout(timer);timer=setTimeout(()=>{if(book.isConnected)prepare(getDoc(),options)},230)}
     const clear=()=>clearTimeout(timer);
@@ -158,39 +168,6 @@
       touch=null;
     },{capture:true,passive:true});
   }
-  function bridge(){
-    if(!window.feedPack||!window.feedAudio)return;
-    const button=document.getElementById('start');
-    let waiting=true,press,scenery;
-    function hold(e){
-      if(!waiting||!button||!(e.type==='click'?e.target===button:['Enter',' '].includes(e.key)))return;
-      e.stopImmediatePropagation();e.preventDefault();
-      if(!press){
-        press={detail:e.detail||0,clientX:e.clientX||0,clientY:e.clientY||0};
-        parent.postMessage('ppk-edition:waiting','*');
-      }
-    }
-    addEventListener('click',hold,true);addEventListener('keydown',hold,true);
-    const pipe=new MessageChannel();
-    const fail=()=>parent.postMessage('ppk-edition:failed','*');
-    pipe.port1.onmessage=async({data})=>{
-      if(data.kind==='scenery'){
-        scenery=window.feedScenery(data.images,data.cloth);
-        scenery.catch(fail);
-      }
-      if(data.kind==='audio')window.feedAudio(data.body);
-      if(data.kind==='pack')window.feedPack(data.index,data.body);
-      if(data.kind==='complete'){
-        if(window.feedScenery&&!scenery)return fail();
-        try{await scenery}catch{return}
-        waiting=false;pipe.port1.close();
-        removeEventListener('click',hold,true);removeEventListener('keydown',hold,true);
-        parent.postMessage('ppk-edition:complete','*');
-        if(press)button?.dispatchEvent(new MouseEvent('click',press));
-      }
-    };
-    parent.postMessage('ppk-edition:pipe','*',[pipe.port2]);
-  }
   function sceneryFrom(head){
     // Read only the original JSON image dictionaries from a verified header.
     function images(prefix){
@@ -201,7 +178,7 @@
     delete art.grain;delete art.wheel;
     return {kind:'scenery',images:art,cloth:images('clothSources=')};
   }
-  async function feed(stream,port,signal,split){
+  async function feed(stream,port,signal,split,restored){
     // Consume only the verified data arguments. No evaluation of downloaded text.
     const reader=stream.pipeThrough(new DecompressionStream('gzip')).getReader();
     let header=split?new Uint8Array(serial.bytes):null;
@@ -239,11 +216,37 @@
           if(!item.startsWith(prefix))throw Error('Unexpected animation format');
           port.postMessage({kind:n?'pack':'audio',index:n,body:item.slice(prefix.length)});
           text=text.slice(at+end.length);n++;
-          if(n%7===0)await new Promise(r=>setTimeout(r,5));
+          if(restored){n=serial.packs+1;break}
         }
       }
       if(!signal.aborted)port.postMessage({kind:'complete'});
     }finally{await reader.cancel().catch(()=>{});port.close()}
+  }
+  // Inflate and parse the large embedded strings away from both rendering
+  // threads. Transfer a second port directly into the sandbox, not through
+  // the DOM. Older browsers without transferable streams keep the local path.
+  function deliver(media,port,signal,split,restored,onError){
+    const stream=()=>media instanceof Blob?media.stream():media;
+    if(typeof Worker==='function'&&!restored){
+      let worker,url;
+      try{
+        const code=['const serial=',JSON.stringify({bytes:serial.bytes,packs:serial.packs}),';\n',
+          String(sceneryFrom),'\n',String(feed),'\n',
+          'onmessage=({data:{media,pipe,split}})=>feed(media instanceof Blob?media.stream():media,pipe,{},split,false).then(()=>postMessage(true),()=>postMessage(false));'];
+        url=URL.createObjectURL(new Blob(code,{type:'text/javascript'}));
+        worker=new Worker(url);
+        const stop=()=>{worker.terminate();signal.removeEventListener('abort',stop)};
+        worker.onmessage=e=>{stop();if(!e.data)onError(Error('Decoder failed'))};
+        worker.onerror=()=>{stop();onError(Error('Reader worker failed'))};
+        const channel=new MessageChannel(),pipe=channel.port1;
+        worker.postMessage({media,pipe,split},media instanceof Blob?[pipe]:[pipe,media]);
+        port.postMessage({kind:'reader',channel:channel.port2},[channel.port2]);
+        signal.addEventListener('abort',stop,{once:true});
+        return;
+      }catch{worker?.terminate()}
+      finally{if(url)URL.revokeObjectURL(url)}
+    }
+    feed(stream(),port,signal,split,restored).catch(onError);
   }
   async function open(doc,options={}){
     active?.stop();
@@ -260,7 +263,14 @@
     const status=node('span','ppk-state','Открываем архив…');status.setAttribute('role','status');
     intro.append(image,node('strong','ppk-name',doc.story.name),node('span','ppk-sub',doc.title),meter,status);
     dialog.append(intro);
-    let frame,objectURL,watch,transfer,port,media,streamController,split=false,finished=false,shown=false;
+    let frame,objectURL,watch,transfer,port,media,streamController,split=false,finished=false;
+    let loaded=0,reuse=null;
+    function progress(value){
+      loaded=value;
+      port?.postMessage({kind:'progress',value});
+      meter.value=Math.min(.99,value);
+      status.textContent=value===1?'Подготовка издания…':'Загрузка · '+Math.round(value*100)+' %';
+    }
     const early=matches(warm,doc)&&warm.admin===admin?warm:null;
     if(!early)warm?.controller.abort();
     warm=null;
@@ -280,7 +290,7 @@
     }
     function error(e){
       if(signal.aborted||active!==current)return;
-      cleanup();meter.remove();dialog.classList.remove('ppk-ready','ppk-waiting');
+      cleanup();meter.remove();dialog.classList.remove('ppk-ready');
       if(!intro.isConnected)dialog.append(intro);
       status.textContent=e.status===404?'Запись недоступна. Обновите список архива.':
         e.status===401||e.status===403?'Войдите в панель заново.':
@@ -292,19 +302,28 @@
       }else setTimeout(stop,3200);
     }
     function dispatch(){
-      if(!port||!shown||!media||finished||signal.aborted)return;
+      if(!port||!media||finished||signal.aborted)return;
       finished=true;clearTimeout(transfer);
-      feed(media,port,signal,split).then(()=>{media=null}).catch(error);
+      if(reuse)port.postMessage({kind:'restore',masks:reuse},reuse.map(m=>m.buffer));
+      deliver(media,port,signal,split,!!reuse,error);
+      reuse=null;media=null;
     }
     function message(e){
       if(!frame||e.source!==frame.contentWindow||e.origin!=='null')return;
       if(e.data==='ppk-edition:close')return stop();
+      if(e.data?.kind==='ppk-edition:return'){
+        if(matches(proof,doc)&&proof.admin===admin&&proof.sha256===serial.hash&&e.data.masks?.length===serial.masks){
+          const tag=proof.tag=Symbol();
+          proof.masks=e.data.masks;
+          setTimeout(()=>{if(proof?.tag===tag)delete proof.masks},60000);
+        }
+        return stop();
+      }
       if(e.data==='ppk-edition:failed')return error(Error('Image decoder failed'));
       if(e.data==='ppk-edition:complete'){intro.remove();return}
-      if(e.data==='ppk-edition:pipe'&&e.ports[0]&&!port){port=e.ports[0];dispatch();return}
-      if(e.data==='ppk-edition:waiting')dialog.classList.add('ppk-waiting');
+      if(e.data==='ppk-edition:pipe'&&e.ports[0]&&!port){port=e.ports[0];port.postMessage({kind:'progress',value:loaded});dispatch();return}
       if(e.data!=='ppk-edition:ready')return;
-      clearTimeout(watch);dialog.classList.add('ppk-ready');shown=true;dispatch();
+      clearTimeout(watch);dialog.classList.add('ppk-ready');dispatch();
       if(!port&&!transfer)intro.remove();
       frame.focus({preventScroll:true});
       if(objectURL)URL.revokeObjectURL(objectURL);
@@ -312,7 +331,8 @@
     }
     function launch(html,copy,serialMode){
       if(signal.aborted)return;
-      const script='<script>('+String(edgeSwipe)+')();'+(serialMode?'('+String(bridge)+')();':'')+'<\/script>';
+      if(serialMode)html=window.PPKJaeger.adapt(html);
+      const script='<script>('+String(edgeSwipe)+')(window,window.ppkLeave);<\/script>';
       const text=serialMode?stitch(html,copy)+script+'</body></html>':stitch(html,copy).replace(/<\/body>/i,()=>script+'</body>');
       objectURL=URL.createObjectURL(new Blob([text],{type:'text/html;charset=utf-8'}));
       frame=node('iframe','ppk-stage');frame.title=doc.title;
@@ -326,15 +346,30 @@
     dialog.oncancel=e=>{e.preventDefault();stop()};
     dialog.onclose=stop;
     edgeSwipe(dialog,stop);
+    if(entrances.has(doc.id)&&window.PPKJaeger){
+      dialog.classList.add('ppk-quill');
+      dialog.style.setProperty('--ppk-feather',window.PPKJaeger.feather);
+      dialog.style.setProperty('--ppk-ember',window.PPKJaeger.ember);
+    }
     document.body.append(dialog);dialog.showModal();
     window.addEventListener('message',message,{signal});
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!document.body.classList.contains('quiet')){
-      if(entrances.get(doc.id)==='fire')window.PPKChronicleFire?.(dialog,signal);
-      else dialog.classList.add('ppk-unfold');
+      if(!entrances.has(doc.id))dialog.classList.add('ppk-unfold');
     }
     try{
       const known=entrances.has(doc.id);
       const memory=proof?.id===doc.id&&proof.admin===admin?proof:null;
+      const first=[];
+      const lanes=navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType)?2:4;
+      function prime(){
+        if(signal.aborted||first.length)return;
+        for(let i=0;i<lanes;i++){
+          first[i]=read(i).then(packet=>({packet}),failure=>({failure}));
+        }
+      }
+      // Only after deliberate activation. Each packet independently enforces
+      // visibility and version, even if the user's shelf is out of date.
+      if(!memory&&early?.cache)early.cache.then(value=>{if(!value)prime()});
       const meta=await read(undefined,known?(early||memory?.head?'key':'1'):null);
       if(signal.aborted)return;
       const {parts,bytes,sha256}=meta;
@@ -344,7 +379,14 @@
       const packets=new Array(parts);
       let received=0,index=0;
       const priorPack=memory?.sha256===sha256?memory:null;
-      const cached=priorPack?.pack||window.PPKChronicleCache?.read(doc.id,meta);
+      if(fast&&priorPack?.masks){reuse=priorPack.masks;delete priorPack.masks}
+      const cached=priorPack?.pack||(fast&&meta.cacheKey&&early?.cache)||window.PPKChronicleCache?.read(doc.id,meta);
+      // Start the first reads as soon as the cache misses, even while the
+      // front is still arriving. A fast click must not serialize these steps.
+      const lookup=Promise.resolve(cached).then(value=>{
+        if(fast&&!value)prime();
+        return value;
+      });
       let head=priorPack?.head;
       split=priorPack?.split||false;
       if(fast&&!head&&meta.frontHash===serial.front){
@@ -352,7 +394,7 @@
         split=!!head;
       }
       if(fast&&head)launch(head,copy,true);
-      let pack=await cached;
+      let pack=await lookup;
       if(signal.aborted)return;
       let next=0;
       if(!pack&&split){
@@ -362,14 +404,15 @@
       async function take(until){
         while(index<until&&!signal.aborted){
           const n=index++;
-          const packet=await read(n);
+          const warmPacket=await first[n];first[n]=null;
+          if(warmPacket?.failure)throw warmPacket.failure;
+          const packet=warmPacket?.packet||await read(n);
           if(split&&n<parts-1&&await digest(packet)!==serial.prefix[n])throw Error('Damaged part');
           if(signal.aborted)return;
           packets[n]=packet;received+=packet.byteLength;
           if(received>bytes)throw Error('Oversize edition');
           if(split)while(next<parts-1&&packets[next])streamController.enqueue(packets[next++]);
-          meter.value=Math.min(.97,received/bytes*.97);
-          status.textContent='Загрузка · '+Math.round(meter.value*100)+' %';
+          progress(received/bytes);
           if(fast&&!head&&n<2&&packets[0]&&packets[1])await legacyCover();
         }
       }
@@ -383,8 +426,7 @@
       }
       if(pack)await legacyCover();
       else{
-        // Keep at most three reads in flight, even if a part has to be retried.
-        await Promise.all(Array.from({length:Math.min(3,parts)},()=>take(parts)));
+        await Promise.all(Array.from({length:Math.min(fast?lanes:3,parts)},()=>take(parts)));
         if(signal.aborted)return;
         pack=new Blob(packets);
         if(received!==bytes||await digest(await pack.arrayBuffer())!==sha256)throw Error('Damaged edition');
@@ -397,8 +439,8 @@
       if(signal.aborted)return;
       packets.length=0;
       proof=bytes<48000000?{admin,id:doc.id,version:doc.version,sha256,pack,head,split}:null;
-      meter.value=1;status.textContent='Подготовка издания…';
-      if(fast){if(!finished){media??=pack.stream();dispatch()}return}
+      progress(1);
+      if(fast){if(!finished){media??=pack;dispatch()}return}
       const template=await new Response(pack.stream().pipeThrough(new DecompressionStream('gzip'))).text();
       launch(template,copy,false);
     }catch(e){error(e)}
