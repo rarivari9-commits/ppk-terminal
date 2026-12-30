@@ -226,3 +226,13 @@ main:has(#evo-tab:not([hidden]) .ev-split:not([hidden]) .ev-load:not([hidden])){
  .ev-sheet:has(.ev-jacket) .ev-save{position:sticky}
  .ev-sheet:has(.ev-jacket) .ev-page textarea{scroll-margin-bottom:9rem}
 }
+
+.ev-line-foot,.ev-file-actions,.ev-edition-type{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ev-line-foot{justify-content:end;margin-top:-10px}
+.ev-line-foot .muted{margin:0 0 0 auto;font:12px var(--mono);color:var(--sub)}
+.ev-line-foot button{padding:2px 0;min-height:26px;font-size:.81rem;color:var(--active);border:none}
+.ev-line-foot button:disabled{opacity:.55}
+.ev-file-actions{padding-top:12px;border-top:1px solid var(--line)}
+.ev-edition-type button{flex:1 1 144px;min-height:42px}
+.ev-edition-type [aria-pressed=true]{background:var(--active);border-color:var(--active);color:#fff}
+.ev-manuscript .ev-page>button{justify-self:start}

@@ -72,7 +72,7 @@
     }
     const intro=el('div','ev-jacket-body');
     intro.append(heading,synopsis);
-    const view=button('Предпросмотр',openPreview,'small');
+    const view=button('Предпросмотр',()=>openPreview(),'small');
     view.setAttribute('aria-haspopup','dialog');
     jacket.append(bookArt(story,'ev-jacket-art'),intro,view);
     jacket.addEventListener('click',e=>{if(!view.contains(e.target))view.click()});
@@ -107,11 +107,12 @@
       select.add(new Option(title,String(panels.length-1)));
       return panel;
     }
+    let onPage;
     function activate(n){
       select.selectedIndex=n;
       panels.forEach((p,index)=>p.hidden=index!==n);
       back.disabled=n===0;
-      forward.disabled=n===panels.length-1;
+      forward.disabled=n===panels.length-1;onPage?.();
     }
     function reveal(field){
       if(details.contains(field)) details.open=true;
@@ -121,6 +122,101 @@
     select.addEventListener('change',()=>activate(select.selectedIndex));
     control(fields,'story-name','Имя на обложке',story.name,80,0,v=>{story.name=v;describe();});
     control(fields,'story-teaser','Анонс',story.teaser,240,2,v=>{story.teaser=v;describe();});
+    // Descriptions and initial values are part of the private edition.
+    // The control keys are stable across renames and revisions of the reader.
+    function interactive(cues){
+      const ids=new Map(story.notes.map(n=>[n.label,n]));
+      const controls=[],chapters=[],all=new Map(),initial=Object.create(null);
+      const empty='\u2063', decode=s=>s===empty?'':s,encode=s=>s.trim()||empty;
+      const feedback=el('div','ev-status');
+      feedback.hidden=true;feedback.setAttribute('role','status');
+      function say(s){feedback.hidden=!s;feedback.textContent=s}
+      function add(panel,title,name,limit,value,assign,rows,origin){
+        const field=el(rows?'textarea':'input');
+        Object.assign(field,{autocomplete:'off',name,maxLength:limit,value,spellcheck:true});
+        if(rows){field.rows=rows;field.className='ev-chapter-text'}
+        const box=label(title,field),line=el('div','ev-line-foot'),meter=el('small','muted');
+        let undo;
+        function count(){meter.textContent=field.value.length+' / '+limit;if(undo)undo.disabled=field.value===origin}
+        function changed(){assign(field.value);count();say('');mark()}
+        field.addEventListener('input',changed);
+        field.addEventListener('blur',()=>{
+          const next=field.value.trim()||origin||'';
+          if(!rows&&field.value!==next){field.value=next;changed()}
+        });
+        if(origin!==undefined){
+          field.placeholder=origin||'Без текста';
+          undo=button('Вернуть исходный',()=>{field.value=origin;changed();field.focus()});
+          undo.setAttribute('aria-label','Вернуть исходный текст · '+title);
+          line.append(undo);
+        }else field.placeholder='Пустой фрагмент пропускается';
+        count();line.append(meter);panel.append(box,line);
+        inputFields.push(field);controls.push({field,changed});return field
+      }
+      const scenes=story.chapters.map((chapter,i)=>{
+        const panel=page(chapter.roman+' · '+chapter.title);
+        const desc=el('p','muted','Воспоминание появится между сценами. Оставьте поле пустым, чтобы сразу продолжить игру.');
+        const field=add(panel,'Текст фрагмента','fragment-'+i,5000,decode(chapter.ps.join('\n\n')),
+          v=>{chapter.ps=[encode(v)]},10);
+        chapters.push(field);
+        const demo=button('Посмотреть фрагмент',()=>{
+          if(!field.value.trim()){field.focus();return}
+          openPreview(i)
+        });
+        demo.disabled=!field.value.trim();
+        field.addEventListener('input',()=>demo.disabled=!field.value.trim());
+        panel.append(desc,demo);
+        return panel
+      });
+      for(const group of cues.groups){
+        const panel=page('В игре · '+group.title);
+        panel.append(el('p','muted',group.hint));
+        for(const entry of group.fields){
+          const note=ids.get(entry.key);if(!note)continue;
+          initial[entry.key]=entry.default;
+          const field=add(panel,entry.label,'cue-'+entry.key,entry.max,decode(note.text),
+            v=>{note.text=encode(v.trim()||entry.default)},0,entry.default);
+          all.set(entry.key,field)
+        }
+      }
+      const strip=el('div','ev-file-actions');
+      const upload=el('input');upload.type='file';upload.accept='.json,application/json';upload.hidden=true;
+      const read=()=>({fragments:chapters.map(q=>q.value),texts:Object.fromEntries([...all].map(([key,q])=>[key,q.value.trim()||initial[key]]).filter(([k,v])=>v!==initial[k]))});
+      const download=button('Скачать тексты',()=>{
+        const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(read(),null,2)],{type:'application/json'}));
+        a.href=url;a.download='archive-texts.json';document.body.append(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),12000)
+      });
+      upload.onchange=async()=>{
+        const file=upload.files[0];upload.value='';if(!file)return;
+        try{
+          if(file.size>1000000)throw Error();
+          const {fragments:f,texts:t}=JSON.parse(await file.text());
+          const valid=(v,n)=>typeof v==='string'&&v.length<=n&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v);
+          if(!Array.isArray(f)||f.length!==chapters.length||!f.every(v=>valid(v,5000)))throw Error();
+          if(t!==undefined&&(!t||typeof t!=='object'||Array.isArray(t)||Object.entries(t).some(([k,v])=>!all.has(k)||!valid(v,all.get(k).maxLength)||/[\r\n]/.test(v))))throw Error();
+          if(!node.isConnected||!confirm('Заменить тексты в редакторе? Чтобы записать их на сервер, сохраните документ.'))return;
+          for(const [i,q] of chapters.entries()){q.value=f[i];q.dispatchEvent(new Event('input'))}
+          if(t)for(const [k,q] of all){q.value=t[k]?.trim()||initial[k];q.dispatchEvent(new Event('input'))}
+          activate(0);say('Тексты загружены в редактор. Проверьте их перед сохранением.')
+        }catch{say('Не удалось импортировать. Нужен JSON этого издания с фрагментами до 5000 знаков.')}
+      };
+      strip.append(download,button('Импорт текстов',()=>upload.click()),upload);
+      select.setAttribute('aria-label','Фрагмент или игровая сцена');
+      const part=el('div','ev-edition-type');
+      const memory=button('Между локациями',()=>activate(0)),game=button('Тексты в игре',()=>activate(scenes.length));
+      part.append(memory,game);
+      function setTab(){
+        const inGame=select.selectedIndex>=scenes.length;
+        memory.setAttribute('aria-pressed',String(!inGame));
+        game.setAttribute('aria-pressed',String(inGame));
+      }
+      view.textContent='Запустить';
+      node.append(jacket,details,part,tools,...panels,strip,feedback);
+      onPage=setTab;activate(0);
+      return {node,fields,reveal}
+    }
+    if(Array.isArray(story.cues?.groups))return interactive(story.cues);
     for(const [index,ch] of story.chapters.entries()){
       const prefix=ch.roman+'. ';
       const panel=page(prefix+ch.title);
@@ -246,7 +342,7 @@
         const s={data,notice:status(),section:wanted?'characters':previous?.section || firstSection,saving:false};
         s.characters=editor(s,false,wanted||previous?.characters.selection(),!wanted&&previous?.characters.atGarage());
         wanted=null;
-        s.documents=editor(s,true,previous?.documents.selection());
+        s.documents=editor(s,true,previous?.documents.selection()||new URLSearchParams(location.search).get('edition'));
         s.access=access(s);
         const groups=['characters','documents','access'];
         s.menu=tabs({characters:'Персонажи',documents:'Прошлые сезоны',access:'Тестовый вход'},s.section,key=>{
@@ -498,10 +594,10 @@
           names.append(season,bind('title','Название',160));
           content.append(accessHint);
           if(current.story){
-            book=manuscript(current,mark,inputFields,()=>{
+            book=manuscript(current,mark,inputFields,(sample)=>{
               if(!validFields())return;
               if(!window.PPKChronicle?.open)return notice.set('Не удалось загрузить просмотр. Обновите страницу.',true);
-              window.PPKChronicle.open(structuredClone(current),{admin:true,request});
+              window.PPKChronicle.open(structuredClone(current),{admin:true,request,sample});
             });
             window.PPKChronicle?.bind?.(book.node.querySelector('.ev-jacket'),()=>current,{admin:true,request});
             book.fields.prepend(names,seasons);

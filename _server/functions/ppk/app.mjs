@@ -875,7 +875,8 @@ function evoDocument(row, admin) {
   const {name,teaser,chapters,notes}=JSON.parse(text);
   // Neither the script nor a direct asset address ever enters a catalogue.
   const story={name,teaser,cover:binding.cover,accent:binding.accent};
-  if(admin)Object.assign(story,{chapters,notes});
+  if(admin)Object.assign(story,{chapters,notes},binding.cues?{cues:binding.cues}:{});
+  if(!admin&&binding.cues)return {...doc,version,story,text:''};
   return {...doc,version,story,text:chapters.map(ch=>[ch.title,...ch.ps].join('\n\n')).join('\n\n')};
 }
 // A plate is a base64 slice of a gzip stream, not a standalone gzip member.
@@ -924,11 +925,18 @@ async function edition(repo,params,admin){
   return result({parts:Math.ceil(pieces/4),sha256,bytes,
     copy:{title:row.title,season:row.season,story:JSON.parse(row.body)}});
 }
+// A public, session-independent catalogue. EVO polling does not hydrate the archive.
+async function evoShelf(repo) {
+  const docs=await repo.select('evo_documents',{
+    removed:'eq.false',hidden:'eq.false',select:'id,season,title,body,version,binding',
+    order:'created_at.desc,id.desc'
+  },true);
+  return result({documents:docs.map(row=>evoDocument(row,false))});
+}
 async function evoList(repo, session) {
   const uid=session?.uid;
-  const [roster,docs,[own]] = await Promise.all([
+  const [roster,[own]] = await Promise.all([
     repo.select('evo_roster',{select:'id,name,callsign,race,role,active_count,done_count,failed_count,average_score,score_count',order:'callsign.asc,name.asc,id.asc'},true),
-    repo.select('evo_documents',{removed:'eq.false',select:'id,season,title,body,version,binding',hidden:'eq.false',order:'created_at.desc,id.desc'},true),
     uid ? repo.select('evo_characters',{uid:'eq.'+uid,removed:'eq.false',accepted:'eq.true',select:sheetFields}) : [],
   ]);
   const tasks=own ? await repo.select('tasks',{select:taskFields,uid:'eq.'+uid,removed:'eq.false',unlocked:'eq.true',order:orderOfTasks},true) : [];
@@ -940,7 +948,7 @@ async function evoList(repo, session) {
       stats:{active:active_count??0,done:done_count??0,failed:failed_count??0},
       reputation:{average:average_score??null,count:score_count??0}
     })),
-    documents:docs.map(row=>evoDocument(row,false)),
+    documents:[], // Older terminals still check for this array.
     tasks:tasks.map(taskView),
     character:own ? {...sheet(own,null,await legacyDemo(repo,uid,own.inventory)),...recordOfService(tasks)} : null,
   });
@@ -1501,6 +1509,7 @@ async function route(repo, request) {
   const write = request.method === 'POST';
   if (!write && request.method !== 'GET') fail(405,'Метод недоступен.');
   if (path === '/login' && write) return login(repo,request,await jsonBody(request));
+  if (path === '/evo/shelf' && !write) return evoShelf(repo);
   if (path === '/evo/edition' && !write) return edition(repo,url.searchParams,false);
   if (path === '/archive' && !write) return archiveList(repo,false);
   if (!write && path==='/enrollment/config') return result(await enrollmentConfig(repo));

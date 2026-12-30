@@ -353,8 +353,30 @@
       deliver(media,port,signal,split,!!reuse,error,options.compat);
       reuse=null;media=null;
     }
+    // The edition runs at an opaque origin. Persist only bounded game slots,
+    // with an independent namespace for the administrator's preview.
+    const scope='ppk.edition.progress.1.'+(admin?'preview.':'read.')+doc.id+'.';
+    const slots=['record','story','practice'];
+    function restoreSlots(){
+      const slotsData={};
+      try{
+        for(const name of slots){
+          const raw=localStorage.getItem(scope+name);
+          if(raw&&raw.length<=131072)slotsData[name]=raw;
+        }
+      }catch{slotsData.unavailable=true}
+      return slotsData;
+    }
+    function writeSlot({slot,value}){
+      if(!slots.includes(slot)||!(value===null||typeof value==='string'&&value.length<=131072))return;
+      try{
+        if(value===null)localStorage.removeItem(scope+slot);
+        else{JSON.parse(value);localStorage.setItem(scope+slot,value)}
+      }catch{frame.contentWindow.postMessage('ppk-edition:storage-error','*')}
+    }
     function message(e){
       if(!frame||e.source!==frame.contentWindow||e.origin!=='null')return;
+      if(e.data?.kind==='ppk-edition:progress')return writeSlot(e.data);
       if(e.data==='ppk-edition:close')return stop();
       if(e.data?.kind==='ppk-edition:return'){
         if(matches(proof,doc)&&proof.admin===admin&&proof.sha256===serial.hash&&e.data.masks?.length===serial.masks){
@@ -420,6 +442,10 @@
       const {parts,bytes,sha256}=meta;
       if(!Number.isInteger(parts)||parts<1||parts>128||!Number.isSafeInteger(bytes)||bytes<1||bytes>180000000)throw Error('Invalid manifest');
       const copy=admin?{title:doc.title,season:doc.season,story:doc.story}:meta.copy;
+      if(copy?.story?.chapters?.[0]?.roman==='M01'){
+        copy.progress=restoreSlots();
+        if(admin&&Number.isInteger(options.sample))copy.preview=options.sample;
+      }
       const fast=sha256===serial.hash&&parts===11;
       const packets=new Array(parts);
       let received=0,index=0;

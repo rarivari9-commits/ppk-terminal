@@ -183,6 +183,28 @@ test('only legal moves are accepted and stale writes cannot replace a newer char
   await send(path,'player',body,409);
   await send('admin/evo/character','admin',{...base,version:1},409);
 });
+test('EVO polling skips documents and the standalone shelf never reads private account data',async()=>{
+  const {data,send,repo}=await fixture();
+  const entry={id:crypto.randomUUID(),title:'Дозор',season:'I',body:'Открытая запись',removed:false,hidden:false,version:1};
+  data.evo_documents.push(entry,
+    {...entry,id:crypto.randomUUID(),hidden:true,body:'Черновик'},
+    {...entry,id:crypto.randomUUID(),removed:true,body:'Снято с публикации'});
+  const reads=[],select=repo.select;
+  repo.select=async(...args)=>{reads.push(args[0]);return select(...args);};
+  for(const who of [null,'player','admin']){
+    reads.length=0;
+    assert.deepEqual((await send('evo',who)).documents,[]);
+    assert(!reads.includes('evo_documents'));
+    reads.length=0;
+    assert.deepEqual(await send('evo/shelf',who),{
+      documents:[{id:entry.id,title:entry.title,season:entry.season,text:entry.body}]
+    });
+    assert.deepEqual(reads,['evo_documents']);
+  }
+  await send('evo/shelf',null,{},401);
+  await send('evo/shelf','player',{},404);
+});
+
 test('invalid sheets fail before insertion, documents support versioned edit and visibility toggles', async ()=>{
   const {send} = await fixture();
   const base={accountId:3,accepted:true,profile,injuries,inventory:model.empty(),version:0};
@@ -195,14 +217,14 @@ test('invalid sheets fail before insertion, documents support versioned edit and
   const path='admin/evo/document';
   await send(path,'other',{...doc,version:0},403);
   const {document:{id}} = await send(path,'admin',{...doc,version:0},201);
-  assert.deepEqual((await send('evo')).documents,[{id,...doc}]);
+  assert.deepEqual((await send('evo/shelf')).documents,[{id,...doc}]);
   await send(path,'admin',{id,version:1,hidden:true});
   await send(path,'admin',{id,version:1,hidden:false},409);
-  assert.deepEqual((await send('evo')).documents,[]);
+  assert.deepEqual((await send('evo/shelf')).documents,[]);
   await send(path,'admin',{...doc,id,version:2,text:'Новое описание'});
-  assert.deepEqual((await send('evo')).documents,[]);
+  assert.deepEqual((await send('evo/shelf')).documents,[]);
   await send(path,'admin',{id,version:3,hidden:false});
-  assert.equal((await send('evo')).documents[0].text,'Новое описание');
+  assert.equal((await send('evo/shelf')).documents[0].text,'Новое описание');
 });
 
 const saveSheet = 'admin/evo/character';
@@ -566,7 +588,7 @@ test('season editions: no hidden metadata or streams, private preview, safe vers
     if(!d||d.removed||d.version!==args.p_version||d.hidden&&!args.p_admin||args.p_part>1)return null;
     return encoded[args.p_part];
   };
-  assert.deepEqual((await send('evo')).documents,[]);
+  assert.deepEqual((await send('evo/shelf')).documents,[]);
   for(const who of [null,'player','admin']){
     await send(get(1),who,null,404);
     await send(get(1,'&front=1&admin=true'),who,null,404);
@@ -602,7 +624,7 @@ test('season editions: no hidden metadata or streams, private preview, safe vers
   assert.equal(document.version,2);
   await send(path,'admin',save,409);
   await send(path,'admin',{id,version:2,hidden:false});
-  const list=(await send('evo')).documents;
+  const list=(await send('evo/shelf')).documents;
   assert.equal(list.length,1);assert.equal(list[0].story.name,story.name);
   assert.equal(list[0].story.notes,undefined);assert.equal(list[0].story.chapters,undefined);
   assert.equal(list[0].binding,undefined);
@@ -628,7 +650,7 @@ test('season editions: no hidden metadata or streams, private preview, safe vers
   await send(get(4,'&part=0&format=bin'),null,null,404);
   await send(get(3,'&front=key'),null,null,404);
   await send(get(4,'&front=1'),null,null,404);
-  assert.deepEqual((await send('evo')).documents,[]);
+  assert.deepEqual((await send('evo/shelf')).documents,[]);
   data.evo_documents[0].removed=true;
   await send('admin/'+get(4),'admin',null,404);
   await send('admin/'+get(4,'&front=1'),'admin',null,404);

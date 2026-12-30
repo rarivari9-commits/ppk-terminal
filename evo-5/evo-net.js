@@ -1,10 +1,16 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id);
+  // Old bookmarks should reach the archive without opening an EVO session.
+  const archiveHome=new URL('../archive/',document.baseURI).href;
+  if(parent===window&&location.hash==='#files'){
+    location.replace(archiveHome);
+    return;
+  }
   const api=window.PPKPrivateAPI?.forRole('player');
   const session=window.PPKTerminalSession;
   const page=$('page');
-  const titles={home:'Сеть конвоиров',self:'Личное дело',team:'Действующий состав',files:'Прошлые сезоны',trade:'Торговля',tasks:'Задания',garage:'Транспорт',armory:'Оружие'};
+  const titles={home:'Сеть конвоиров',self:'Личное дело',team:'Действующий состав',trade:'Торговля',tasks:'Задания',garage:'Транспорт',armory:'Оружие'};
   const amber=new Set([...document.querySelectorAll('.node.station')].map(node=>node.dataset.go));
   let room=null, paused=false, training=false, reduced=false;
   try {
@@ -14,9 +20,9 @@
   } catch {} // No access to a cross-origin host.
   const offline=room?!room.canUseSession:!api;
   let profileReady=false,laidOut=false;
-  let section='home', previous='home', data={roster:[],documents:[],character:null};
+  let section='home', data={roster:[],character:null};
   let operator='', connected=null, dirty=false, saving=false, inv=null, rev=0, controller, alertTimer, activePanel=0,flip=null;
-  let query='', season='', formPending=false, sample=false, bioScreen=null, registration=null;
+  let formPending=false, sample=false, bioScreen=null, registration=null;
   const selfLabel=document.querySelector('[data-go=self] strong');
   const notice=document.querySelector('[data-go=tasks] .job-count');
   const crewFilter={role:'',work:'',query:''};
@@ -125,7 +131,7 @@
   }
   async function refresh(force=false) {
     if(offline||sample){setStatus();return;}
-    if(paused||saving||formPending||(section!=='files'&&modal())||(!force && (controller||dirty||document.hidden)))return;
+    if(paused||saving||formPending||modal()||(!force && (controller||dirty||document.hidden)))return;
     controller?.abort();
     const req=controller=new AbortController();
     if(connected===false){connected=null;setStatus();}
@@ -133,12 +139,8 @@
     const timeout=setTimeout(()=>req.abort(),18000);
     try {
       const next=await send(undefined,req.signal);
-      if(seq!==rev||saving||dirty||(section!=='files'&&modal()))return;
-      if(!Array.isArray(next.roster)||!Array.isArray(next.documents))throw new Error('Неверный ответ станции.');
-      // Keep checking publication state while a story is playing, including
-      // when the catalogue came through the room's same-origin bridge.
-      next.documents=next.documents.filter(doc=>!doc.hidden&&!doc.removed);
-      window.PPKChronicle?.sync?.(next.documents);
+      if(seq!==rev||saving||dirty||modal())return;
+      if(!Array.isArray(next.roster))throw new Error('Неверный ответ станции.');
       const personal=['self','tasks','trade'].includes(section);
       const sameOwner=!!next.character&&!!data.character&&next.operatorId===data.operatorId&&
         next.character.accountId===data.character.accountId;
@@ -149,8 +151,7 @@
         (page.querySelector('.pending-link')||next.operator!==data.operator||next.operatorId!==data.operatorId||
          next.character?.version!==data.character?.version||next.character?.accountId!==data.character?.accountId||
          (section==='tasks'&&JSON.stringify(next.tasks)!==JSON.stringify(data.tasks))):
-        section==='team'?(!connected||JSON.stringify(next.roster)!==JSON.stringify(data.roster)):
-        section==='files'&&(!connected||JSON.stringify(next.documents)!==JSON.stringify(data.documents));
+        section==='team'&&(!connected||JSON.stringify(next.roster)!==JSON.stringify(data.roster));
       const lost=!!data.character&&!next.character;
       if(lost||next.character?.accountId!==data.character?.accountId)activePanel=0;
       data=next; connected=true;updateDisplay();syncGarage();
@@ -163,7 +164,7 @@
         // Keep input, selection, zoom and scroll when another dispatch arrives.
         if(changed)orders.update(data.tasks||[],data.character.reputation);
       }else if(changed){
-        // Keep the reading position through health and archive updates.
+        // Keep the reading position through health updates.
         const offsets=section==='self'&&sameOwner?
           ['.medical','.person','.bio5-panel'].map(key=>[key,page.querySelector(key)?.scrollTop]):[];
         const open=[...page.querySelectorAll('details[open] summary')].map(n=>n.textContent);
@@ -180,12 +181,10 @@
     } catch(e) {
       if(seq!==rev)return;
       connected=false;
-      // Do not keep a stale cover on the shelf while reconnecting.
-      data.documents=data.documents.filter(doc=>!doc.story);
       if(e.status===401){data.character=null;data.tasks=[];data.operator=null;data.operatorId=null;operator='';syncGarage();if(['self','trade','tasks'].includes(section))draw();}
       setStatus();updateDisplay();
       if(crew)crew.update(data.roster,false);
-      else if(page.querySelector('.pending-link')||section==='files')draw();
+      else if(page.querySelector('.pending-link'))draw();
       if(force){
         inform(e.name==='AbortError'?'Станция не отвечает.':e.message,()=>refresh(true));
         $('alert').dataset.network='1';
@@ -205,13 +204,13 @@
   }
   let enteredFrom;
   function go(where,panel=0,source=null) {
+    if(where==='files')return openArchive();
     if(!discard())return;
     if(sample){
       sample=false;data.character=null;setStatus();
     }
     if(where!=='tasks')scanPending=false;
-    query='';activePanel=panel;
-    previous=where==='files'&&section==='team'?'team':'home';
+    activePanel=panel;
     if(where==='trade')shop.tab='catalog';
     const back=where==='home';
     const keyboard=document.activeElement?.matches?.(':focus-visible');
@@ -225,7 +224,7 @@
     if(where!=='home'&&!controller)refresh(true);
   }
   function back() {
-    if(section!=='home')go(previous);
+    if(section!=='home')go('home');
   }
   function updateDisplay(){
     const view=section==='self'?(data.character?(activePanel?'pack':'health'):'login'):section;
@@ -281,9 +280,9 @@
         el('p','','Мастерская ещё не открыта.'));
       page.append(bay);
     } else if(section==='team'){
-      crew=window.PPKCrew.mount(page,crewFilter,{archive:()=>go('files'),retry:()=>refresh(true),offline});
+      crew=window.PPKCrew.mount(page,crewFilter,{archive:openArchive,retry:()=>refresh(true),offline});
       crew.update(data.roster,connected);
-    }else directory();
+    }
   }
   function enrollmentApi(){
     if(offline)return null;
@@ -345,74 +344,47 @@
       finally {clearTimeout(time);submit.disabled=false;formPending=false;}
     });
   }
-  function storyCover(doc) {
-    const {name,teaser,accent,cover}=doc.story;
-    const book=button('',()=>{
-      if(!window.PPKChronicle?.open){
-        inform('Не удалось загрузить просмотр. Обновите страницу.');
-        return;
-      }
-      window.PPKChronicle.open(doc);
-    },'season-book');
-    book.setAttribute('aria-haspopup','dialog');
-    book.setAttribute('aria-label',[doc.season,name,doc.title].filter(Boolean).join(' · '));
-    if(/^#[a-f0-9]{6}$/i.test(accent))book.style.setProperty('--binding',accent);
-    const front=el('span','season-cover'),portrait=el('img');
-    front.setAttribute('aria-hidden','true');
-    portrait.alt='';portrait.decoding='async';portrait.draggable=false;
-    if(/^data:image\/webp;base64,/i.test(cover))portrait.src=cover;
-    const foil=el('span','season-stamp',name);
-    front.append(portrait,foil,el('span','season-rule'));
-    const copy=el('span','season-info');
-    copy.append(el('span','season-issue',doc.season),el('strong','season-title',doc.title));
-    if(teaser)copy.append(el('span','season-excerpt',teaser));
-    copy.append(el('span','season-read','Открыть обложку'));
-    book.append(front,copy);
-    window.PPKChronicle?.bind?.(book,()=>doc);
-    return book;
+  // The graph uses a real link so browser shortcuts and the context menu
+  // work. Crew buttons forward the same gesture, without changing the route.
+  const archiveNode=document.querySelector('[data-go=files]');
+  let archiveTimer;
+  function openArchive(){
+    if(paused||window.evoProjecting)return;
+    const link=el('a');
+    link.href=archiveHome+'?from=evo';
+    link.target='_blank';link.rel='noopener noreferrer';
+    link.click();
+    archiveFallback();
   }
-  function directory() {
-    const paper=el('section','plate paper');
-    const head=title(data.documents.some(d=>d.story)?'Архив конвоиров':'Прошлые сезоны','','h1');
-    const search=el('input');search.type='search';
-    search.placeholder='Имя, название или текст';
-    search.setAttribute('aria-label',search.placeholder);
-    search.value=query;
-    const filter=el('select');filter.setAttribute('aria-label','Сезон');
-    const all=data.documents.map(d=>d.season);
-    filter.add(new Option('Все сезоны',''));
-    for(const val of new Set(all))filter.add(new Option(val,val));
-    if(!all.includes(season))season='';
-    filter.value=season;
-    const list=el('div');
-    paper.append(head);
-    if(filter.options.length>2)paper.append(filter);
-    if(data.documents.length&&(data.documents.length>1||query||!data.documents[0].story))paper.append(search);
-    paper.append(list);
-    function show() {
-      list.replaceChildren();
-      const lowered=query.toLocaleLowerCase('ru').trim();
-      const matches=str=>str.toLocaleLowerCase('ru').includes(lowered);
-      const shelf=el('div','season-shelf');
-      for(const doc of data.documents) {
-        if(season&&doc.season!==season)continue;
-        if(lowered&&!matches([doc.title,doc.story?.name,doc.story?.teaser,doc.text].join(' ')))continue;
-        if(doc.story){
-          shelf.append(storyCover(doc));
-          continue;
+  function stopArchiveTimer(){clearTimeout(archiveTimer);}
+  window.addEventListener('blur',stopArchiveTimer);
+  document.addEventListener('visibilitychange',stopArchiveTimer);
+  function archiveFallback(){
+    // noopener returns no window handle. Offer a manual path only if EVO
+    // remains in front (e.g. a restrictive embedding frame or pop-up rule).
+    stopArchiveTimer();
+    const origin=section;
+    archiveTimer=setTimeout(()=>{
+      if(document.hidden||!document.hasFocus()||paused||window.evoProjecting||section!==origin||modal())return;
+      inform('Архив не открылся? ');
+      const alert=$('alert'),same=el('a','control','Открыть здесь');
+      same.href=archiveHome;same.target='_top';same.rel='noopener noreferrer';
+      const copy=button('Скопировать адрес',async()=>{
+        try{
+          await navigator.clipboard.writeText(archiveHome);
+          copy.textContent='Адрес скопирован';
+        }catch{
+          const field=el('input');
+          field.type='url';field.value=archiveHome;field.readOnly=true;
+          field.setAttribute('aria-label','Адрес архива');
+          field.style.maxWidth='100%';
+          copy.replaceWith(field);field.focus();field.select();
         }
-        const file=el('details'),caption=el('summary');
-        caption.append(el('span','',doc.season),doc.title);
-        file.append(caption,el('div','field-note',doc.text));list.append(file);
-      }
-      if(shelf.childElementCount)list.prepend(shelf);
-      if(!list.childElementCount)list.append(el('p','muted-text',offline?'Для просмотра записей откройте сетевую версию комнаты.':
-        connected===null?'Запрос реестра…':!connected?'Нет связи с реестром.':lowered?'Совпадений нет.':'Документов за прошлые сезоны пока нет.'));
-    }
-    search.addEventListener('input',()=>{query=search.value;show();});
-    filter.addEventListener('change',()=>{season=filter.value;show();});
-    page.append(paper);show();
-    if(connected===false&&!offline)paper.append(button('Обновить',()=>refresh(true)));
+      });
+      alert.append(same,copy);
+      clearTimeout(alertTimer);
+      alertTimer=setTimeout(()=>alert.hidden=true,18000);
+    },900);
   }
 
   function locked(){
@@ -650,7 +622,21 @@
     flip(activePanel);
   }
   $('hub').addEventListener('click',()=>go('home'));
-  for(const node of document.querySelectorAll('[data-go]'))node.addEventListener('click',()=>go(node.dataset.go,0,node));
+  for(const node of document.querySelectorAll('[data-go]')){
+    if(node!==archiveNode||node.tagName!=='A'){
+      node.addEventListener('click',()=>go(node.dataset.go,0,node));
+      continue;
+    }
+    node.addEventListener('click',e=>{
+      if(paused||window.evoProjecting){e.preventDefault();return;}
+      if(!e.defaultPrevented&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey)archiveFallback();
+    });
+    node.addEventListener('keydown',e=>{
+      if(e.code!=='Space'||e.defaultPrevented)return;
+      e.preventDefault();
+      if(!e.repeat)node.click();
+    });
+  }
   const modal=()=>document.querySelector('dialog[open]');
   function leanBack(){
     if(!paused&&room&&!modal()){
@@ -744,7 +730,6 @@
     document.body.classList.toggle('reduced-effects',reduced);
     document.body.classList.toggle('quiet',reduced);
     const resume=paused;paused=false;
-    if(window.evoProjecting&&section==='files')window.PPKChronicle?.sync?.([]);
     if(window.evoProjecting)orders?.clearCode();
     if(window.evoProjecting)page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
     animateView(section==='home');
@@ -772,7 +757,6 @@
       return;
     }
     if(e.data?.type!=='ppk:evo:sleep')return;
-    if(section==='files')window.PPKChronicle?.sync?.([]);
     document.querySelectorAll('audio,video').forEach(node=>node.pause());
     orders?.clearCode();scanPending=false;
     garageWindow()?.suspend();
@@ -788,7 +772,6 @@
   window.addEventListener('pageshow',event=>{if(event.persisted)refresh(true);});
   setInterval(()=>{if(!window.evoProjecting&&!paused&&!document.hidden)refresh();},20000);
   if(parent===window&&location.hash==='#garage')section='garage';
-  if(parent===window&&location.hash==='#files')section='files';
   draw();refresh(true);
   document.fonts.ready.then(()=>{
     if(section==='home')window.PPKGraph.resize();
