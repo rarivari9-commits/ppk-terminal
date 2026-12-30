@@ -893,7 +893,14 @@ async function edition(repo,params,admin){
   if(part!==null){
     if(!/^(0|[1-9][0-9]{0,2})$/.test(part)||Number(part)>127)fail(404,missing);
     // Check publication and version for every single range, not just at open.
-    const data=await repo.rpc('evo_plate',{p_doc:id,p_version:version,p_part:Number(part),p_admin:admin});
+    const args={p_doc:id,p_version:version,p_part:Number(part),p_admin:admin};
+    if(params.get('format')==='bin'&&repo.editionBytes){
+      // The binary RPC checks the same permissions as the text RPC. Old
+      // editions and servers without the optional media type still work.
+      const bytes=await repo.editionBytes(args).catch(()=>null);
+      if(bytes?.length)return result(bytes);
+    }
+    const data=await repo.rpc('evo_plate',args);
     if(!data||typeof data!=='string')fail(404,missing);
     if(params.get('format')==='bin')return result(plateBytes(data));
     return result({part:Number(part),data});

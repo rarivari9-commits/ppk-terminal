@@ -544,6 +544,14 @@ test('season editions: no hidden metadata or streams, private preview, safe vers
   data.evo_documents.push({id,title,season,body:JSON.stringify(story),binding,hidden:true,version:1,removed:false});
   const get=(v,suffix='')=>'evo/edition?id='+id+'&v='+v+suffix;
   const plates=[Uint8Array.of(31,139,8,0,254,255),Uint8Array.of(128,0,254,255)];
+  let binaryHits=0;
+  repo.editionBytes=async args=>{
+    const d=data.evo_documents.find(item=>item.id===args.p_doc);
+    if(!d||d.removed||d.version!==args.p_version||d.hidden&&!args.p_admin)return null;
+    if(args.p_part===1)throw Error('Legacy plate');
+    binaryHits++;
+    return plates[args.p_part];
+  };
   const encoded=plates.map(bytes=>Buffer.from(bytes).toString('base64'));
   const rpc=repo.rpc;
   repo.rpc=async(name,args)=>{
@@ -608,6 +616,7 @@ test('season editions: no hidden metadata or streams, private preview, safe vers
   await send(get(2,'&front=1'),null,null,404);
   assert.deepEqual(await send(get(3,'&part=0')),{part:0,data:encoded[0]});
   assert.deepEqual(await send(get(3,'&part=0&format=bin')),plates[0]);
+  assert.equal(binaryHits,1);
   assert.deepEqual(await send(get(3,'&format=bin&part=1'),'player'),plates[1]);
   await send(get(2,'&part=0&format=bin'),null,null,404);
   await send(get(3,'&part=128&format=bin'),null,null,404);

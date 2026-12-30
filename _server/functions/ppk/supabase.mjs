@@ -54,6 +54,18 @@ export class Repository {
     return res.status === 204 ? null : res.json();
   }
 
+  async editionBytes(args) {
+    const type='application/vnd.ppk-plate';
+    const response=await this.request('/rest/v1/rpc/ppk_evo_binary',{
+      method:'POST',headers:{'Content-Type':'application/json',Accept:type},body:JSON.stringify(args)
+    });
+    if(response.headers.get('Content-Type')?.split(';')[0]!==type){
+      await response.body?.cancel();
+      return null;
+    }
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
   objectPath(key) {
     return 'ppk-collection/' + key.split('/').map(encodeURIComponent).join('/');
   }

@@ -55,7 +55,7 @@
     const admin=options.admin===true,manual=options.request;
     const channel=admin?null:window.PPKPrivateAPI?.forRole('guest');
     const url=(admin?'/api/admin/':'')+'evo/edition?id='+encodeURIComponent(doc.id)+'&v='+encodeURIComponent(doc.version);
-    return async function read(part,front){
+    async function once(part,front){
       if(signal.aborted)throw new DOMException('Closed','AbortError');
       const path=url+(part===undefined?(front?'&front='+front:''):'&part='+part+'&format=bin');
       const ctl=new AbortController(),cancel=()=>ctl.abort();
@@ -70,6 +70,17 @@
         return decode64(reply.data);
       }finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
     }
+    // Keep verified packets if one transfer times out. Never retry a denial,
+    // a stale version, a rate limit or a request cancelled by the reader.
+    return async function read(part,front){
+      for(let attempt=0;;attempt++){
+        try{return await once(part,front)}
+        catch(e){
+          if(signal.aborted||attempt>=2||(e.status&&e.status!==408&&e.status<500))throw e;
+          await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)+Math.random()*180));
+        }
+      }
+    };
   }
   function decode64(text){
     if(Uint8Array.fromBase64)return Uint8Array.fromBase64(text);
@@ -359,12 +370,12 @@
           if(split)while(next<parts-1&&packets[next])streamController.enqueue(packets[next++]);
           meter.value=Math.min(.97,received/bytes*.97);
           status.textContent='Загрузка · '+Math.round(meter.value*100)+' %';
+          if(fast&&!head&&n<2&&packets[0]&&packets[1])await legacyCover();
         }
       }
       // Older backends and damaged auxiliary covers use the verified prefix.
       async function legacyCover(){
         if(!fast||head)return;
-        if(!pack)await Promise.all([take(2),take(2)]);
         if(signal.aborted)return;
         head=pack?await firstPage(new Uint8Array(await pack.slice(0,5184000).arrayBuffer()),new Uint8Array())
           :await firstPage(packets[0],packets[1]);
@@ -372,8 +383,8 @@
       }
       if(pack)await legacyCover();
       else{
-        const lanes=fast&&!head?4:6;
-        await Promise.all([legacyCover(),...Array.from({length:Math.min(lanes,parts)},()=>take(parts))]);
+        // Keep at most three reads in flight, even if a part has to be retried.
+        await Promise.all(Array.from({length:Math.min(3,parts)},()=>take(parts)));
         if(signal.aborted)return;
         pack=new Blob(packets);
         if(received!==bytes||await digest(await pack.arrayBuffer())!==sha256)throw Error('Damaged edition');
