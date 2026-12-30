@@ -349,27 +349,27 @@ html.landing{background:transparent}
 /* Each bound volume brings its own illustration and binding dye.
    No unpublished covers, names or excerpts live in the stationary UI. */
 .season-shelf{
-  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));
-  gap:20px 34px;padding:12px 0 24px;
+  /* Keep the same slots when filtering or displaying a single volume. */
+  --aisle:clamp(12px,2.1vw,24px);
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(min(202px,calc((100% - var(--aisle))/2)),1fr));
+  gap:28px var(--aisle);padding:16px 4px 26px;
 }
 .season-book{
   --binding:#304761;--foil:#f4cd8a;
-  position:relative;isolation:isolate;display:grid;grid-template-columns:35% minmax(0,1fr);
-  gap:7%;align-items:center;width:100%;min-width:0;padding:16px 3%;
-  text-align:left;text-shadow:none;overflow-wrap:anywhere;container-type:inline-size;
-}
-.season-book:only-child{
-  width:min(100%,790px);margin:clamp(0px,3vh,44px) auto;
-  grid-template-columns:34% minmax(0,1fr);gap:9%;
+  position:relative;isolation:isolate;display:grid;grid-template: auto 1fr / minmax(0,1fr);
+  gap:23px;justify-items:center;width:100%;min-width:0;padding:8px 0 12px;
+  text-align:center;text-shadow:none;overflow-wrap:anywhere;container-type:inline-size;
 }
 .season-book::before{
   content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
-  background:radial-gradient(ellipse at 18% 55%,var(--binding),transparent 65%);
+  background:radial-gradient(ellipse at 50% 35%,var(--binding),transparent 68%);
   opacity:.29;transition:opacity .32s;
 }
 .season-cover{
+  --cover-width:min(78cqi,142px);
   display:grid;grid-template-columns:minmax(0,1fr);position:relative;align-content:space-between;align-self:center;
-  justify-items:center;aspect-ratio:7/10;min-width:0;width:100%;padding:11% 8% 12% 13%;
+  justify-items:center;aspect-ratio:7/10;min-width:0;width:var(--cover-width);
+  padding:calc(var(--cover-width)*.11) calc(var(--cover-width)*.08) calc(var(--cover-width)*.12) calc(var(--cover-width)*.13);
   transform-origin:8% center;transform:perspective(840px) rotateY(-7deg) rotateZ(-2deg);
   transition:transform .35s ease,filter .35s;filter:brightness(.96);
   color:var(--foil);border-radius:4% 2% 2% 4% / 2.8% 1.4% 1.4% 2.8%;
@@ -394,54 +394,56 @@ html.landing{background:transparent}
 .season-cover img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover}
 .season-stamp{
   position:relative;padding-inline:5%;max-width:100%;
-  color:#ffe4ad;text-align:center;text-transform:uppercase;letter-spacing:.1em;
-  font:600 clamp(14px,3.8cqi,27px)/1.07 Georgia,'Times New Roman',serif;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  color:#ffe4ad;text-align:center;text-transform:uppercase;letter-spacing:.07em;
+  font:600 clamp(12px,8cqi,17px)/1.12 Georgia,'Times New Roman',serif;
   text-shadow:0 1px 2px #1c0304;
 }
 .season-rule{
   width:67%;height:8px;position:relative;
   background:linear-gradient(90deg,transparent,#f4c679 32%,transparent 46% 54%,#f4c679 68%,transparent) center/100% 1px no-repeat;
 }
-.season-rule::before,.season-issue::before{
+.season-rule::before{
   content:'';display:block;width:6px;aspect-ratio:1;border:1px solid currentColor;transform:rotate(45deg);
+  margin:auto;background:var(--foil);box-shadow:inset 0 0 0 1px #5a230994;
 }
-.season-rule::before{margin:auto;background:var(--foil);box-shadow:inset 0 0 0 1px #5a230994}
-.season-info{display:block;min-width:0;font:clamp(16px,3cqi,22px)/1.45 Georgia,'Times New Roman',serif}
+.season-info{
+  display:flex;flex-direction:column;align-items:center;min-width:0;width:100%;
+  font:16px/1.35 Georgia,'Times New Roman',serif;
+}
 .season-issue{
-  display:flex;align-items:center;gap:12px;
-  color:var(--dim);font:clamp(12px,1.9cqi,14px)/1.4 var(--code);letter-spacing:.12em;text-transform:uppercase;
+  display:flex;align-items:center;gap:9px;max-width:100%;
+  color:var(--dim);font:12px/1.35 var(--code);letter-spacing:.09em;text-transform:uppercase;
 }
-.season-issue::before{flex:none;color:var(--foil)}
+.season-issue::before,.season-issue::after{
+  content:'';flex:none;width:5px;aspect-ratio:1;border:1px solid var(--foil);transform:rotate(45deg);
+}
 .season-title{
-  display:block;margin-block:.38em .35em;
-  font:normal clamp(27px,6.1cqi,48px)/1.07 Georgia,'Times New Roman',serif;
+  display:block;max-width:100%;margin-block:.28em .34em;
+  font:normal clamp(18px,10cqi,23px)/1.15 Georgia,'Times New Roman',serif;
   letter-spacing:-.02em;color:#ffe1a8;text-wrap:balance;
 }
-.season-excerpt{display:block;font-style:italic;color:#d4deeb;text-wrap:pretty}
+.season-excerpt{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  max-width:100%;font-style:italic;color:#d4deeb;text-wrap:balance;
+}
 .season-read{
-  display:inline-flex;align-items:center;gap:1em;margin-top:clamp(18px,4cqi,30px);
-  color:var(--foil);font:clamp(13px,2.1cqi,16px)/1.35 var(--code);letter-spacing:.07em;
+  display:inline-flex;align-items:center;gap:.7em;margin-top:auto;padding-top:12px;
+  color:var(--foil);font:13px/1.35 var(--code);letter-spacing:.03em;
 }
 .season-read::after{
-  content:'';width:2.6em;height:.72em;background:currentColor;transition:transform .28s;
+  content:'';width:2em;height:.72em;background:currentColor;transition:transform .28s;
   clip-path:polygon(0 44%,79% 44%,69% 0,100% 50%,69% 100%,79% 56%,0 56%);
 }
-@container(max-width:365px){
-  .season-info{font-size:15px}
-  .season-title{font-size:clamp(21px,7cqi,26px)}
-  .season-stamp{font-size:clamp(11px,3.9cqi,14px)}
-  .season-issue{font-size:11px;gap:8px}
-  .season-read{margin-top:12px}
+@container(max-width:195px){
+  .season-excerpt{display:none}
+  .season-issue{font-size:11px;gap:7px}
+  .season-read{padding-top:4px;font-size:12px;letter-spacing:0}
+  .season-read::after{width:1.55em}
 }
-@media (max-width:430px) and (min-height:570px){
-  .season-book,.season-book:only-child{grid-template-columns:1fr;gap:26px;margin:0;padding:6px 2% 18px}
-  .season-book::before{background:radial-gradient(ellipse at 50% 30%,var(--binding),transparent 60%)}
-  .season-cover{width:min(50%,172px);justify-self:center}
-  .season-info{text-align:center;font-size:17px}
-  .season-title{font-size:29px}
-  .season-stamp{font-size:17px}
-  .season-issue{justify-content:center}
-  .season-issue::after{content:'';flex:none;width:6px;aspect-ratio:1;border:1px solid var(--foil);transform:rotate(45deg)}
+@container(max-width:150px){
+  .season-read::after{display:none}
+  .season-title{font-size:17px}
 }
 @media (prefers-reduced-motion:no-preference){
   body:not(.quiet) .season-book:is(:hover,:focus-visible)::before{opacity:.5}

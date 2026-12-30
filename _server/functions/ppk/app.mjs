@@ -898,6 +898,16 @@ async function edition(repo,params,admin){
     if(params.get('format')==='bin')return result(plateBytes(data));
     return result({part:Number(part),data});
   }
+  const front=params.get('front');
+  if(front==='1'||front==='key'){
+    const page=await repo.rpc('evo_front',{p_doc:id,p_version:version,p_admin:admin,p_include:front==='1'})
+      .catch(()=>null); // A missing acceleration table must not block a full edition.
+    if(page){
+      const {pieces,sha256,bytes,copy,frontHash,cacheKey}=page;
+      return result({parts:Math.ceil(pieces/4),sha256,bytes,copy,frontHash,cacheKey,
+        ...(front==='1'?{front:page.front}:{})});
+    }
+  }
   const [row]=await repo.select('evo_documents',{
     select:'title,season,body,binding',id:'eq.'+id,version:'eq.'+version,removed:'eq.false',
     ...(admin?{}:{hidden:'eq.false'})

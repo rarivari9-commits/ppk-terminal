@@ -1,5 +1,5 @@
 // The shelf and the private proof use the same sandbox. Visibility is rechecked
-// before every open, including a cache hit. No HTML or plates go to storage.
+// before every open. Only an encrypted master can survive a reload.
 (() => {
   'use strict';
   let active=null,proof=null,warm=null;
@@ -10,8 +10,24 @@
   // automatically uses the complete-file loader until it has its own verified split.
   const serial={
     hash:'db831fea3d90516cd003d15bd709c5cb509237edfe0a1e852e44dece8d4a268c',
+    front:'c051c1fd6127de0c2e92524184c1cb97b3df9dc4e9b4322d4e7f93b8f3dceaf8',
     head:'18c3ae4ee3c3f0d2cdcf8d9733b6c3d16badd51c8a37330c03aa95256d18ba91',
-    bytes:4294708,packs:65
+    bytes:4294708,packs:65,
+    // Authenticating the first ten pieces individually allows the original
+    // worker to decode frames during download. The last one waits for the
+    // digest of the complete master, including the gzip trailer.
+    prefix:[
+      'd08393e588835db8bdeaf8da683ca7a5b1b686f70ec4495caa52c2885ce8f010',
+      '7b6e732af8dfaee2ec13b27df124cba9b3da83d1026ebedad61bfe83470f8e04',
+      'd3bebf248ab4972c309269a235ba9d404a28a751aa3c2da176544631856f3ccb',
+      '5064939731a0b4f87804d54f2fdd415d47de4b1e148596394423c34ff046e53c',
+      '4c70faa81e8b0c0c78635ef4928b1f451bc41d123b54845a822ac006fb565d6e',
+      '4aaf3c08cae4d62b16a59151ddbf77ba9e0ee0530446d3a9708239665c8149c8',
+      'c7f127b6add7bd5ac55dfbd7d24895a3c8eddf64f5ccd32ea03b4d65aa7c0e01',
+      '6a8da6e52fd801ad967afce8a038f33306ecab18fcca276c77509a79b52d93c9',
+      '32cca3c002857e7b2266d92b23f41cd7dae242794c600ea84e98df375e1f7487',
+      '45f9c9b5d90e9a09296b8fa2236093646875c6694b20eccd266d6a7357023f8c',
+    ]
   };
   function forget(admin){
     if(warm?.admin===admin){warm.controller.abort();warm=null}
@@ -39,9 +55,9 @@
     const admin=options.admin===true,manual=options.request;
     const channel=admin?null:window.PPKPrivateAPI?.forRole('guest');
     const url=(admin?'/api/admin/':'')+'evo/edition?id='+encodeURIComponent(doc.id)+'&v='+encodeURIComponent(doc.version);
-    return async function read(part){
+    return async function read(part,front){
       if(signal.aborted)throw new DOMException('Closed','AbortError');
-      const path=url+(part===undefined?'':'&part='+part+'&format=bin');
+      const path=url+(part===undefined?(front?'&front='+front:''):'&part='+part+'&format=bin');
       const ctl=new AbortController(),cancel=()=>ctl.abort();
       signal.addEventListener('abort',cancel,{once:true});
       const timer=setTimeout(cancel,45000);
@@ -51,12 +67,21 @@
         if(reply instanceof ArrayBuffer&&reply.byteLength)return new Uint8Array(reply);
         // Older endpoints return a JSON envelope.
         if(reply?.part!==part||!reply.data)throw Error('Missing part');
-        if(Uint8Array.fromBase64)return Uint8Array.fromBase64(reply.data);
-        const raw=atob(reply.data),buf=new Uint8Array(raw.length);
-        for(let i=0;i<raw.length;i++)buf[i]=raw.charCodeAt(i);
-        return buf;
+        return decode64(reply.data);
       }finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
     }
+  }
+  function decode64(text){
+    if(Uint8Array.fromBase64)return Uint8Array.fromBase64(text);
+    const raw=atob(text),buf=new Uint8Array(raw.length);
+    for(let i=0;i<raw.length;i++)buf[i]=raw.charCodeAt(i);
+    return buf;
+  }
+  async function frontPage(meta){
+    if(meta.sha256!==serial.hash||meta.frontHash!==serial.front||!meta.front)return null;
+    const bytes=decode64(meta.front);
+    if(await digest(bytes)!==serial.front)return null;
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   }
   const matches=(a,b)=>a?.id===b.id&&a.version===b.version;
   function prepare(doc,options={}){
@@ -66,10 +91,11 @@
        matches(warm,doc)&&warm.admin===admin||admin&&workspace?.hidden)return;
     warm?.controller.abort();
     const controller=new AbortController(),read=transport(doc,options,controller.signal);
-    // Speculate only on a deliberate hover/focus. Never download the book on a shelf visit.
-    const entry=warm={admin,id:doc.id,version:doc.version,controller,parts:[]};
-    entry.parts=[0,1].map(n=>read(n).catch(()=>null));
-    setTimeout(()=>{if(warm===entry){warm=null;controller.abort()}},35000);
+    // Warm just the independent cover while the book is in view. Keep neither
+    // the editor's copy nor its grant. Both are requested again on activation.
+    const entry=warm={admin,id:doc.id,version:doc.version,controller};
+    entry.head=read(undefined,'1').then(frontPage).catch(()=>null);
+    setTimeout(()=>{if(warm===entry){warm=null;controller.abort()}},120000);
   }
   function bind(book,getDoc,options={}){
     let timer;
@@ -78,6 +104,15 @@
     book.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')later()});
     book.addEventListener('focusin',later);
     for(const ev of ['pointerleave','focusout','click'])book.addEventListener(ev,clear);
+    if('IntersectionObserver' in window&&entrances.has(getDoc()?.id)){
+      const observer=new IntersectionObserver(entries=>{
+        if(entries.some(e=>e.isIntersecting)){
+          observer.disconnect();
+          if(book.isConnected)prepare(getDoc(),options);
+        }
+      });
+      observer.observe(book);
+    }
   }
   // The compressed tail isn't present yet. Stop at the agreed byte boundary
   // instead of closing a truncated gzip stream and ignoring a checksum error.
@@ -115,7 +150,7 @@
   function bridge(){
     if(!window.feedPack||!window.feedAudio)return;
     const button=document.getElementById('start');
-    let waiting=true,press;
+    let waiting=true,press,scenery;
     function hold(e){
       if(!waiting||!button||!(e.type==='click'?e.target===button:['Enter',' '].includes(e.key)))return;
       e.stopImmediatePropagation();e.preventDefault();
@@ -126,20 +161,39 @@
     }
     addEventListener('click',hold,true);addEventListener('keydown',hold,true);
     const pipe=new MessageChannel();
-    pipe.port1.onmessage=({data})=>{
+    const fail=()=>parent.postMessage('ppk-edition:failed','*');
+    pipe.port1.onmessage=async({data})=>{
+      if(data.kind==='scenery'){
+        scenery=window.feedScenery(data.images,data.cloth);
+        scenery.catch(fail);
+      }
       if(data.kind==='audio')window.feedAudio(data.body);
       if(data.kind==='pack')window.feedPack(data.index,data.body);
       if(data.kind==='complete'){
+        if(window.feedScenery&&!scenery)return fail();
+        try{await scenery}catch{return}
         waiting=false;pipe.port1.close();
         removeEventListener('click',hold,true);removeEventListener('keydown',hold,true);
+        parent.postMessage('ppk-edition:complete','*');
         if(press)button?.dispatchEvent(new MouseEvent('click',press));
       }
     };
     parent.postMessage('ppk-edition:pipe','*',[pipe.port2]);
   }
-  async function feed(pack,port,signal){
+  function sceneryFrom(head){
+    // Read only the original JSON image dictionaries from a verified header.
+    function images(prefix){
+      const start=head.indexOf(prefix)+prefix.length;
+      return JSON.parse(head.slice(start,head.indexOf(';\n',start)));
+    }
+    const art=images('const imgs=');
+    delete art.grain;delete art.wheel;
+    return {kind:'scenery',images:art,cloth:images('clothSources=')};
+  }
+  async function feed(stream,port,signal,split){
     // Consume only the verified data arguments. No evaluation of downloaded text.
-    const reader=pack.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    const reader=stream.pipeThrough(new DecompressionStream('gzip')).getReader();
+    let header=split?new Uint8Array(serial.bytes):null;
     let skip=serial.bytes,carry='',n=0;
     const fragments=[];
     const decode=new TextDecoder();
@@ -148,7 +202,17 @@
       while(!signal.aborted&&n<=serial.packs){
         const {value,done}=await reader.read();
         if(done)throw Error('Missing animation');
-        if(skip>=value.length){skip-=value.length;continue}
+        if(skip){
+          const count=Math.min(skip,value.length);
+          if(header){
+            header.set(value.subarray(0,count),serial.bytes-skip);
+            if(count===skip){
+              port.postMessage(sceneryFrom(decode.decode(header)));
+              header=null;
+            }
+          }
+          if(count===value.length){skip-=count;continue}
+        }
         // Keep only a potential delimiter across reads. Repeatedly flattening
         // a multi-megabyte string here stalls the cover on slower devices.
         let text=carry+decode.decode(value.subarray(skip),{stream:true});skip=0;
@@ -185,7 +249,7 @@
     const status=node('span','ppk-state','Открываем архив…');status.setAttribute('role','status');
     intro.append(image,node('strong','ppk-name',doc.story.name),node('span','ppk-sub',doc.title),meter,status);
     dialog.append(intro);
-    let frame,objectURL,watch,transfer,port,media,finished=false,shown=false;
+    let frame,objectURL,watch,transfer,port,media,streamController,split=false,finished=false,shown=false;
     const early=matches(warm,doc)&&warm.admin===admin?warm:null;
     if(!early)warm?.controller.abort();
     warm=null;
@@ -194,6 +258,7 @@
     function cleanup(){
       clearTimeout(watch);clearTimeout(transfer);
       port?.close();frame?.remove();frame=null;media=null;
+      streamController?.error(new DOMException('Closed','AbortError'));streamController=null;
       if(objectURL)URL.revokeObjectURL(objectURL);
       objectURL=null;controller.abort();early?.controller.abort();
     }
@@ -216,15 +281,15 @@
       }else setTimeout(stop,3200);
     }
     function dispatch(){
-      if(!port||!media||!shown||finished||signal.aborted)return;
+      if(!port||!shown||!media||finished||signal.aborted)return;
       finished=true;clearTimeout(transfer);
-      feed(media,port,signal).then(()=>{
-        media=null;intro.remove();
-      }).catch(error);
+      feed(media,port,signal,split).then(()=>{media=null}).catch(error);
     }
     function message(e){
       if(!frame||e.source!==frame.contentWindow||e.origin!=='null')return;
       if(e.data==='ppk-edition:close')return stop();
+      if(e.data==='ppk-edition:failed')return error(Error('Image decoder failed'));
+      if(e.data==='ppk-edition:complete'){intro.remove();return}
       if(e.data==='ppk-edition:pipe'&&e.ports[0]&&!port){port=e.ports[0];dispatch();return}
       if(e.data==='ppk-edition:waiting')dialog.classList.add('ppk-waiting');
       if(e.data!=='ppk-edition:ready')return;
@@ -257,7 +322,9 @@
       else dialog.classList.add('ppk-unfold');
     }
     try{
-      const meta=await read();
+      const known=entrances.has(doc.id);
+      const memory=proof?.id===doc.id&&proof.admin===admin?proof:null;
+      const meta=await read(undefined,known?(early||memory?.head?'key':'1'):null);
       if(signal.aborted)return;
       const {parts,bytes,sha256}=meta;
       if(!Number.isInteger(parts)||parts<1||parts>128||!Number.isSafeInteger(bytes)||bytes<1||bytes>180000000)throw Error('Invalid manifest');
@@ -265,40 +332,62 @@
       const fast=sha256===serial.hash&&parts===11;
       const packets=new Array(parts);
       let received=0,index=0;
-      const priorPack=proof?.sha256===sha256&&proof.id===doc.id&&proof.admin===admin?proof:null;
-      let pack=priorPack?.pack,head=priorPack?.head;
+      const priorPack=memory?.sha256===sha256?memory:null;
+      const cached=priorPack?.pack||window.PPKChronicleCache?.read(doc.id,meta);
+      let head=priorPack?.head;
+      split=priorPack?.split||false;
+      if(fast&&!head&&meta.frontHash===serial.front){
+        head=await (early?.head||frontPage(meta).catch(()=>null));
+        split=!!head;
+      }
+      if(fast&&head)launch(head,copy,true);
+      let pack=await cached;
+      if(signal.aborted)return;
+      let next=0;
+      if(!pack&&split){
+        media=new ReadableStream({start(c){streamController=c}});
+        dispatch();
+      }
       async function take(until){
         while(index<until&&!signal.aborted){
           const n=index++;
-          const packet=(await early?.parts[n])||await read(n);
-          if(early&&n<2)early.parts[n]=null;
+          const packet=await read(n);
+          if(split&&n<parts-1&&await digest(packet)!==serial.prefix[n])throw Error('Damaged part');
           if(signal.aborted)return;
           packets[n]=packet;received+=packet.byteLength;
           if(received>bytes)throw Error('Oversize edition');
+          if(split)while(next<parts-1&&packets[next])streamController.enqueue(packets[next++]);
           meter.value=Math.min(.97,received/bytes*.97);
           status.textContent='Загрузка · '+Math.round(meter.value*100)+' %';
         }
       }
-      if(fast&&!pack)await Promise.all([take(2),take(2)]);
-      if(signal.aborted)return;
-      async function cover(){
-        if(!fast)return;
-        head??=await firstPage(packets[0],packets[1]);
+      // Older backends and damaged auxiliary covers use the verified prefix.
+      async function legacyCover(){
+        if(!fast||head)return;
+        if(!pack)await Promise.all([take(2),take(2)]);
+        if(signal.aborted)return;
+        head=pack?await firstPage(new Uint8Array(await pack.slice(0,5184000).arrayBuffer()),new Uint8Array())
+          :await firstPage(packets[0],packets[1]);
         launch(head,copy,true);
       }
-      async function rest(){
-        if(pack)return;
-        await Promise.all(Array.from({length:Math.min(4,parts)},()=>take(parts)));
+      if(pack)await legacyCover();
+      else{
+        const lanes=fast&&!head?4:6;
+        await Promise.all([legacyCover(),...Array.from({length:Math.min(lanes,parts)},()=>take(parts))]);
         if(signal.aborted)return;
         pack=new Blob(packets);
         if(received!==bytes||await digest(await pack.arrayBuffer())!==sha256)throw Error('Damaged edition');
+        if(signal.aborted)return;
+        if(streamController){
+          streamController.enqueue(packets[parts-1]);streamController.close();streamController=null;
+        }
+        window.PPKChronicleCache?.save(doc.id,meta,pack);
       }
-      await Promise.all([cover(),rest()]);
       if(signal.aborted)return;
       packets.length=0;
-      proof=bytes<48000000?{admin,id:doc.id,version:doc.version,sha256,pack,head}:null;
+      proof=bytes<48000000?{admin,id:doc.id,version:doc.version,sha256,pack,head,split}:null;
       meter.value=1;status.textContent='Подготовка издания…';
-      if(fast){media=pack;dispatch();return}
+      if(fast){if(!finished){media??=pack.stream();dispatch()}return}
       const template=await new Response(pack.stream().pipeThrough(new DecompressionStream('gzip'))).text();
       launch(template,copy,false);
     }catch(e){error(e)}
