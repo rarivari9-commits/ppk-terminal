@@ -2,7 +2,10 @@
   'use strict';
   const $=id=>document.getElementById(id);
   // Old bookmarks should reach the archive without opening an EVO session.
-  const archiveHome=new URL('../archive/',document.baseURI).href;
+  const archiveNode=document.querySelector('[data-go=files]');
+  const archiveURL=new URL(archiveNode.href);
+  archiveURL.searchParams.delete('from');
+  const archiveHome=archiveURL.href;
   if(parent===window&&location.hash==='#files'){
     location.replace(archiveHome);
     return;
@@ -346,12 +349,11 @@
   }
   // The graph uses a real link so browser shortcuts and the context menu
   // work. Crew buttons forward the same gesture, without changing the route.
-  const archiveNode=document.querySelector('[data-go=files]');
   let archiveTimer;
   function openArchive(){
     if(paused||window.evoProjecting)return;
     const link=el('a');
-    link.href=archiveHome+'?from=evo';
+    link.href=archiveNode.href;
     link.target='_blank';link.rel='noopener noreferrer';
     link.click();
     archiveFallback();

@@ -6,64 +6,74 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#030c15">
   <meta name="referrer" content="no-referrer">
-  <title>Архив конвоиров · Путь После Конца</title>
+  <title>EVO-5 · Архив конвоиров</title>
+  <script>
+    // Links from cached EVO clients still target the old standalone tab.
+    if (window === top && location.hostname === 'rarivari9-commits.github.io' &&
+        new URLSearchParams(location.search).get('from') === 'evo') {
+      location.replace('https://neidksalotil-inspiration.ru/ppk?archive=1&from=evo');
+    }
+  </script>
   <link rel="preload" href="../room/evo-net/plex.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="archive.css?v=1">
+  <link rel="stylesheet" href="../evo-5/evo-net.css?v=folio3">
+  <link rel="stylesheet" href="archive.css?v=3">
+  <script defer src="../evo-5/matrix.js?v=37"></script>
   <link rel="stylesheet" href="../room/chronicle.css?v=folio5">
   <script defer src="../room/public-room.js?v=25"></script>
   <script defer src="../room/private-api.js?v=folio2"></script>
   <script defer src="../room/chronicle-jaeger.js?v=folio5"></script>
   <script defer src="../room/chronicle-cache.js?v=folio6"></script>
   <script defer src="../room/chronicle.js?v=folio7"></script>
-  <script defer src="archive.js?v=1"></script>
+  <script defer src="archive.js?v=3"></script>
 </head>
 <body>
-  <div class="horizon" aria-hidden="true">
-    <svg viewBox="0 0 1600 380" preserveAspectRatio="none" fill="none">
-      <path d="M0 130 82 159 175 119 231 157 265 146 389 193 488 183 546 207 593 195 669 217 766 201 885 222 989 189 1044 192 1139 154 1264 181 1355 125 1374 131 1493 70 1600 105V380H0Z" fill="#163249" stroke="#26445b"/>
-      <path d="m0 132 90 55 84-68-10 34-52 57 66-44 19 4-28 29m1190-71-35 42 152-79-68 62 84-39 1-44-35 28" fill="#25435b"/>
-      <path d="M0 69 95 132 139 143 196 190 259 200 347 232 454 203 500 222 685 256 912 248 1169 227 1312 199 1345 207 1444 166 1495 163 1600 116V380H0Z" fill="#0c2133" stroke="#234860"/>
-      <path d="M0 70 95 135 141 145 197 190 161 185 102 151 127 182 21 107 49 146 0 111m1600 6-108 48-38 2-84 39 92-26 14 9 54-22-17 37 87-48Z" fill="#18384d"/>
-      <path d="M0 165 49 185 170 205 222 233 411 249 534 282 844 309 1105 273 1201 274 1371 248 1469 219 1528 216 1600 188V380H0Z" fill="#04111e"/>
-      <path d="M0 241 166 254 234 278 306 288 531 308 853 321 1026 322 1245 300 1395 272 1544 255 1600 224V380H0Z" fill="#020a12"/>
-    </svg>
-  </div>
+  <div class="glass" aria-hidden="true"><canvas id="terrain"></canvas></div>
+  <div class="sight" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <header class="rail">
-    <a id="back" href="../evo-5/" aria-label="Вернуться в EVO-5">
-      <svg viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 10H27M12 2 4 10l8 8"/></svg>
-    <svg class="brand" aria-hidden="true" viewBox="0 0 124 25" fill="currentColor">
+    <svg class="brand" role="img" aria-label="EVO-5" viewBox="0 0 124 25" fill="currentColor">
       <path d="M4 1H30L26 6H3ZM2 10H22L18 15H1ZM1 19H22L18 24H0ZM30 1H36L40 17L52 1H59L42 24H36ZM64 1H80L84 6L81 19L75 24H59L55 19L58 6ZM65 6L63 8L61 17L63 19H74L76 17L78 8L76 6Z" fill-rule="evenodd"/>
       <path d="M86 10H97L96 15H85ZM102 1H124L123 6H107L106 10H118L122 14L121 20L116 24H97L98 19H114L116 15H99Z"/>
     </svg>
+    <div id="route">Сеть конвоиров</div>
+    <span class="carrier" aria-hidden="true"><svg id="pulse" viewBox="0 0 102 28" aria-hidden="true"><path d="M0 14H24L27 12L30 17L33 13L36 14H43L46 16L49 10L52 25L55 2L58 20L61 9L64 16L67 14H74Q78 8 82 14H102"/></svg></span>
+    <a id="hub" href="https://neidksalotil-inspiration.ru/ppkideal" target="_top" aria-label="Вернуться к сети EVO-5" aria-keyshortcuts="Escape">
+      <svg viewBox="0 0 46 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path class="trail" d="M42 8 34 16 42 24M34 8 26 16 34 24M26 8 18 16 26 24"/>
+        <path d="M18 3H9L2 10V22L9 29H18M6 16H13"/>
+        <path stroke="none" fill="currentColor" d="M9 13H15V19H9Z"/>
+      </svg>
+      <span>К сети</span>
     </a>
-    <div class="line" aria-hidden="true"></div>
-    <span id="count" aria-live="polite"></span>
-    <button id="refresh" title="Обновить список" aria-label="Обновить список">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true"><path d="M20 6v6h-6M20 12a8 8 0 1 0-3 6"/></svg>
-    </button>
   </header>
-  <main>
-    <div class="mast">
-      <div class="crest" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6">
-        <defs><path id="ray" d="M24 1v15l-6-6m6 6 6-6M20 5l4 4 4-4M24 16l-4 4 4 4 4-4Z"/></defs>
-        <use href="#ray"/><use href="#ray" transform="rotate(90 24 24)"/><use href="#ray" transform="rotate(180 24 24)"/><use href="#ray" transform="rotate(270 24 24)"/>
-        <path d="m11 11 8 8m18-8-8 8M11 37l8-8m18 8-8-8"/>
-      </svg></div>
-      <h1>Архив конвоиров</h1>
-      <div class="origin">Путь После Конца</div>
+  <main aria-labelledby="heading" tabindex="-1">
+    <div class="catalog">
+      <div class="section-head">
+        <h1 id="heading">Архив конвоиров</h1>
+        <div class="tools">
+          <div id="filters" role="search" hidden>
+            <label class="find">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
+              <input id="query" type="search" placeholder="Имя, название или текст" aria-label="Имя, название или текст" maxlength="160" autocomplete="off">
+            </label>
+            <select id="season" aria-label="Сезон"><option value="">Все сезоны</option></select>
+          </div>
+          <button id="refresh" title="Обновить список" aria-label="Обновить список">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-3 7"/></svg>
+          </button>
+        </div>
+      </div>
+      <p id="notice" role="status">Загружаем список…</p>
+      <button id="retry" class="control" hidden>Повторить</button>
+      <section id="books" hidden aria-label="Истории"></section>
+      <section id="notes" class="paper" hidden aria-label="Документы"></section>
+      <noscript>Для просмотра архива включите JavaScript в браузере.</noscript>
     </div>
-    <div id="filters" role="search" hidden>
-      <label class="find">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
-        <input id="query" type="search" placeholder="Имя, название или текст" aria-label="Имя, название или текст" maxlength="160" autocomplete="off">
-      </label>
-      <select id="season" aria-label="Сезон"><option value="">Все сезоны</option></select>
-    </div>
-    <p id="notice" role="status">Загружаем список…</p>
-    <button id="retry" hidden>Повторить</button>
-    <section id="books" class="season-shelf" hidden aria-label="Истории"></section>
-    <section id="notes" hidden aria-label="Документы"></section>
-    <noscript>Для просмотра архива включите JavaScript в браузере.</noscript>
   </main>
+  <footer class="rail">
+    <div id="telemetry" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b>ЧД</b></div>
+    <span class="track" aria-hidden="true"></span>
+    <span id="count" aria-live="polite"></span>
+  </footer>
+  <div class="raster" aria-hidden="true"></div>
 </body>
 </html>
