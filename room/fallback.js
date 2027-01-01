@@ -1716,7 +1716,7 @@ window.buildRoomFallback = function buildRoomFallback(canvas,resumeHardware) {
     }
     // Let a quiet room sleep. A lamp, swipe, drive or video frame restarts
     // the loop. Never throttle a physical movement to the idle budget.
-    const live=motion||film||ambient()||(room&&hingeMoving)||
+    const live=motion||film||(ambient()&&(room||cabinet.animating()))||(room&&hingeMoving)||
       (desk&&(rackMoving()||((terminalLight.moving||boot)&&effects)));
     if(live&&!raf&&!suspended)raf=requestAnimationFrame(loop);
   }
@@ -1850,7 +1850,10 @@ window.buildRoomFallback = function buildRoomFallback(canvas,resumeHardware) {
   }
   onCanvas('pointermove', e => {
     if (blocked() || !e.isPrimary || (pointer!==null && e.pointerId!==pointer)) return;
-    if(cabinet.opened()&&e.pointerType==='mouse')cabinet.aim(e.clientX-currentBounds.left,e.clientY-currentBounds.top);
+    if(cabinet.opened()&&e.pointerType==='mouse'){
+      cabinet.aim(e.clientX-currentBounds.left,e.clientY-currentBounds.top);
+      if(ambient()&&!raf&&cabinet.animating())refresh();
+    }
     if (pointer === e.pointerId && pressOrigin) {
       const dx = e.clientX-pressOrigin.x, dy = e.clientY-pressOrigin.y;
       const slop=e.pointerType==='touch'?12:9;

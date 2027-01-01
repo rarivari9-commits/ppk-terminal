@@ -611,13 +611,12 @@
       if(photo.hidden)return;
       photo.disabled=true;caption.textContent='Чтение архива…';
       try{
-        const src=await window.PPKPictures.illustration(g.id);
-        if(version!==request)return;
-        if(!src)throw Error();
-        const warm=window.PPKPictures.ready(src);
-        image.decoding=warm?'sync':'async';
-        image.alt=g.name;image.src=src;
-        if(!warm)await image.decode();
+        // Original JPEG bytes from this catalogue revision, one file per product.
+        // photos.has above restricts this path to local catalogue IDs.
+        image.decoding='async';
+        image.alt=g.name;
+        image.src='goods/5c86cc6461cf4e85/'+g.id+'.jpg';
+        await image.decode();
         if(version!==request)return;
         caption.textContent='Оригинал';image.hidden=magnify.hidden=false;photo.disabled=false;
       }catch{

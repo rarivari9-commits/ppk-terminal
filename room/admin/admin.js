@@ -54,6 +54,7 @@
   }
   function enterGate() {
     archiveEditor.reset(); evoEditor.reset();
+    itemsById.clear();codeCounts.clear();playersStale=itemsStale=true;
     for(const section of modules.values())section.reset();
     for(const id of ['account-filter','item-type','item-search'])byId(id).value='';
     message('flash');
@@ -118,12 +119,18 @@
     byId('operator').textContent = data.user.login;
     return true;
   }
+  // The two potentially long lists share one snapshot. Refresh only the
+  // visible one, then reuse it until a new snapshot or filter change.
+  let playersStale=true,itemsStale=true;
+  const itemsById=new Map(),codeCounts=new Map();
   function selectTab(section) {
     state.section = section;
     for (const name of sections) {
       byId(name + '-tab').hidden = section !== name;
       byId('open-' + name).setAttribute('aria-pressed', String(section === name));
     }
+    if(section==='players'&&playersStale)renderPlayers();
+    if(section==='library'&&itemsStale)renderItems();
     modules.get(section)?.open();
     if (section === 'terminal') archiveEditor.open();
     if (section === 'evo') evoEditor.open();
@@ -131,6 +138,7 @@
   }
   function badge(active) { return el('span', active ? 'Активен' : 'Отключён', 'badge' + (active ? '' : ' off')); }
   function renderPlayers() {
+    playersStale=false;
     const needle = byId('search').value.trim().toLocaleLowerCase('ru');
     const active=byId('account-filter').value;
     const users = state.users.filter(u => (!active||u.active===(active==='yes'))&&[u.login,u.display_name].some(s=>s?.toLocaleLowerCase('ru').includes(needle)));
@@ -138,7 +146,15 @@
     const list = byId('users');
     list.replaceChildren();
     for (const user of users) {
-      const b = action('', () => { state.selected = user.id; renderPlayers(); byId('player').scrollIntoView({block:'nearest'}); });
+      const b = action('', () => {
+        if(user.id!==state.selected){
+          list.querySelector('[aria-current=true]')?.setAttribute('aria-current','false');
+          b.setAttribute('aria-current','true');
+          state.selected=user.id;
+          renderPlayer(user,needle);
+        }
+        byId('player').scrollIntoView({block:'nearest'});
+      });
       b.setAttribute('aria-current', String(user.id === state.selected));
       const ident=el('span',user.login);
       if(user.display_name&&user.display_name!==user.login)ident.append(el('small',user.display_name,'login-note'));
@@ -146,7 +162,9 @@
       list.append(b);
     }
     if (!users.length) list.append(el('p', needle ? 'Совпадений нет.' : 'Аккаунтов пока нет.', 'empty'));
-    const u = users.find(x => x.id === state.selected);
+    renderPlayer(users.find(x => x.id === state.selected),needle);
+  }
+  function renderPlayer(u,needle) {
     const player = byId('player');
     player.replaceChildren();
     if (!u) {
@@ -169,7 +187,7 @@
     player.append(head, el('p', 'Позывной терминала · ' + (u.display_name || u.login), 'muted'), actions, heading);
     if (!u.codes.length) player.append(el('p', 'Этому игроку ещё не выдавали кодов.', 'empty'));
     for (const code of u.codes) {
-      const item = state.items.find(i => i.id === code.itemId);
+      const item = itemsById.get(code.itemId);
       const row = el('div', undefined, 'row');
       const info = el('div');
       info.append(el('h3', item?.title || 'Находка'), el('p', 'Код · ' + code.hint, 'hint'));
@@ -183,13 +201,13 @@
     }
   }
   function renderItems() {
+    itemsStale=false;
     const root = byId('items');
     root.replaceChildren();
     const q=byId('item-search').value.trim().toLocaleLowerCase('ru'),type=byId('item-type').value;
     const visible=state.items.filter(it=>(!type||type===it.kind)&&[it.title,it.description].join(' ').toLocaleLowerCase('ru').includes(q));
     if(!visible.length)root.append(el('p',state.items.length?'Ничего не найдено.':'В каталоге пока нет находок.', 'empty'));
-    const counts=new Map();
-    for (const u of state.users)for (const c of u.codes)if(c.active)counts.set(c.itemId,(counts.get(c.itemId)||0)+1);
+    const counts=codeCounts;
     for (const item of visible) {
       const card = el('article', undefined, 'tape-card');
       const cover = el('div', undefined, 'tape-art');
@@ -228,8 +246,11 @@
     modules.get('applications')?.pending(data.enrollmentPending);
     byId('user-count').textContent = state.users.length;
     byId('item-count').textContent = state.items.length;
+    playersStale=itemsStale=true;
+    itemsById.clear();codeCounts.clear();
+    for(const item of state.items)itemsById.set(item.id,item);
+    for(const u of state.users)for(const c of u.codes)if(c.active)codeCounts.set(c.itemId,(codeCounts.get(c.itemId)||0)+1);
     selectTab(state.section);
-    renderPlayers(); renderItems();
   }
   function open(title, description) {
     byId('dialog-title').textContent = title;

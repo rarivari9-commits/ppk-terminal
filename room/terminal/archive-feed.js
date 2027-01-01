@@ -7,7 +7,7 @@
     }
     const api = new URL(window.PPK_COLLECTION_API + '/archive');
     const topic = 'realtime:ppk-archive';
-    let socket, timer, refreshTimer, request, requestController;
+    let socket, timer, refreshTimer, request, requestController, delivered;
     let stopped = false, joined = false, requestAgain = false, lastRequest = 0, sequence = 1;
 
     function refresh(afterCurrent=false) {
@@ -19,8 +19,15 @@
       request = fetch(api, {credentials:'omit', cache:'no-store', signal:requestController.signal})
         .then(async response=>{
           if (!response.ok) return;
-          const body = await response.json();
-          if (!stopped && Array.isArray(body.records)) onCatalog(body.records,Array.isArray(body.hiddenIds) ? body.hiddenIds : []);
+          // A successful revalidation need not decode the same article set,
+          // rewrite local storage and rebuild the disk rack. Compare the full
+          // response, including withdrawals and edits without a version bump.
+          const payload=await response.text();
+          if(stopped||payload===delivered)return;
+          const body=JSON.parse(payload);
+          if(!Array.isArray(body?.records))return;
+          onCatalog(body.records,Array.isArray(body.hiddenIds)?body.hiddenIds:[]);
+          delivered=payload.length<=2_000_000?payload:undefined;
         })
         .catch(()=>{}) // A disconnected reader can still use the embedded edition.
         .finally(()=>{
@@ -78,6 +85,9 @@
       joined = false;
     }
     function visibility(event) {
+      // connect() already fetched the initial edition. Restores from bfcache
+      // still need both a fresh request and a new subscription.
+      if(event.type==='pageshow'&&!event.persisted)return;
       if (document.hidden) disconnect();
       else { refresh(event?.type==='online'); listen(); }
     }
@@ -104,7 +114,7 @@
     refresh();
     listen();
     return {refresh, close(){
-      stopped=true;
+      stopped=true;delivered=undefined;
       clearInterval(timer); clearTimeout(refreshTimer);
       requestController?.abort();
       localChannel?.close();

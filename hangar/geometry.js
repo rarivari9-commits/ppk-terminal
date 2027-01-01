@@ -1,6 +1,22 @@
 (() => {
 'use strict';
 // Mesh construction in metres, Z up. Batch by mechanism and finish.
+// Angles repeat for thousands of bolts, tyres and seals. Per-build math uses
+// the same doubles as before. Store the two original angle formulas separately.
+const rings=new Map();
+function circle(count,torus=false){
+  const key=torus?-count:count;
+  let values=rings.get(key);
+  if(!values){
+    values=new Float64Array(count*2);
+    for(let i=0;i<count;i++){
+      const a=torus?Math.PI*2*i/count:i*2*Math.PI/count;
+      values[2*i]=Math.cos(a);values[2*i+1]=Math.sin(a);
+    }
+    rings.set(key,values);
+  }
+  return values;
+}
 function makeVehicle(build,access=""){
   const buckets=new Map();
   let group='body',seed=78196,joint=null;
@@ -19,12 +35,21 @@ function makeVehicle(build,access=""){
   }
   function face(b,pts,hint=null,normals=null){
     const start=b.p.length/3;
-    let n=norm(cross(sub(pts[1],pts[0]),sub(pts[2],pts[0])));
-    if(dot(n,n)<.5)return;
-    const rev=hint&&dot(hint,n)<0;if(rev)n=scale(n,-1);
+    const a=pts[0],d=pts[1],e=pts[2];
+    const x=d[0]-a[0],y=d[1]-a[1],z=d[2]-a[2];
+    const u=e[0]-a[0],v=e[1]-a[1],w=e[2]-a[2];
+    let nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u;
+    const length=Math.sqrt(nx*nx+ny*ny+nz*nz);
+    if(!length)return;
+    const inv=1/length;
+    nx*=inv;ny*=inv;nz*=inv;
+    const rev=hint&&hint[0]*nx+hint[1]*ny+hint[2]*nz<0;
+    if(rev){nx=-nx;ny=-ny;nz=-nz;}
     for(let i=0;i<pts.length;i++){
-      const p=pts[i],q=normals?normals[i]:n;
-      b.p.push(p[0],p[1],p[2]);b.n.push(q[0],q[1],q[2]);
+      const p=pts[i];
+      b.p.push(p[0],p[1],p[2]);
+      if(normals){const q=normals[i];b.n.push(q[0],q[1],q[2]);}
+      else b.n.push(nx,ny,nz);
       if(i>1)b.i.push(start,start+i-(rev?0:1),start+i-(rev?1:0));
     }
   }
@@ -49,22 +74,28 @@ function makeVehicle(build,access=""){
       const [x,y,z]=rot,[a,d,e]=rot.map(Math.cos),[u,v,w]=rot.map(Math.sin);
       rotate=([i,j,k])=>[d*e*i-d*w*j+v*k,(u*v*e+a*w)*i+(a*e-u*v*w)*j-u*d*k,(u*w-a*v*e)*i+(a*v*w+u*e)*j+a*d*k];
     }
-    const corner=(s,main)=>add(c,rotate([s[0]*(h[0]-(main===0?0:rad)),s[1]*(h[1]-(main===1?0:rad)),s[2]*(h[2]-(main===2?0:rad))]));
+    // Each bevelled box needs only 24 transformed points and six normals.
+    // Reuse them without changing the order of the baked light samples.
+    const corners=[],dirs=[];
+    const corner=(s,main)=>{
+      const index=(s[0]>0?1:0)+(s[1]>0?2:0)+(s[2]>0?4:0)+8*(rad?main:0);
+      return corners[index]??=add(c,rotate([s[0]*(h[0]-(main===0?0:rad)),s[1]*(h[1]-(main===1?0:rad)),s[2]*(h[2]-(main===2?0:rad))]));
+    };
     const xyz=(k,s,t,r)=>k===0?[s,t,r]:k===1?[r,s,t]:[t,r,s];
-    const sides=[-1,1];
-    for(let k=0;k<3;k++)for(let s of sides){
-      const dir=rotate(xyz(k,s,0,0));
-      face(b,[[-1,-1],[1,-1],[1,1],[-1,1]].map(([t,r])=>corner(xyz(k,s,t,r),k)),dir);
+    const normal=(k,s)=>dirs[2*k+(s>0?1:0)]??=rotate(xyz(k,s,0,0));
+    for(let k=0;k<3;k++)for(let s=-1;s<=1;s+=2){
+      const dir=normal(k,s);
+      face(b,[corner(xyz(k,s,-1,-1),k),corner(xyz(k,s,1,-1),k),corner(xyz(k,s,1,1),k),corner(xyz(k,s,-1,1),k)],dir);
       if(!rad)continue;
-      for(let t of sides){
+      for(let t=-1;t<=1;t+=2){
         const edge=rotate(xyz(k,s,t,0)),l=xyz(k,s,t,-1),r=xyz(k,s,t,1),j=(k+1)%3;
-        const nj=rotate(xyz(k,0,t,0));
+        const nj=normal(j,t);
         face(b,[corner(l,k),corner(r,k),corner(r,j),corner(l,j)],edge,[dir,dir,nj,nj]);
       }
     }
-    if(rad)for(let s of sides)for(let t of sides)for(let r of sides){
+    if(rad)for(let s=-1;s<=1;s+=2)for(let t=-1;t<=1;t+=2)for(let r=-1;r<=1;r+=2){
       const signs=[s,t,r];
-      face(b,[0,1,2].map(k=>corner(signs,k)),rotate(signs),[0,1,2].map(k=>rotate(xyz(k,signs[k],0,0))));
+      face(b,[corner(signs,0),corner(signs,1),corner(signs,2)],rotate(signs),[normal(0,s),normal(1,t),normal(2,r)]);
     }
   }
   function frame(n){
@@ -75,15 +106,17 @@ function makeVehicle(build,access=""){
     const b=batch(m),dir=sub(c,a),n=norm(dir);
     if(dot(dir,dir)<1e-12)return;
     const [u,v]=frame(n),start=b.p.length/3,slope=scale(n,(r-r2)/Math.sqrt(dot(dir,dir)));
-    const lo=[],hi=[];
+    const lo=[],hi=[],ring=circle(segments);
     for(let t=0;t<segments;t++){
-      const ang=t*2*Math.PI/segments;
-      const d=add(scale(u,Math.cos(ang)),scale(v,Math.sin(ang)));
-      const l=add(a,scale(d,r)),h=add(c,scale(d,r2)),no=norm(add(d,slope));
+      const cs=ring[t*2],sn=ring[t*2+1];
+      const x=u[0]*cs+v[0]*sn,y=u[1]*cs+v[1]*sn,z=u[2]*cs+v[2]*sn;
+      const l=[a[0]+x*r,a[1]+y*r,a[2]+z*r],h=[c[0]+x*r2,c[1]+y*r2,c[2]+z*r2];
       lo.push(l);hi.push(h);
-      const i=start+t*2,j=start+((t+1)%segments)*2;
       if(segments>8){
-        b.p.push(l[0],l[1],l[2],h[0],h[1],h[2]);b.n.push(no[0],no[1],no[2],no[0],no[1],no[2]);
+        const i=start+t*2,j=start+((t+1)%segments)*2;
+        const dx=x+slope[0],dy=y+slope[1],dz=z+slope[2];
+        const f=1/(Math.sqrt(dx*dx+dy*dy+dz*dz)||1);
+        b.p.push(l[0],l[1],l[2],h[0],h[1],h[2]);b.n.push(dx*f,dy*f,dz*f,dx*f,dy*f,dz*f);
         b.i.push(i,j,i+1,j,j+1,i+1);
       }
     }
@@ -99,12 +132,14 @@ function makeVehicle(build,access=""){
   function tube(m,pts,r,s=8){for(let j=1;j<pts.length;j++)rod(m,pts[j-1],pts[j],r,s);}
   function torus(m,c,r,t,k='z',segments=32,sides=8){
     const n=axis(k),[u,v]=frame(n),b=batch(m),start=b.p.length/3;
+    const outer=circle(segments,true),inner=circle(sides,true);
     for(let j=0;j<segments;j++){
-      const angle=Math.PI*2*j/segments;
-      const d=add(scale(u,Math.cos(angle)),scale(v,Math.sin(angle)));
+      const d=add(scale(u,outer[2*j]),scale(v,outer[2*j+1]));
+      const x=c[0]+d[0]*r,y=c[1]+d[1]*r,z=c[2]+d[2]*r;
       for(let l=0;l<sides;l++){
-        const a=l*Math.PI*2/sides,no=add(scale(d,Math.cos(a)),scale(n,Math.sin(a)));
-        b.p.push(...add(add(c,scale(d,r)),scale(no,t)));b.n.push(...no);
+        const cs=inner[2*l],sn=inner[2*l+1];
+        const dx=d[0]*cs+n[0]*sn,dy=d[1]*cs+n[1]*sn,dz=d[2]*cs+n[2]*sn;
+        b.p.push(x+dx*t,y+dy*t,z+dz*t);b.n.push(dx,dy,dz);
         const i=start+j*sides+l,q=start+(j+1)%segments*sides+l,step=l+1===sides?1-sides:1;
         b.i.push(i,q,i+step,q,q+step,i+step);
       }
@@ -213,6 +248,45 @@ function shapeKey(key,flags){
   const wheels=base||['terrain','snowtrack','proxy-terrain','proxy-snowtrack','chains'].includes(key);
   return flags.filter(k=>wheels&&k.startsWith('flat')||(base||key==='panels')&&k.startsWith('dent')).join(',');
 }
+// Merge exact duplicates only after deformation, when no wheel or panel
+// owns a vertex range any more. Keep the triangle stream (and stock spans)
+// intact. Compare float bits so hard edges, UV seams and light steps survive.
+function pack(batch){
+  const {p,n,color,i}=batch,count=p.length/3;
+  if(count<96)return;
+  const xyz=new Uint32Array(p.buffer),normal=new Uint32Array(n.buffer);
+  const table=new Uint32Array(2**Math.ceil(Math.log2(count*2)));
+  const mask=table.length-1,remap=new Uint32Array(count);
+  let length=0;
+  next:for(let source=0;source<count;source++){
+    const a=source*3;
+    let h=Math.imul(xyz[a],73856093)^Math.imul(xyz[a+1],19349663)^Math.imul(xyz[a+2],83492791);
+    h^=Math.imul(normal[a],31)^Math.imul(normal[a+1],61)^normal[a+2]^color[a];
+    let slot=(h^(h>>>16))&mask;
+    while(table[slot]){
+      const index=table[slot]-1,b=index*3;
+      if(xyz[b]===xyz[a]&&xyz[b+1]===xyz[a+1]&&xyz[b+2]===xyz[a+2]&&
+         normal[b]===normal[a]&&normal[b+1]===normal[a+1]&&normal[b+2]===normal[a+2]&&
+         color[b]===color[a]&&color[b+1]===color[a+1]&&color[b+2]===color[a+2]){
+        remap[source]=index;
+        continue next;
+      }
+      slot=(slot+1)&mask;
+    }
+    const b=length*3;
+    if(a!==b)for(let k=0;k<3;k++){
+      xyz[b+k]=xyz[a+k];normal[b+k]=normal[a+k];color[b+k]=color[a+k];
+    }
+    remap[source]=length;table[slot]=++length;
+  }
+  if(length===count)return;
+  // subarray would transfer the full backing store to the renderer.
+  batch.p=p.slice(0,length*3);
+  batch.n=n.slice(0,length*3);
+  batch.color=color.slice(0,length*3);
+  if(length<65536&&i.BYTES_PER_ELEMENT===4)batch.i=new Uint16Array(i.length);
+  for(let j=0;j<i.length;j++)batch.i[j]=remap[i[j]];
+}
 async function request({id,cut,keys,damage=[],cargo=[],access=""}){
   if(!['apc','scout','crane','rally','mt07'].includes(id))throw Error('Модель недоступна');
   if(access&&(!cut||!['rear','cab','engine','all'].includes(access)))throw Error('Неизвестный механизм');
@@ -235,6 +309,7 @@ async function request({id,cut,keys,damage=[],cargo=[],access=""}){
     const mask=shapeKey(key,damage);
     if(flat&&mask.includes('flat'))globalThis.PPKRunning.damage(id,key,batches,damage);
     if(dent&&mask.includes('dent'))globalThis.PPKDents.damage(id,key,batches,damage,cut&&!access);
+    for(const batch of batches)pack(batch);
   }
   return result;
 }

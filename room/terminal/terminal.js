@@ -38,10 +38,14 @@
   }
   applyTone();
   let all=window.PPK_ARCHIVE.filter(r=>!withdrawn.includes(r.id)).map(R.decode);
-  let records, byId, byCommand, pins=[];
+  let records, byId, byCommand, searchIndex, pins=[];
   const mounted=record=>record.meta.disks.includes(disk);
   const pinKey=()=> 'ppk.viadeyl.pins.v1.'+disk;
-  const selected=id=>id==='@help'?'справка':records.find(r=>r.id===id)?.command;
+  function selected(id){
+    if(id==='@help')return 'справка';
+    const record=byId.get(id);
+    return record&&mounted(record)?record.command:undefined;
+  }
   function commandList(){
     return ['справка','очистить','выход',...new Set(records.flatMap(r=>[r.command,...r.meta.aliases]))];
   }
@@ -68,14 +72,27 @@
   let profile, activeFrame=0, lastPaint=-Infinity, uptime=0, origin=performance.now();
   const reduced = () => motion.matches || profile?.effects===false;
   const signal=$('signal'), small=signal.getContext('2d');
+  // Narrow screens hide the signal. Once the prompt replaces the welcome
+  // image there may be no visible canvas left to animate until a resize.
+  let orbVisible=true,signalVisible=true;
+  const orbSize=new ResizeObserver(entries=>{
+    const before=orbVisible||signalVisible;
+    for(const entry of entries){
+      const visible=entry.contentRect.width>0&&entry.contentRect.height>0;
+      if(entry.target===canvas)orbVisible=visible;
+      else signalVisible=visible;
+    }
+    if(!before&&(orbVisible||signalVisible))updateOrb();
+  });
+  orbSize.observe(canvas);orbSize.observe(signal);
   function paint(now) {
     activeFrame=0;
-    if(document.hidden||leaving||!g||!small)return;
+    if(document.hidden||leaving||!g||!small||(!orbVisible&&!signalVisible))return;
     const still=reduced()||docked||profile?.lowPower||!!exchange;
     if(still || now-lastPaint>=1000/22){
       const seconds=reduced()?1.2:uptime+(now-origin)/1000;
-      if(!welcome.hidden)window.drawViadeyl(g,seconds,canvas.width,canvas.height,{transparent:true,zoom:1.32});
-      window.drawViadeyl(small,seconds,signal.width,signal.height,{transparent:true,zoom:1.76});
+      if(orbVisible&&!welcome.hidden)window.drawViadeyl(g,seconds,canvas.width,canvas.height,{transparent:true,zoom:1.32});
+      if(signalVisible)window.drawViadeyl(small,seconds,signal.width,signal.height,{transparent:true,zoom:1.76});
       lastPaint=now;
     }
     if(!still)activeFrame=requestAnimationFrame(paint);
@@ -186,6 +203,7 @@
   function index(){
     byId=new Map(all.map(r=>[r.id,r]));
     records=all.filter(mounted);
+    searchIndex=null;
     // Primary commands take precedence over any older alias.
     byCommand=new Map(all.map(r=>[R.norm(r.command),r]));
     for(const r of all)for(const alt of r.meta.aliases)if(!byCommand.has(R.norm(alt)))byCommand.set(R.norm(alt),r);
@@ -305,11 +323,20 @@
       const q=R.norm(field.value);
       folders.hidden=!!q;results.hidden=!q;
       results.replaceChildren();
-      if(q)for(const r of records){
-        const hit=r.blocks.find(b=>(b.type==='person'||b.type==='file')&&R.norm(b.name).includes(q));
-        if(!hit&&![r.command,r.title,...r.meta.aliases].some(s=>R.norm(s).includes(q)))continue;
-        row(results,r.command,hit?.name||r.title,r.id);
-        if(hit)results.lastChild.querySelector('[data-page]').dataset.attachment=hit.name;
+      if(q){
+        // Share the mounted disk's normalized headings across searches. A
+        // new publication or disk invalidates this index before rebuilding.
+        searchIndex??=records.map(record=>({
+          record, headings:[record.command,record.title,...record.meta.aliases].map(R.norm),
+          names:record.blocks.filter(b=>b.type==='person'||b.type==='file')
+            .map(b=>({name:b.name,key:R.norm(b.name)}))
+        }));
+        for(const {record:r,headings,names} of searchIndex){
+          const hit=names.find(b=>b.key.includes(q));
+          if(!hit&&!headings.some(s=>s.includes(q)))continue;
+          row(results,r.command,hit?.name||r.title,r.id);
+          if(hit)results.lastChild.querySelector('[data-page]').dataset.attachment=hit.name;
+        }
       }
       count.textContent=q?String(results.childElementCount):'';
       empty.hidden=!q||!!results.childElementCount;
@@ -506,7 +533,8 @@
     disk=Object.hasOwn(R.disks,selectedDisk)?selectedDisk:'atlas';
     const hidden=new Set(hiddenIds);
     const next=incoming.filter(r=>!hidden.has(r.id)).map(R.decode);
-    const missing=window.PPK_ARCHIVE.filter(r=>!next.some(v=>v.id===r.id)).map(r=>r.id);
+    const present=new Set(next.map(r=>r.id));
+    const missing=window.PPK_ARCHIVE.filter(r=>!present.has(r.id)).map(r=>r.id);
     try{localStorage.setItem(withdrawnKey,JSON.stringify([...new Set([...hiddenIds,...missing])]));}catch{}
     // The full published list is authoritative, even after a deletion.
     const rank=new Map(window.PPK_ARCHIVE.map((r,i)=>[r.id,i]));

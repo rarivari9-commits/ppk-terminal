@@ -7,49 +7,76 @@
   <title>EVO-5 · Сеть конвоиров</title>
   <link rel="preload" href="../room/evo-net/plex.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="evo-net.css?v=folio3">
-  <link rel="stylesheet" href="../room/evo/body.css?v=31">
-  <link rel="stylesheet" href="../room/evo/inventory.css?v=34">
-  <link rel="stylesheet" href="../room/evo/market.css?v=34">
-  <link rel="stylesheet" href="../room/evo/garage.css?v=31">
-  <script defer src="../room/evo/garage.js?v=31"></script>
-  <link rel="stylesheet" href="../room/evo/qualifications.css?v=35">
-  <link rel="stylesheet" href="enroll.css?v=draft2">
+  <template data-sections="self">
+    <link rel="stylesheet" href="../room/evo/body.css?v=31">
+  </template>
+  <template data-sections="self trade">
+    <link rel="stylesheet" href="../room/evo/inventory.css?v=34">
+    <link rel="stylesheet" href="../room/evo/market.css?v=34">
+  </template>
+  <template data-sections="self">
+    <link rel="stylesheet" href="../room/evo/garage.css?v=31">
+    <script defer src="../room/evo/garage.js?v=31"></script>
+    <link rel="stylesheet" href="../room/evo/qualifications.css?v=35">
+    <link rel="stylesheet" href="enroll.css?v=draft2">
+  </template>
   <script defer src="../room/public-room.js?v=25"></script>
-  <script defer src="../room/image-warm.js?v=h1" data-device="evo"></script>
   <script defer src="../room/private-api.js?v=folio2"></script>
   <script defer src="../room/terminal-session.js?v=h1" data-return="../room/"></script>
-  <script defer src="../room/evo/body.js?v=31"></script>
-  <script defer src="../room/evo/market-model.js?v=gm1"></script>
-  <script defer src="../room/evo/inventory-model.js?v=gm1"></script>
-  <script defer src="../room/evo/market.js?v=34"></script>
-  <script defer src="../room/evo/inventory.js?v=34"></script>
-  <script defer src="../room/evo/swipe.js?v=31"></script>
-  <script defer src="../room/evo/needs.js?v=51"></script>
-  <script defer src="catalog.js?v=32"></script>
+  <template data-sections="self">
+    <script defer src="../room/evo/body.js?v=31"></script>
+  </template>
+  <template data-sections="self trade garage">
+    <script defer src="../room/evo/market-model.js?v=gm1"></script>
+    <script defer src="../room/evo/inventory-model.js?v=gm1"></script>
+  </template>
+  <template data-sections="self trade">
+    <script defer src="../room/evo/market.js?v=34"></script>
+    <script defer src="../room/evo/inventory.js?v=34"></script>
+  </template>
+  <template data-sections="self">
+    <script defer src="../room/evo/swipe.js?v=31"></script>
+  </template>
+  <template data-sections="self team">
+    <script defer src="../room/evo/needs.js?v=51"></script>
+  </template>
+  <template data-sections="trade">
+    <script defer src="catalog.js?v=32"></script>
+  </template>
   <script defer src="../room/hologram.js?v=29"></script>
   <script defer src="pulse.js?v=33"></script>
-  <script defer src="matrix.js?v=37"></script>
+  <script defer src="matrix.js?v=perf1"></script>
   <script defer src="graph.js?v=39"></script>
-  <script defer src="../room/evo/qualifications-data.js?v=31"></script>
-  <script defer src="../room/evo/enrollment-model.js?v=seed5"></script>
-  <script defer src="../room/evo/qualifications.js?v=35"></script>
-  <link rel="stylesheet" href="scene-art.css?v=35">
-  <link rel="stylesheet" href="frost.css?v=35">
-  <link rel="stylesheet" href="journey.css?v=35">
-  <link rel="stylesheet" href="signal.css?v=36">
-  <script defer src="frost.js?v=35"></script>
-  <script defer src="exposures.js?v=36"></script>
-  <script defer src="journey.js?v=35"></script>
-  <script defer src="scene-art.js?v=36"></script>
-  <script defer src="enroll.js?v=draft2"></script>
-  <link rel="stylesheet" href="showcase.css?v=32">
-  <script defer src="showcase.js?v=33"></script>
-  <script defer src="stock.js?v=33"></script>
-  <link rel="stylesheet" href="orders.css?v=50">
-  <script defer src="orders.js?v=50"></script>
-  <link rel="stylesheet" href="crew.css?v=51">
-  <script defer src="crew.js?v=51"></script>
-  <script defer src="evo-net.js?v=archive3"></script>
+  <template data-sections="self team">
+    <script defer src="../room/evo/qualifications-data.js?v=31"></script>
+  </template>
+  <template data-sections="self">
+    <script defer src="../room/evo/enrollment-model.js?v=seed5"></script>
+    <script defer src="../room/evo/qualifications.js?v=35"></script>
+    <link rel="stylesheet" href="scene-art.css?v=35">
+    <link rel="stylesheet" href="frost.css?v=35">
+    <link rel="stylesheet" href="journey.css?v=35">
+    <link rel="stylesheet" href="signal.css?v=36">
+    <script defer src="frost.js?v=35"></script>
+    <script defer src="exposures.js?v=36"></script>
+    <script defer src="journey.js?v=35"></script>
+    <script defer src="scene-art.js?v=36"></script>
+    <script defer src="enroll.js?v=draft2"></script>
+  </template>
+  <template data-sections="trade">
+    <link rel="stylesheet" href="showcase.css?v=32">
+    <script defer src="showcase.js?v=perf1"></script>
+    <script defer src="stock.js?v=33"></script>
+  </template>
+  <template data-sections="self team tasks">
+    <link rel="stylesheet" href="orders.css?v=50">
+    <script defer src="orders.js?v=50"></script>
+  </template>
+  <template data-sections="self team">
+    <link rel="stylesheet" href="crew.css?v=51">
+    <script defer src="crew.js?v=51"></script>
+  </template>
+  <script defer src="evo-net.js?v=perf1"></script>
 </head>
 <body>
   <div class="glass" aria-hidden="true"><canvas id="terrain"></canvas></div>

@@ -110,7 +110,7 @@
     const modal=$('map-dialog'),pan=$('map-pan'),svg=$('map-svg'),panel=$('map-info');
     let pick=null, width=0, height=0, scale=1, fit=1, cx=600, cy=1012.5;
     const points=[],lines=[],hands=new Map();
-    let bars;
+    let bars, pending=0, lastScale, lastFit;
     function drawSelection(){
       for(const {p,b} of points){
         b.classList.toggle('on',p===pick);
@@ -195,38 +195,51 @@
       const margin=scale<.18?7:10;
       const busy=points.map(({x,y})=>({x,y,h:margin,w:margin}));
       const priority=p=>p===pick?0:pick?.a&&touches(pick,p.id)?1:main(p)?2:p.id==='fd'?3:4;
-      for(const {p,b,x,y,w,h} of [...points].sort((a,b)=>priority(a.p)-priority(b.p))){
+      for(const mark of [...points].sort((a,b)=>priority(a.p)-priority(b.p))){
+        const {p,b,x,y,w,h}=mark;
+        const label=b.firstChild;
+        if(x<=0||x>=width||y<=0||y>=height){
+          if(label.style.visibility!=='hidden')label.style.visibility='hidden';
+          continue;
+        }
         const left=['nw','ct','mt','ul','ab','sh'].includes(p.id);
         const dx=(left?-1:1)*(w+13),dy=h+13;
         const offsets=[[dx,0],[0,-dy],[0,dy],[-dx,0],[dx,-dy],[dx,dy],[-dx,-dy],[-dx,dy],[dx,6],[dx,-6],[-dx,6],[-dx,-6]];
         if(p.id==='mt')offsets.unshift([0,-dy]);
-        const label=b.firstChild;
-        let found=false;
-        if(x>0&&x<width&&y>0&&y<height){
-          for(const [a,d] of offsets){
-            const u=x+a,v=y+d;
-            if(u<w+2||u>width-w-2||v<h+2||v>height-h-2)continue;
-            if(busy.some(r=>Math.abs(r.x-u)<r.w+w+2&&Math.abs(r.y-v)<r.h+h+2))continue;
-            busy.push({x:u,y:v,w,h});
+        let visible='hidden';
+        for(const [a,d] of offsets){
+          const u=x+a,v=y+d;
+          if(u<w+2||u>width-w-2||v<h+2||v>height-h-2)continue;
+          if(busy.some(r=>Math.abs(r.x-u)<r.w+w+2&&Math.abs(r.y-v)<r.h+h+2))continue;
+          busy.push({x:u,y:v,w,h});
+          if(mark.dx!==a||mark.dy!==d){
+            mark.dx=a;mark.dy=d;
             label.style.transform='translate(calc(-50% + '+a+'px),calc(-50% + '+d+'px))';
-            found=true;break;
           }
+          visible='visible';break;
         }
-        label.style.visibility=found?'visible':'hidden';
+        if(label.style.visibility!==visible)label.style.visibility=visible;
       }
     }
-    function layout(){
+    function bound(){
       // Keep at least a margin of sea available for edge labels.
       const hx=width/scale/2,hy=height/scale/2;
       cx=clamp(cx,Math.min(600,hx-90/scale),Math.max(600,1200-hx+90/scale));
       cy=clamp(cy,Math.min(1012.5,hy-45/scale),Math.max(1012.5,2025-hy+45/scale));
+    }
+    function layout(){
+      if(pending){cancelAnimationFrame(pending);pending=0;}
+      bound();
+      const hx=width/scale/2,hy=height/scale/2;
       svg.setAttribute('viewBox',[cx-hx,cy-hy,hx*2,hy*2].join(' '));
       for(const mark of points){
         const x=mark.x=(mark.p.x-cx)*scale+width/2,y=mark.y=(mark.p.y-cy)*scale+height/2;
         mark.b.style.transform='translate('+x+'px,'+y+'px)';
       }
-      pan.classList.toggle('compact',scale<.18);
       labels();
+      if(lastScale===scale&&lastFit===fit)return;
+      lastScale=scale;lastFit=fit;
+      pan.classList.toggle('compact',scale<.18);
       const cells=[10,5,4,2,1].find(n=>n*30*scale<110)||1;
       bars.style.width=cells*30*scale+'px';
       bars.textContent=(cells*25)+' км';
@@ -246,10 +259,18 @@
       fit=Math.max(.04,Math.min((width-20)/1200,(height-28)/2025));
       scale=clamp(zoom*fit,fit,maxScale());layout();
     }
+    // Integrate every sample (including a change of direction at the edge).
+    // Only the last camera pose in a frame needs a new SVG and label layout.
     function zoom(k,x=0,y=0,dx=0,dy=0){
       const next=clamp(scale*k,fit,maxScale());
+      const prevX=cx,prevY=cy,prevScale=scale;
       cx+=(x-dx)/scale-x/next;cy+=(y-dy)/scale-y/next;
-      scale=next;layout();
+      scale=next;bound();
+      if(pending||cx===prevX&&cy===prevY&&scale===prevScale)return;
+      pending=requestAnimationFrame(()=>{
+        pending=0;
+        if(modal.open)layout();
+      });
     }
     function reset(){cx=600;cy=1012.5;scale=fit;layout();}
     function init(){
@@ -310,8 +331,10 @@
         if(!pan.hasPointerCapture(e.pointerId))pan.setPointerCapture(e.pointerId);
         dragged=true;
         hands.set(e.pointerId,point(e));
-        const now=gesture(),rect=pan.getBoundingClientRect();
-        zoom(old.gap?now.gap/old.gap:1,now.x-rect.left-width/2,now.y-rect.top-height/2,now.x-old.x,now.y-old.y);
+        const now=gesture(),dx=now.x-old.x,dy=now.y-old.y;
+        if(!old.gap||old.gap===now.gap)return zoom(1,0,0,dx,dy);
+        const rect=pan.getBoundingClientRect();
+        zoom(now.gap/old.gap,now.x-rect.left-width/2,now.y-rect.top-height/2,dx,dy);
       };
       pan.onpointerup=pan.onpointercancel=e=>hands.delete(e.pointerId);
       pan.onlostpointercapture=e=>{if(e.target===pan)hands.delete(e.pointerId);};
@@ -322,7 +345,10 @@
         if(leg)select(roads.find(r=>r.id===leg));
         else if(e.target===svg)select(null);
       },true);
-      modal.addEventListener('close',()=>hands.clear());
+      modal.addEventListener('close',()=>{
+        hands.clear();
+        if(pending){cancelAnimationFrame(pending);pending=0;}
+      });
       new ResizeObserver(resize).observe(pan);
     }
     function open(){

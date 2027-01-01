@@ -15,19 +15,30 @@
   }
   const here=path=>new URL(path,room).href;
   const compact=navigator.deviceMemory<=4 || matchMedia('(pointer:coarse)').matches;
-  const parallel=compact?2:4, pixelBudget=(compact?20:56)*1024*1024;
+  const parallel=compact?1:2, pixelBudget=(compact?10:24)*1024*1024;
   const queue=[], seen=new Set(), resident=new Map();
-  let running=0, pixels=0, enabled=false;
+  let running=0, pixels=0, enabled=false,scheduled=false,epoch=0;
+  // Decoding is speculative. Yield to initial scene construction and to
+  // interaction, and never keep fetching after the tab is backgrounded.
+  function schedule(){
+    if(!enabled||scheduled||!queue.length||running>=parallel||document.hidden)return;
+    scheduled=true;
+    const run=()=>{scheduled=false;pump()};
+    if(window.requestIdleCallback)requestIdleCallback(run,{timeout:1500});
+    else setTimeout(run,64);
+  }
+  document.addEventListener('visibilitychange',schedule);
 
   function pump() {
-    while(enabled && running<parallel && queue.length) {
+    while(enabled && !document.hidden && running<parallel && queue.length) {
+      const task=epoch;
       const src=queue.shift(), img=new Image();
       running++;
       img.decoding='async';
       img.fetchPriority='low';
       img.src=src;
       img.decode().then(()=>{
-        if(!enabled)return;
+        if(!enabled||task!==epoch)return;
         resident.set(src,img);
         pixels+=img.naturalWidth*img.naturalHeight;
         // Keep the encoded asset in the browser's HTTP cache, but let large
@@ -37,12 +48,12 @@
           resident.delete(old);
           pixels-=image.naturalWidth*image.naturalHeight;
         }
-      }).catch(()=>seen.delete(src)).finally(()=>{running--;pump();});
+      }).catch(()=>{if(task===epoch)seen.delete(src)}).finally(()=>{running--;schedule();});
     }
   }
   function enqueue(src) {
     if(!enabled || !src || seen.has(src))return;
-    seen.add(src);queue.push(src);pump();
+    seen.add(src);queue.push(src);schedule();
   }
   function archiveURL(src) {
     if(/^(?:archive-(?:map|mosaic)|world-0[2-8]|frau-dert|semuel|tauleria|vaina)\.webp$/.test(src))
@@ -76,32 +87,6 @@
     } catch {} finally { clearTimeout(timer); }
   }
 
-  // Extract only the bundled pictures. Never execute code from the old terminal.
-  let bundle;
-  async function trade() {
-    if(bundle)return bundle;
-    const request=new AbortController(), timer=setTimeout(()=>request.abort(),22000);
-    bundle=fetch(here('../nodes/trade.6c93aa56b764.js'),{
-      priority:enabled?'low':'auto',signal:request.signal
-    }).then(async response=>{
-      if(!response.ok)throw Error('archive');
-      const text=await response.text();
-      const {scripts}=JSON.parse(text.slice(text.indexOf('{"schema"'),text.lastIndexOf('}')+1));
-      const images=JSON.parse(scripts.find(s=>s.attrs.id==='ppk-trade-assets').text);
-      const goods=JSON.parse(scripts.filter(s=>'data-ppk-trade-chunk' in s.attrs).map(s=>JSON.parse(s.text)).join('')).goods;
-      const result=new Map();
-      for(const item of goods) {
-        const src=images[item.image];
-        if(typeof src==='string' && src.startsWith('data:image/jpeg;base64,')) {
-          result.set(item.id,src);
-          enqueue(src);
-        }
-      }
-      return result;
-    }).catch(error=>{bundle=null;throw error;}).finally(()=>clearTimeout(timer));
-    return bundle;
-  }
-
   function start() {
     const connection=navigator.connection;
     if(enabled || !/^https?:$/.test(location.protocol) || !Image.prototype.decode ||
@@ -113,17 +98,16 @@
     if(!device && window.PPK_COLLECTION_API && !window.PPKDiskDrive)published();
   }
   function stop() {
-    enabled=false;queue.length=0;pixels=0;
+    epoch++;enabled=false;queue.length=0;pixels=0;
     resident.clear();seen.clear();
   }
   window.PPKPictures=Object.freeze({
     base:room.href,start,stop,archive,archiveURL,
-    ready:src=>resident.has(src),
-    illustration:async id=>(await trade()).get(id)
+    ready:src=>resident.has(src)
   });
   // The room calls start() only after confirming its existing renderer runs
   // in hardware. A direct link has no room context, so check conservatively.
-  if(device==='terminal' && parent===window && navigator.serviceWorker)return;
+  if(device==='evo'||(device==='terminal' && parent===window && navigator.serviceWorker))return;
   if(device) {
     try {
       const gl=document.createElement('canvas').getContext('webgl',{failIfMajorPerformanceCaveat:true});

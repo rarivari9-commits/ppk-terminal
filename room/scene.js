@@ -7,16 +7,23 @@ function mergeRoomSurfaces(T,parts,inverse){
   const attrs=[['position',3],['normal',3],['uv',2]];
   for(const [name,size] of attrs)result.setAttribute(name,new T.BufferAttribute(new Float32Array(vertices*size),size));
   const indices=vertices<65536?new Uint16Array(elements):new Uint32Array(elements);
-  const matrix=new T.Matrix4();
+  // Hundreds of parts share source geometry. Transform each vertex straight
+  // into its final buffer, without cloning the geometry, its groups or indices.
+  const matrix=new T.Matrix4(),normalMatrix=new T.Matrix3(),point=new T.Vector3();
+  const out=result.attributes;
   let first=0, next=0;
   for(const part of parts){
-    const g=part.geometry.clone();
-    g.applyMatrix4(matrix.multiplyMatrices(inverse,part.matrixWorld));
-    for(const [name,size] of attrs){
-      const src=g.attributes[name];
-      if(src)result.attributes[name].array.set(src.array,first*size);
+    const g=part.geometry;
+    const {position,normal,uv}=g.attributes,count=position.count;
+    matrix.multiplyMatrices(inverse,part.matrixWorld);
+    for(let i=0;i<count;i++)
+      point.fromBufferAttribute(position,i).applyMatrix4(matrix).toArray(out.position.array,3*(first+i));
+    if(normal){
+      normalMatrix.getNormalMatrix(matrix);
+      for(let i=0;i<count;i++)
+        point.fromBufferAttribute(normal,i).applyNormalMatrix(normalMatrix).toArray(out.normal.array,3*(first+i));
     }
-    const count=g.attributes.position.count;
+    if(uv)out.uv.array.set(uv.array,first*2);
     if(g.index){
       const data=g.index.array;
       for(let i=0;i<data.length;i++)indices[next++]=first+data[i];
@@ -24,7 +31,6 @@ function mergeRoomSurfaces(T,parts,inverse){
       for(let i=0;i<count;i++)indices[next++]=first+i;
     }
     first+=count;
-    g.dispose();
   }
   result.setIndex(new T.BufferAttribute(indices,1));
   result.computeBoundingBox();
@@ -706,6 +712,8 @@ function makeEnvironment(T, scene) {
     for(const b of buckets.values()){
       const out=mergeRoomSurfaces(T,b.items,inverse);
       const m=new T.Mesh(out,b.mat);m.castShadow=b.cast;m.receiveShadow=b.receive;
+      // The merged local transform is identity. Parent pivots stay live.
+      m.matrixAutoUpdate=false;
       outParent.add(m);
       for(const object of b.items){originals.add(object.geometry);object.removeFromParent();}
     }
@@ -1619,6 +1627,7 @@ function makeProps(T, scene) {
       const g=mergeRoomSurfaces(T,list,inverse);
       for(const part of list)part.removeFromParent();
       const combined=mesh(group,g,list[0].material,0,0,0);combined.castShadow=list[0].castShadow;combined.receiveShadow=list[0].receiveShadow;
+      combined.matrixAutoUpdate=false;
     }
   }
   batch(volume);
@@ -1721,6 +1730,9 @@ function startInteractiveRoom(restoredRenderer,previous) {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   const scene = new T.Scene();
+  // The world origin is fixed. Avoid forcing every static batch to multiply
+  // its world matrix every frame. Articulated descendants still update.
+  scene.matrixAutoUpdate=false;
   const camera = new T.PerspectiveCamera(40, 1, .05, 80);
   const updateRoom = makeEnvironment(T, scene);
   const props = makeProps(T, scene);

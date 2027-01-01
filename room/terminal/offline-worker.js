@@ -6,7 +6,7 @@ importScripts('../public-room.js?v=25', '../viadeyl-records.js?v=53');
 const here = path => new URL(path, self.registration.scope).href;
 const shellPrefix = 'ppk-viadeyl-reader-';
 // Change the release number with shell revisions. Content sync is independent.
-const shell = shellPrefix+'54';
+const shell = shellPrefix+'55';
 const archive = 'ppk-viadeyl-public-v1';
 const snapshot = here('./.public-edition');
 const api = PPK_COLLECTION_API+'/archive';
@@ -17,8 +17,8 @@ const files = [
   'terminal.css?v=54','map.css?v=48','tones.css?v=47','dossiers.css?v=53','transfer.css?v=48',
   '../viadeyl-records.js?v=53','dossiers.js?v=53','../hologram.js?v=48',
   '../terminal-session.js?v=48','../viadeyl.js?v=21','../public-room.js?v=25',
-  '../archive.js?v=47','../image-warm.js?v=54','../archive-caption.js?v=22',
-  'archive-feed.js?v=54','sound.js?v=21','map.js?v=48','offline.js?v=54','terminal.js?v=54',
+  '../archive.js?v=47','../image-warm.js?v=perf1','../archive-caption.js?v=22',
+  'archive-feed.js?v=55','sound.js?v=21','map.js?v=55','offline.js?v=54','terminal.js?v=55',
   '../media/sfx-terminal.mp3'
 ].map(here);
 const assets = new Set(files);

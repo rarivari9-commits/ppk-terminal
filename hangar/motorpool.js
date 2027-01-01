@@ -65,6 +65,7 @@
   function layout(){
     const dock=expanded&&!sleeping&&!(compact.matches&&inspecting);
     const cover=dock&&compact.matches;
+    const reveal=!cover&&document.body.classList.contains('covered');
     host.hidden=!dock;host.inert=!dock;
     main.inert=cover;
     document.body.classList.toggle('docked',dock);
@@ -72,7 +73,12 @@
     open.hidden=dock||!dispatch&&(parent!==window||location.protocol==='file:');
     open.textContent=!dispatch?'В EVO-5':expanded?'К мастерской':'Мой гараж';
     open.setAttribute('aria-expanded',String(dock));
-    if(!cover&&!sleeping){if(view)view.resize();else queueMicrotask(startViewer);}
+    if(!cover&&!sleeping){
+      if(view){
+        if(reveal)queueMicrotask(syncVisibleKit);
+        view.resize();
+      }else queueMicrotask(startViewer);
+    }
   }
   function togglePreview(){
     inspecting=!inspecting;layout();
@@ -130,17 +136,20 @@
     if(switched){
       sessionKey={};
       panel?.update(null);panel=null;host.replaceChildren();
-      expanded=inspecting=false;preview(null);
+      expanded=inspecting=false;
+      if(previewKit)preview(null);
     }
     const resume=sleeping;
-    sleeping=false;owner=character;dispatch=send;if(resume)view?.resize();
+    sleeping=false;owner=character;dispatch=send;
     if(!training)$('tips').hidden=true;
     if((first||switched)&&owner&&(owner.garage?.enabled||owner.garage?.vehicles?.length)){
       show();
     }else{
-      layout();
+      // Repeated profile polls do not change the viewport. A layout read
+      // here forces a WebGL frame even when the camera is stationary.
+      if(first||switched||resume)layout();
       if(expanded)panel?.update(owner,resume);
-      if(resume)view?.setKit();
+      if(resume)syncVisibleKit();
     }
   };
   window.PPKMotorpool=Object.freeze({
@@ -203,7 +212,7 @@
   $('share').onclick=async()=>{
     if(previewKit)return;
     const link=new URL(location.pathname,location.origin==='null'?location.href:location.origin);
-    link.hash=current;link.searchParams.set('v','h8');
+    link.hash=current;link.searchParams.set('v','h9');
     for(const key of doors)link.searchParams.append('open',key);
     if(cargoMode)link.searchParams.set('cargo','demo');
     if(cut)link.searchParams.set('view','cut');
@@ -341,7 +350,12 @@
     photo.alt=title[5]+' · '+$('caption').textContent;
     if(studio)photo.src=stillURL();
     view?.stow.sync();
-    if(!studio&&!sleeping)view?.setKit();
+    syncVisibleKit();
+  }
+  // On compact screens the workshop covers the entire 3D viewport.
+  // Build the latest selection once when the player returns to the model.
+  function syncVisibleKit(){
+    if(!studio&&!sleeping&&!document.body.classList.contains('covered'))view?.setKit();
   }
   for(const b of buttons('model'))b.onclick=()=>changeVehicle(b.dataset.model);
   $('hold').onclick=()=>{
@@ -691,7 +705,7 @@
       }
       if(location.protocol==='file:'||!window.Worker)return window.PPKGeometry.request(data);
       return new Promise((resolve,reject)=>{
-        worker??=new Worker('geometry.js?v=h8');
+        worker??=new Worker('geometry.js?v=h9');
         worker.onmessage=e=>e.data.error?reject(Error(e.data.error)):resolve(e.data.result);
         worker.onerror=reject;worker.postMessage(data);
       }).catch(e=>{
@@ -1110,14 +1124,14 @@
       // image can be generated locally if the browser lacks a gzip decoder.
       const atlas=typeof DecompressionStream==='function'&&location.protocol!=='file:'?
         fetch('studio-r160.bin?v=h8').then(studioMap).catch(()=>null):null;
-      const files=['../room/three.min.js','stage.js?v=h8','wear.js?v=h8','geometry.js?v=h8'];
+      const files=['../room/three.min.js','stage.js?v=h8','wear.js?v=h8','geometry.js?v=h9'];
       const scripts=Promise.all(files.map(src=>new Promise((resolve,reject)=>{
         const script=document.createElement('script');
         script.onload=resolve;script.onerror=reject;script.src=src;document.head.appendChild(script);
       })));
       if(location.protocol!=='file:'&&window.Worker){
         try{
-          worker=new Worker('geometry.js?v=h8');
+          worker=new Worker('geometry.js?v=h9');
           const data=message(configuration());
           const task=new Promise(resolve=>{
             worker.onmessage=e=>resolve(e.data.result||null);

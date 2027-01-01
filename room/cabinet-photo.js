@@ -369,6 +369,12 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     const inertia=effects?1-Math.exp(-elapsed/125):1;
     offsetX+=((progress===1&&effects?pointerX:0)-offsetX)*inertia;
     offsetY+=((progress===1&&effects?pointerY:0)-offsetY)*inertia;
+    if(progress===1&&effects){
+      // Include the exact final pose before sleeping. Otherwise tiny camera
+      // residuals keep repainting the same shelf indefinitely.
+      if(Math.abs(pointerX-offsetX)<.001)offsetX=pointerX;
+      if(Math.abs(pointerY-offsetY)<.001)offsetY=pointerY;
+    }
     const fr=frame(l),k=progress*(l.frames-1);
     const trackImage=b.track,hasTrack=ready(trackImage);
     const mixIn=clamp(progress/.14,0,1);
@@ -446,6 +452,9 @@ window.makeCabinetPhoto=function makeCabinetPhoto({ctx,load,viewport,lighting,re
     return null;
   }
   return {setOpen,opened:()=>open,active:()=>open||progress>0,busy:()=>!!motion,paint,hit,anchor,bounds,
+    // At rest only the lit wick, a plate crossfade or parallax can change
+    // the photographed cabinet. Keep the desk live until a plate is ready.
+    animating:()=>!!(motion||!display||previous||content.lamp||offsetX!==pointerX||offsetY!==pointerY),
     setContent(v){if(v){content=v;refresh();}},
     aim(x,y){const {w,h}=viewport();pointerX=clamp(.5-x/w,-.5,.5)*Math.min(7,w*.008);pointerY=clamp(.5-y/h,-.5,.5)*Math.min(4,h*.007);}};
 };

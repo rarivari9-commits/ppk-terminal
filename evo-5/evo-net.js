@@ -105,7 +105,10 @@
       inventory:{items,split,locked:!!inventory.locked,wallet:inventory.wallet||[]}};
   }
   function syncGarage(){
-    if(!paused&&!window.evoProjecting)garageWindow()?.connect(garageOwner(),mutateGarage,training);
+    const garage=garageWindow();
+    if(!garage)return;
+    if(paused||window.evoProjecting||document.hidden)garage.suspend();
+    else garage.connect(garageOwner(),mutateGarage,training);
   }
   async function mutateGarage(intent,owner,version){
     const c=garageOwner();
@@ -205,6 +208,67 @@
     dirty=false;
     return true;
   }
+  // The lens in the room only needs the graph. Keep other screens inert
+  // until selected. Preload in parallel, then run in document order so each
+  // model is present before its UI binds. A failed transfer remains retryable.
+  const bundles=[...document.querySelectorAll('template[data-sections]')];
+  const loaded=new WeakMap(),hinted=new WeakSet(),ready=new Set();
+  let viewRevision=0,waitingView=false;
+  function inactive(){
+    return paused||document.hidden||(section==='garage'&&window.evoProjecting);
+  }
+  function resumeView(){
+    if(!waitingView||inactive())return;
+    draw();focusScan();
+  }
+  function resource(source,template){
+    if(loaded.has(source))return loaded.get(source);
+    const script=source.localName==='script';
+    const node=document.createElement(source.localName);
+    for(const a of source.attributes)node.setAttribute(a.name,a.value);
+    const result=new Promise((resolve,reject)=>{
+      node.onload=resolve;
+      node.onerror=()=>{node.remove();loaded.delete(source);reject(new Error('Не удалось загрузить раздел.'));};
+    });
+    loaded.set(source,result);
+    if(script)node.async=false;
+    template.before(node);
+    return result;
+  }
+  async function prepare(view){
+    const styles=[],scripts=[];
+    for(const slot of bundles){
+      if(!slot.dataset.sections.split(' ').includes(view))continue;
+      for(const src of slot.content.children){
+        if(src.localName==='link')styles.push(resource(src,slot));
+        else{
+          if(!loaded.has(src)&&!hinted.has(src)){
+            const hint=el('link');
+            hint.rel='preload';hint.as='script';hint.href=src.getAttribute('src');
+            hinted.add(src);slot.before(hint);
+          }
+          scripts.push([src,slot]);
+        }
+      }
+    }
+    await Promise.all([...styles,(async()=>{
+      for(const [src,slot] of scripts)await resource(src,slot);
+    })()]);
+    ready.add(view);
+  }
+  function loadView(view,token){
+    const field=el('div','paper','Загрузка раздела…');
+    field.setAttribute('role','status');
+    page.append(field);
+    prepare(view).then(()=>{
+      if(token!==viewRevision)return;
+      if(inactive()){waitingView=true;return;}
+      draw();focusScan();
+    },()=>{
+      if(token!==viewRevision)return;
+      field.replaceChildren(el('p','field-note','Не удалось загрузить раздел.'),button('Повторить',draw));
+    });
+  }
   let enteredFrom;
   function go(where,panel=0,source=null) {
     if(where==='files')return openArchive();
@@ -244,6 +308,8 @@
   }
   window.addEventListener('evo:layout',updateDisplay);
   function draw() {
+    const token=++viewRevision;
+    waitingView=false;
     crew=null;
     orders?.destroy();orders=null;
     registration?.destroy();registration=null;delete document.body.dataset.species;
@@ -257,6 +323,8 @@
     document.body.classList.toggle('amber-node',amber.has(section));
     page.replaceChildren();updateDisplay();
     if(home)return;
+    if(inactive()){waitingView=true;return;}
+    if(section!=='armory'&&!ready.has(section))return loadView(section,token);
     if(section==='self'&&data.character)sheet(data.character);
     else if(section==='self'&&!offline&&connected===null)page.append(el('div','paper pending-link','Запрос личного дела…'));
     else if(section==='self')application();
@@ -270,7 +338,7 @@
       model.addEventListener('load',syncGarage);
       model.style.cssText='display:block;width:100%;height:100%;border:0';
       model.allowFullscreen=true;
-      model.src='../hangar/index.html?v=h8'+(training?'&training=1':'');
+      model.src='../hangar/index.html?v=h9'+(training?'&training=1':'');
       page.append(model);
     } else if(section==='armory'){
       const bay=el('section','workshop');
@@ -435,7 +503,7 @@
     orders.update(data.tasks||[],data.character.reputation);
   }
   function focusScan(){
-    if(!scanPending||controller||section!=='tasks')return;
+    if(!scanPending||controller||section!=='tasks'||!ready.has(section))return;
     scanPending=false;
     if(!paused&&window.frameElement?.id==='room-terminal-screen')orders?.scan();
   }
@@ -732,6 +800,7 @@
     document.body.classList.toggle('reduced-effects',reduced);
     document.body.classList.toggle('quiet',reduced);
     const resume=paused;paused=false;
+    resumeView();
     if(window.evoProjecting)orders?.clearCode();
     if(window.evoProjecting)page.querySelectorAll('input[type=password]').forEach(n=>n.value='');
     animateView(section==='home');
@@ -770,7 +839,10 @@
   session.ready.then(profile);
   window.addEventListener('ppk:terminal-profile',event=>profile(event.detail));
   window.addEventListener('online',()=>refresh(true));
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden){resumeView();refresh();}
+    if(section==='garage')syncGarage();
+  });
   window.addEventListener('pageshow',event=>{if(event.persisted)refresh(true);});
   setInterval(()=>{if(!window.evoProjecting&&!paused&&!document.hidden)refresh();},20000);
   if(parent===window&&location.hash==='#garage')section='garage';

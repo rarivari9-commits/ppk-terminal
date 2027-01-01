@@ -45,44 +45,10 @@
     if(p===1)colors.set(dest);
     else for(let i=0;i<1024;i++)colors[i]=from[i]+(dest[i]-from[i])*p;
   }
-  function fit(){
-    stopBreak();
-    const width=innerWidth,height=innerHeight;
-    const step=max(width<570?3:5,ceil(Math.sqrt(width*height/85000)));
-    w=ceil(width/step);h=ceil(height/step);
-    const scale=min(1,Math.sqrt(770000/(width*height)));
-    tw=type.width=copy.width=ceil(width*scale);
-    th=type.height=copy.height=ceil(height*scale);
-    display.width=w;display.height=h;
-    document.documentElement.style.setProperty('--pitch',step+'px');
-    document.documentElement.style.setProperty('--magnify',step);
-    frame=light.createImageData(w,h);dots=new Uint32Array(frame.data.buffer);
-    grain=Uint8Array.from({length:w*h},()=>Math.random()*255);
-    rows=new Float32Array(h);cols=new Float32Array(w);
-    paint(performance.now());
-  }
-  // Nodes share the same animation clock. Pausing, changing pages and returning
-  // from a background tab never fast-forward the image under the transition.
-  let phase=0,stamp=0;
-  function paint(time,ripple){
-    tint(time);
-    if(stamp&&!hidden&&!quiet&&!document.hidden)phase+=min(120,max(0,time-stamp))*speed;
-    stamp=last=time;
-    const t=phase*.00044;
-    // A broad low-frequency caustic survives minification. Don't put the
-    // full-size LED interference field through a second sampling grid.
-    if(window.evoProjecting&&!ripple){
-      for(let i=0;i<w;i++)cols[i]=.11*sin(i/w*6.6-t)+.068*cos(i/w*11.3+t*.69);
-      for(let j=0,k=0;j<h;j++){
-        const v=j/h,drift=.08*sin(t*.71+v*5.7);
-        for(let i=0;i<w;i++,k++){
-          const side=abs(i/w-.5)*2,s=v-.65+cols[i]+.23*side*side;
-          const crest=1/(1+s*s*150),rim=side-.92+drift+cols[i]*.32;
-          dots[k]=palette[(9+16*side+23*crest+44/(1+rim*rim*93)+14/(1+rim*rim*1080))|0];
-        }
-      }
-      light.putImageData(frame,0,0);return;
-    }
+  // The lens and transitions run synchronously. Ordinary frames use the
+  // same kernel in a worker, with the original sampling grid and palette.
+  function field(w,h,t,palette,grain,dots,rows,cols){
+    const {sin,cos,min,abs}=Math;
     for(let i=0;i<w;i++)cols[i]=sin(i/w*10-t*.66);
     for(let j=0;j<h;j++)rows[j]=cos(j/h*8+t*.8);
     for(let j=0,k=0;j<h;j++){
@@ -102,16 +68,99 @@
         dots[k]=palette[min(255,shine*255|0)];
       }
     }
+  }
+  function background(){
+    let grain,rows,cols;
+    self.onmessage=({data})=>{
+      const {w,h,t,palette,generation}=data;
+      if(data.grain){
+        grain=data.grain;rows=new Float32Array(h);cols=new Float32Array(w);
+      }
+      const buffer=data.buffer||new ArrayBuffer(4*w*h);
+      field(w,h,t,palette,grain,new Uint32Array(buffer),rows,cols);
+      self.postMessage({buffer,generation},[buffer]);
+    };
+  }
+  let worker=null,busy=false,disabled=false,spare=null,sendGrain=true,generation=0;
+  function fallback(){
+    worker?.terminate();worker=null;disabled=true;busy=false;spare=null;
+  }
+  function dispatch(t){
+    if(disabled||hidden||quiet||broken||document.hidden)return false;
+    try{
+      if(!worker){
+        const code=new Blob([field.toString(),'\n(',background.toString(),')()'],{type:'text/javascript'});
+        const url=URL.createObjectURL(code);
+        try{worker=new Worker(url,{name:'EVO-5'})}finally{URL.revokeObjectURL(url)}
+        worker.onerror=worker.onmessageerror=fallback;
+        worker.onmessage=({data})=>{
+          busy=false;
+          if(data.buffer.byteLength!==4*w*h)return;
+          spare=data.buffer;
+          if(data.generation!==generation||hidden||quiet||broken||document.hidden)return;
+          light.putImageData(new ImageData(new Uint8ClampedArray(spare),w,h),0,0);
+        };
+      }
+      // Never queue a second frame. A resize, projection or transition
+      // invalidates old results, even if the new canvas has the same size.
+      worker.postMessage({w,h,t,palette,generation,grain:sendGrain?grain:null,buffer:spare},spare?[spare]:[]);
+      busy=true;sendGrain=false;spare=null;
+      return true;
+    }catch{fallback();return false;}
+  }
+  function fit(){
+    generation++;spare=null;sendGrain=true;
+    stopBreak();
+    const width=innerWidth,height=innerHeight;
+    const step=max(width<570?3:5,ceil(Math.sqrt(width*height/85000)));
+    w=ceil(width/step);h=ceil(height/step);
+    const scale=min(1,Math.sqrt(770000/(width*height)));
+    tw=type.width=copy.width=ceil(width*scale);
+    th=type.height=copy.height=ceil(height*scale);
+    display.width=w;display.height=h;
+    document.documentElement.style.setProperty('--pitch',step+'px');
+    document.documentElement.style.setProperty('--magnify',step);
+    frame=light.createImageData(w,h);dots=new Uint32Array(frame.data.buffer);
+    grain=new Uint8Array(w*h);
+    for(let k=0;k<grain.length;k++)grain[k]=Math.random()*255;
+    rows=new Float32Array(h);cols=new Float32Array(w);
+    paint(performance.now());
+  }
+  // Nodes share the same animation clock. Pausing, changing pages and returning
+  // from a background tab never fast-forward the image under the transition.
+  let phase=0,stamp=0;
+  function paint(time,ripple,asyncPaint=false){
+    tint(time);
+    if(stamp&&!hidden&&!quiet&&!document.hidden)phase+=min(120,max(0,time-stamp))*speed;
+    stamp=last=time;
+    const t=phase*.00044;
+    // A broad low-frequency caustic survives minification. Don't put the
+    // full-size LED interference field through a second sampling grid.
+    if(window.evoProjecting&&!ripple){
+      for(let i=0;i<w;i++)cols[i]=.11*sin(i/w*6.6-t)+.068*cos(i/w*11.3+t*.69);
+      for(let j=0,k=0;j<h;j++){
+        const v=j/h,drift=.08*sin(t*.71+v*5.7);
+        for(let i=0;i<w;i++,k++){
+          const side=abs(i/w-.5)*2,s=v-.65+cols[i]+.23*side*side;
+          const crest=1/(1+s*s*150),rim=side-.92+drift+cols[i]*.32;
+          dots[k]=palette[(9+16*side+23*crest+44/(1+rim*rim*93)+14/(1+rim*rim*1080))|0];
+        }
+      }
+      light.putImageData(frame,0,0);return;
+    }
+    if(asyncPaint&&dispatch(t))return;
+    field(w,h,t,palette,grain,dots,rows,cols);
     if(ripple)ripple();
     light.putImageData(frame,0,0);
   }
   function loop(now){
     raf=0;if(quiet||hidden||document.hidden)return;
-    if(!broken&&now-last>=(window.evoProjecting?80:inside?32:w*h>65000?29:15))paint(now);
+    if(!broken&&!busy&&now-last>=(window.evoProjecting?80:inside?32:w*h>65000?29:15))paint(now,null,true);
     raf=requestAnimationFrame(loop);
   }
   function wake(){if(!raf&&!quiet&&!hidden&&!document.hidden)raf=requestAnimationFrame(loop);}
   function stopBreak(){
+    generation++;
     cancelAnimationFrame(broken);broken=0;
     if(!type.hidden){
       trace.clearRect(0,0,tw,th);
@@ -121,7 +170,7 @@
     type.hidden=true;
   }
   function state(home,paused,reduced){
-    if(hidden!==paused||quiet!==reduced)stamp=0;
+    if(hidden!==paused||quiet!==reduced||inside===home){stamp=0;generation++;}
     hidden=paused;quiet=reduced;inside=!home;
     if(hidden||quiet)stopBreak();
     if(quiet&&!hidden)requestAnimationFrame(()=>{if(quiet&&!hidden)paint(performance.now());});
