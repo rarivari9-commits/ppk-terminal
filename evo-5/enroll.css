@@ -47,6 +47,9 @@ body[data-species] #hub:after{background:linear-gradient(108deg,var(--en-fog),#0
 .en-tip{color:var(--dim);font-size:.95em;line-height:1.56;max-width:82ch}
 .en-tag{color:var(--signal);font-size:.82em;letter-spacing:.13em;text-transform:uppercase}
 .en-foot{border-top:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:10px 0 4px}
+.en-foot button:disabled{opacity:.6;cursor:wait}
+.en-foot:has(button:nth-of-type(3)){flex-wrap:wrap}
+.en-foot:has(button:nth-of-type(3)) .en-feedback:not(:empty){flex-basis:100%;order:-1}
 .en-feedback{flex:1;color:#ffbe99;font-size:.92em;line-height:1.35;max-height:18vh;overflow:auto}
 .en-btn{padding:9px 18px;min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:14px;color:var(--ice);background:color-mix(in srgb,var(--phosphor) 7%,#010716c2);border:1px solid var(--line);position:relative;transition:background .22s;color:var(--signal)}
 .en-btn:is(:hover,:focus-visible){border-color:var(--signal);color:white}

@@ -168,12 +168,15 @@
   }
   function call(api,path,body){
     if(!api)return Promise.reject(new Error('Для связи с комиссией откройте сетевую версию комнаты.'));
-    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),30000);
+    // Both submit and the receipt can include the portrait and four images.
+    const limit=path==='submit'?180000:path==='status'?60000:30000;
+    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),limit);
     const opts={signal:ctl.signal};
     if(body!==undefined)Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     return api.request('enrollment/'+path,opts).finally(()=>clearTimeout(timer));
   }
   const message=e=>e.name==='AbortError'?'Нет подтверждения от сервера. Проверьте статус анкеты.':e.message;
+  const uncertain=e=>!e.status||e.status<400||e.status===408||e.status>=500;
   async function dossier(host,api,character){
     const modal=dialog(host,'Личное дело'),loading=tip('Чтение ЧД…');
     modal.classList.add('en-record');modal.append(loading);modal.showModal();
@@ -203,10 +206,12 @@
         stamp=localStorage.getItem(key)||'';
         if(stamp){
           ready=JSON.parse(stamp);
+          if(!ready?.form||typeof ready.form!=='object')throw Error('Missing draft');
           photos=ready.photos||'';
           if(photos){
             const set=JSON.parse(localStorage.getItem(key+'.'+photos)||'null');
-            if(set)Object.assign(ready.form,set);
+            if(!set||!Array.isArray(set.images)||typeof set.portrait!=='string')throw Error('Missing photos');
+            Object.assign(ready.form,{images:set.images,portrait:set.portrait});
           }
           label();
         }else{
@@ -214,31 +219,44 @@
           const old=JSON.parse(sessionStorage.getItem('ppk.evo.draft.1.'+(operatorId||'guest'))||'null');
           if(old)ready={form:{name:old.name,callSign:old.callSign,bio:old.bio}};
         }
-      }catch{warn('Не удалось прочитать черновик');}
+      }catch{
+        // Never allow an empty/new form to silently replace unreadable data.
+        conflict=true;
+        if(!ready?.form)ready=null;
+        warn('Не удалось прочитать весь черновик. Перезапись остановлена.');
+      }
       const record={step:0,ticket:ticket(),version:0,status:'',comment:'',...ready};
       if(!validTicket(record.ticket))record.ticket=ticket();
       record.form={...M.blank(),...ready?.form};delete record.photos;
       if(!Number.isInteger(record.step)||record.step<0||record.step>last)record.step=0;
       current=record;return record;
     }
-    function save(photoChange=false){
+    function save(photoChange=false,verify=false){
       dirty=true;
       photosDirty=photosDirty||photoChange;
       let added='';
       try{
-        if(conflict||(localStorage.getItem(key)||'')!==stamp){
+        if(conflict)return false;
+        if((localStorage.getItem(key)||'')!==stamp){
           conflict=true;
           warn('Черновик изменён в другой вкладке. Здесь сохранение остановлено.');
           return false;
         }
         const {images,portrait,...form}=current.form;
-        if((photosDirty||!photos)&&(images?.length||portrait)){
-          added=ticket().slice(0,20);
-          localStorage.setItem(key+'.'+added,JSON.stringify({images,portrait}));
+        let next=photos;
+        if(photosDirty||verify||!photos){
+          const data=images?.length||portrait?JSON.stringify({images,portrait}):'';
+          if(!data)next='';
+          else if(!photos||localStorage.getItem(key+'.'+photos)!==data){
+            next=added=ticket().slice(0,20);
+            localStorage.setItem(key+'.'+next,data);
+            if(localStorage.getItem(key+'.'+next)!==data)throw Error('Photo write failed');
+          }
         }
-        const next=added||(!photosDirty?photos:'');
         const text=JSON.stringify({...current,form,photos:next});
         localStorage.setItem(key,text);stamp=text;
+        added='';
+        if(verify&&localStorage.getItem(key)!==text)throw Error('Draft write failed');
         if(photos&&photos!==next)try{localStorage.removeItem(key+'.'+photos);}catch{}
         photos=next;label();dirty=photosDirty=false;
         return true;
@@ -269,6 +287,8 @@
     let active=true,kit=null,work=null,waiting=false,uploading=false,checking=false;
     let guidance=null,nav=[],checkingErrors=false;
     const locked=()=>['pending','accepted'].includes(book.status);
+    // Older builds stored only "attempt" before the first POST.
+    const outstanding=()=>!locked()&&(book.unconfirmed??(book.attempt&&!book.status));
     const scenario=()=>cfg.scenarios.find(s=>s.id===f.scenario);
     const ready=()=>active&&root.isConnected;
     const changeColor=()=>{document.body.dataset.species=f.race||'';};
@@ -276,6 +296,7 @@
     const denied=msg=>{feedback.textContent=msg;cue('error');};
     const owner=operatorId?operator:'Гость';
     const settings=link('Черновик',options);
+    const receipt=link('Проверить статус',()=>status(true));
     const title=el('strong','','Программа «Объединение»');
     cap.append(title,mark,settings,link(operatorId?'Сменить аккаунт':'Уже есть аккаунт?',login));
     rail.setAttribute('aria-label','Разделы анкеты');feedback.setAttribute('role','alert');
@@ -283,9 +304,62 @@
     for(const [i,[,name]] of paths.entries()){
       const tab=button(name,()=>jump(i),'');nav.push(tab);rail.append(tab);
     }
+    // Files carry only form fields. They never grant access to an application
+    // or change the ticket, account, version or commission decision.
+    function backupControls(box){
+      const row=el('div','en-row'),file=el('input'),note=el('div','en-danger');
+      note.setAttribute('role','alert');
+      file.type='file';file.accept='.json,application/json';file.hidden=true;
+      const download=button('Скачать копию',()=>{
+        const data=JSON.stringify({format:'ppk-draft-1',form:f});
+        const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+        const a=el('a');a.href=url;a.download='EVO-5-draft.json';
+        box.append(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+      });
+      const restore=button('Загрузить копию',()=>file.click());
+      file.onchange=async()=>{
+        const input=file.files?.[0];file.value='';
+        if(!input)return;
+        const current=book;
+        let next;
+        try{
+          if(input.size>2*1024*1024)throw Error();
+          const data=JSON.parse(await input.text());
+          const form=data.form,blank=M.blank();
+          if(data.format!=='ppk-draft-1'||!form||Object.keys(form).length!==Object.keys(blank).length)throw Error();
+          // Incomplete drafts are allowed. Validate types before rendering.
+          for(const [key,value] of Object.entries(blank)){
+            if(['age','height','weight','carry'].includes(key)){
+              if(form[key]!==''&&!Number.isFinite(form[key]))throw Error();
+            }else if(typeof value==='string'&&typeof form[key]!=='string')throw Error();
+          }
+          if(!Array.isArray(form.specialties)||!form.specialties.every(id=>D.skills.some(s=>s.id===id))||
+            !Array.isArray(form.images)||form.images.length>4||!form.images.every(M.isImage)||
+            (form.portrait&&!M.isImage(form.portrait))||I.validate(form.inventory))throw Error();
+          next={...form,assessment:D.normalize(form.assessment)};
+          if(M.validate(next,cfg).form)throw Error();
+        }catch{note.textContent='Не удалось прочитать копию EVO-5. Черновик не изменён.';return;}
+        if(!ready()||!box.open||current!==book||locked())return;
+        if(waiting||checking||uploading||kit?.editing?.()){
+          note.textContent='Завершите текущую операцию и повторите загрузку.';return;
+        }
+        if(!confirm('Заменить поля текущего черновика данными из файла? Анкета не будет отправлена.'))return;
+        const previous={...book,localEdits:!!book.localEdits};
+        book.form=next;book.step=next.race?last:0;book.manual=next.carry!==M.carry(next);
+        book.sceneMarks=[];book.localEdits=true;
+        if(!cache.save(true,true)){
+          Object.assign(book,previous);note.textContent='Сохранение недоступно. Текущие поля не изменены.';return;
+        }
+        f=next;box.close();draw();feedback.textContent='Копия загружена. Проверьте поля перед отправкой.';
+      };
+      row.append(download,restore,file);
+      box.append(tip('В файле будут тексты, оценки, вещи и изображения без секретного ключа. Храните его у себя.'),row,note);
+    }
     function options(){
       const box=dialog(root,'Черновик анкеты');
-      box.append(tip('Поля сохраняются на этом устройстве при вводе. До отправки комиссия их не видит. На общем компьютере удалите местную копию после работы.'));
+      box.append(tip('Черновик хранится в этом браузере. Открывайте его с той же страницы и под тем же аккаунтом. На общем компьютере удалите местную копию после работы.'));
+      if(!locked())backupControls(box);
       if(!operatorId){
         if(book.status||book.attempt){
           const code=el('input');code.readOnly=true;code.type='password';code.value=book.ticket;code.autocomplete='off';
@@ -297,7 +371,7 @@
             catch{code.type='text';show.textContent='Скрыть';code.focus();code.select();cp.textContent='Скопируйте выделенный ключ';}
           });
           actions.append(code,show,cp);
-          box.append(el('h3','','Ключ отправленной анкеты'),tip('Сохраните его для восстановления в другом браузере. Любой, кто знает ключ, сможет открыть анкету и вносить правки после возврата. Держите его в секрете.'),actions);
+          box.append(el('h3','','Ключ анкеты'),tip('Ключ работает только после получения анкеты комиссией. Он даёт доступ к анкете и правкам после возврата. Держите его в секрете.'),actions);
         }
         const restore=el('input'),label=el('label','en-field','Восстановить по ключу');
         restore.autocomplete='off';restore.spellcheck=false;restore.type='password';restore.placeholder='Секретный ключ отправленной анкеты';
@@ -381,6 +455,7 @@
     }
     function changed(images=false){
       if(!ready())return;
+      if(outstanding()||book.status==='revision')book.localEdits=true;
       feedback.textContent='';save(images);clearTimeout(pendingValidation);pendingValidation=setTimeout(updateRail,170);
     }
     function jump(i){
@@ -407,7 +482,7 @@
       if(a.status!=='revision')clearItem();
       book.version=a.version;book.id=a.id;book.status=a.status;book.comment=a.comment||'';
       book.login=a.login;book.updatedAt=a.updatedAt;book.commission=a.commission;book.snapshot=a.scenario;
-      book.attempt=true;
+      book.attempt=true;book.unconfirmed=false;book.localEdits=false;
       f=book.form={...M.blank(),...a.form};book.step=last;
       book.manual=f.carry!==M.carry(f);
       if(a.status==='revision'){
@@ -419,35 +494,76 @@
       save(true);draw();
       if(a.status==='accepted'&&operatorId)refresh();
     }
-    async function status(visible=false){
+    function confirmed(a){
+      return a&&typeof a.id==='string'&&Number.isInteger(a.version)&&a.version>0&&
+        ['pending','accepted','revision'].includes(a.status)&&a.form&&
+        typeof a.form.bio==='string'&&typeof a.form.character==='string'&&
+        Array.isArray(a.form.images)&&a.form.inventory&&Array.isArray(a.form.inventory.items);
+    }
+    // A previous client did not flag edits made after a failed upload.
+    // Do not silently adopt a different server copy over such a draft.
+    function olderEdits(a){
+      if(!book.attempt||book.unconfirmed!==undefined||locked())return false;
+      const remote={...M.blank(),...a.form};
+      return Object.keys(f).some(key=>JSON.stringify(f[key])!==JSON.stringify(remote[key]));
+    }
+    // Only an explicit empty reply or the same revision permits another POST.
+    // Timeouts, malformed JSON and stale responses are never proof of absence.
+    async function reconcile(visible,interactive=visible){
+      const current=book,key=book.ticket;
+      const response=await call(api,'status',{ticket:operatorId?undefined:key,id:book.id,version:book.version});
+      if(!ready()||book!==current||key!==book.ticket)return false;
+      const {application:a,unchanged}=response;
+      if(unchanged===true&&book.id&&book.version>0){
+        if(visible)feedback.textContent=outstanding()?'Правки не получены. Отправьте ещё раз.':'Статус прежний';
+        return book.status==='revision';
+      }
+      if(a===null){
+        if(visible)feedback.textContent='Анкета не найдена у комиссии. Черновик остался здесь.';
+        return !book.id;
+      }
+      if(!confirmed(a))throw Error('Не удалось проверить статус анкеты.');
+      if(a.id===book.id&&a.version<=book.version)return false;
+      if(!locked()&&(book.localEdits||olderEdits(a)||cache.unsaved()||(!book.status&&!book.attempt&&book.step>0))){
+        if(!interactive||!confirm('У комиссии уже есть анкета. Открыть её вместо местных правок? Для сохранения правок сначала скачайте копию черновика.')){
+          feedback.textContent='У комиссии есть анкета. Сохраните местные правки и проверьте статус.';
+          if(!foot.contains(receipt))foot.append(receipt);
+          return false;
+        }
+      }
+      adopt(a);
+      if(visible)feedback.textContent='Статус обновлён';
+      return false;
+    }
+    async function status(visible=false,interactive=visible){
       if(!api&&visible){denied('Для проверки статуса откройте сетевую версию комнаты.');return;}
       if(waiting||checking||!api||!active||uploading)return;
       checking=true;
       if(visible)feedback.textContent='Проверяю статус…';
-      try{
-        const {application:a,unchanged}=await call(api,'status',{ticket:book.ticket,id:book.id,version:book.version});
-        if(!ready())return;
-        if(unchanged){if(visible)feedback.textContent='Статус прежний';return;}
-        if(a){
-          if(!book.status&&!book.attempt&&book.step>0&&!confirm('На сервере уже есть анкета. Открыть её вместо местного черновика?'))return;
-          adopt(a);
-          if(visible)feedback.textContent='Статус обновлён';
-        }else if(visible)feedback.textContent='Отправленная анкета не найдена.';
-      }catch(e){if(ready()&&(visible||locked()))feedback.textContent=message(e);}
-      finally{checking=false;}
+      try{await reconcile(visible,interactive);}
+      catch(e){
+        if(ready()&&(visible||locked()||outstanding()))feedback.textContent=uncertain(e)?
+          'Нет ответа от комиссии. Повторите проверку, когда появится связь.':message(e);
+      }finally{checking=false;}
     }
     async function config(){
       try{
         const latest=await call(api,'config');
         if(!ready())return;
         if(!Array.isArray(latest?.scenarios)||!latest.scenarios.length)throw Error('Нет сценариев');
-        const old=JSON.stringify(scenario()),previousVersion=cfg.version;cfg=latest;online=true;
-        const changed=old!==JSON.stringify(scenario());
+        const rules=s=>JSON.stringify([s?.id,s?.grants,!!s?.locked,!!s?.license]);
+        const old=rules(scenario()),previousVersion=cfg.version;cfg=latest;online=true;
+        const changed=old!==rules(scenario());
         if(!locked()&&changed){
           if(!scenario()?.locked||!f.inventory?.items?.some(i=>i.slot!=='base')){syncMarks();resetBag();save();}
           else {f.scenario='';resetBag();save();}
         }
-        if(!locked()&&((book.step===2&&previousVersion!==latest.version)||book.step===last||([5,6].includes(book.step)&&changed))&&!well.contains(document.activeElement))draw();
+        if(!locked()&&((book.step===2&&previousVersion!==latest.version)||book.step===last||([5,6].includes(book.step)&&changed))&&!well.contains(document.activeElement)){
+          // A parallel status request may already have reported a network error.
+          const notice=feedback.textContent;
+          draw();
+          if(notice)feedback.textContent=notice;
+        }
         else {guidance?.();updateRail();}
       }catch{online=false;}
     }
@@ -455,21 +571,61 @@
       if(waiting||uploading||locked())return;
       if(checking){denied('Дождитесь проверки статуса заявки и повторите отправку.');return;}
       if(!api){denied('Здесь доступен только черновик. Для отправки откройте сетевую версию комнаты.');return;}
-      if(!save()){denied('Перед отправкой нужно сохранить ключ анкеты. Проверьте доступ к хранилищу браузера.');return;}
-      if(!online){denied('Подключаюсь к станции…');await config();if(online)feedback.textContent='Правила обновлены. Проверьте анкету и подтвердите отправку.';else denied('Станция недоступна. Черновик сохранён, повторите позже.');return;}
       if(Object.keys(problems()).length){draw();return;}
-      waiting=true;book.attempt=true;save();root.inert=true;feedback.textContent='Передача анкеты…';
+      const saveError='Не удалось сохранить черновик. Скачайте копию через «Черновик» перед выходом.';
+      if(!cache.save(false,true)){denied(saveError);return;}
+      if(navigator.onLine===false){denied('Нет сети. Черновик сохранён. Отправьте анкету после подключения.');return;}
+      if(!online){
+        denied('Подключаюсь к станции…');await config();
+        if(online)feedback.textContent='Правила обновлены. Проверьте анкету и подтвердите отправку.';
+        else denied('Станция недоступна. Черновик сохранён, повторите позже.');
+        return;
+      }
+      waiting=true;
+      cap.inert=stage.inert=true;
+      const controls=foot.querySelectorAll('button');
+      for(const control of controls)control.disabled=true;
+      let slow;
+      const unknown='Черновик сохранён. Нет подтверждения. Проверьте статус после подключения.';
       try{
-        const result=await call(api,'submit',{ticket:book.ticket,form:f,version:book.version,configVersion:cfg.version});
+        if(outstanding()){
+          feedback.textContent='Проверяю предыдущую отправку…';
+          try{if(!await reconcile(true))return;}
+          catch(e){denied(uncertain(e)?unknown:message(e));return;}
+        }
+        // Keep the original guest ticket, version and attachments even across
+        // a reload while the response is in flight.
+        book.attempt=true;book.unconfirmed=true;book.localEdits=false;
+        if(!cache.save(false,true)){denied(saveError);return;}
+        feedback.textContent='Черновик сохранён. Передаю анкету…';
+        slow=setTimeout(()=>{if(ready())feedback.textContent='Передача продолжается. Жду ответа до трёх минут.';},15000);
+        // A signed-in draft must never be resubmitted as a guest if the session expires.
+        const result=await call(api,'submit',{ticket:operatorId?undefined:book.ticket,form:f,version:book.version,configVersion:cfg.version});
         if(!ready())return;
+        if(!confirmed(result?.application))throw Error('Не получено подтверждение');
         adopt(result.application,true);cue('submit');
       }catch(e){
         if(!ready())return;
-        waiting=false;
-        await status();
-        if(e.status===409&&!locked())await config();
-        if(!locked())denied(message(e));
-      }finally{waiting=false;root.inert=false;}
+        clearTimeout(slow);
+        if(uncertain(e)||e.status===409){
+          if(navigator.onLine===false){denied(unknown);return;}
+          feedback.textContent='Проверяю, получила ли комиссия анкету…';
+          try{if(!await reconcile(true))return;}
+          catch(checkError){denied(uncertain(checkError)?unknown:message(checkError));return;}
+          if(uncertain(e)){
+            denied('Получение не подтверждено. Черновик сохранён. Можно повторить отправку.');
+            return;
+          }
+        }
+        book.unconfirmed=false;save();
+        if(e.status===409)await config();
+        if(ready()&&!locked())denied(message(e));
+      }finally{
+        clearTimeout(slow);
+        waiting=cap.inert=stage.inert=false;
+        for(const control of controls)control.disabled=false;
+        if(ready()&&!locked()&&book.attempt&&!foot.contains(receipt))foot.append(receipt);
+      }
     }
     function heading(text,sub){
       const h=el('div','en-head'),title=el('h1','',text);
@@ -819,7 +975,7 @@
           else if(ok)foot.append(button(book.status==='revision'?'Отправить повторно':'Отправить на проверку',submit,'en-btn en-main'));
           else foot.append(link('Заполнить пропуски',()=>work.querySelector('.en-missing button')?.click()));
         }
-        if(book.attempt&&!book.status)foot.append(link('Проверить статус',()=>status(true)));
+        if(book.attempt&&(!book.status||outstanding()))foot.append(receipt);
         updateRail();
         if(!rail.hidden){
           const tab=nav[i],target=tab.getBoundingClientRect(),area=rail.getBoundingClientRect();
@@ -835,8 +991,14 @@
       if(book.attempt||book.status||operatorId)status();
     }
     function poll(){if(book.status==='pending'&&!window.evoProjecting&&!document.hidden&&!root.querySelector('dialog[open]'))status();}
+    function reconnect(){
+      // Reconnect only reads the receipt. Never send on behalf of an absent player.
+      if(outstanding()&&ready()&&book.step===last&&!root.querySelector('dialog[open]'))status(true,false);
+    }
+    window.addEventListener('online',reconnect);
     const timer=setInterval(poll,45000);
-    return {discard,poll,unsaved:cache.unsaved,destroy(){
+    return {discard,poll,unsaved:()=>waiting||uploading||cache.unsaved(),destroy(){
+      window.removeEventListener('online',reconnect);
       active=false;clearInterval(timer);clearTimeout(pendingValidation);kit?.destroy();
     }};
   }
