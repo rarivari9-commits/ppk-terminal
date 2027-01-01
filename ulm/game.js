@@ -52,13 +52,45 @@ function stopTrack(){
  for(const node of countClicks){try{node.stop()}catch{}node.disconnect()}countClicks.clear()
 }
 function now(event=null,lead=0){return mode==='game'?(transport.read(outputClock.atEvent(event,lead))-opt.offset/1000):at}
-const loadImg=k=>new Promise((res,rej)=>{const a=imgs[k]=new Image();a.onload=res;a.onerror=()=>rej(new Error(k));a.src=k+'.webp'});
-async function bytes(k){const r=await fetch(k+'.mp3');if(!r.ok)throw Error('audio');return r.arrayBuffer()}
+// A transient CDN error should only restart the failed transfer.
+async function asset8(path,read){
+ for(let attempt=0;;attempt++){
+   try{return await read(attempt?path+'?retry='+attempt:path)}
+   catch(error){
+     if(attempt>=3)throw error;
+     await new Promise(resolve=>setTimeout(resolve,[400,1100,2300][attempt]))
+   }
+ }
+}
+async function loadImg(k){
+ imgs[k]=await asset8(k+'.webp',url=>new Promise((resolve,reject)=>{
+   const a=new Image();
+   const timer=setTimeout(()=>{a.onload=a.onerror=null;a.removeAttribute('src');reject(Error(k))},35000);
+   a.onload=()=>{clearTimeout(timer);resolve(a)};
+   a.onerror=()=>{clearTimeout(timer);reject(Error(k))};
+   a.src=url
+ }))
+}
 async function boot(){
  try{
    const dec=new OfflineAudioContext(2,1,48000);
-   const music=Promise.all(['duel','pulse'].map(async k=>{songBank[k]=await dec.decodeAudioData(await bytes(k))}));
-   const art=Promise.all(assets.map(loadImg));await Promise.all([music,art]);
+   let pos=0,done=0;
+   const progress=()=>{if($('go').disabled)$('go').querySelector('span').textContent=Math.floor(100*(++done)/(assets.length+2))+'%'};
+   const music=Promise.all(['duel','pulse'].map(async k=>{
+     songBank[k]=await asset8(k+'.mp3',async url=>{
+       const r=await fetch(url);
+       if(!r.ok)throw Error('audio '+r.status);
+       return dec.decodeAudioData(await r.arrayBuffer())
+     });
+     progress()
+   }));
+   async function loadNext(){
+     while(pos<assets.length){
+       await loadImg(assets[pos++]);progress()
+     }
+   }
+   const art=Promise.all(Array.from({length:5},loadNext));
+   await Promise.allSettled([art,music]).then(rows=>{for(const r of rows)if(r.status==='rejected')throw r.reason});
    drawCrowd.prepare(imgs.crowd8,imgs.drones8);InkLight8.prepare();
    ready=true;Booth8.start();$('go').disabled=$('learn').disabled=false;
    $('go').querySelector('span').textContent='ИГРАТЬ';
