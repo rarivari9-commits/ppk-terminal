@@ -94,6 +94,35 @@ async function run(browser){
   }
   // Old-format localStorage at the exact point where a player lost the response.
   const original=await open('legacy');
+  // The guest recovery field used to create two implicit columns on desktop.
+  // Clicking the buttons alone passed even with one letter per line.
+  await button('Черновик').click();
+  const draft=page.getByRole('dialog',{name:'Черновик анкеты'});
+  const secret=draft.getByLabel('Секретный ключ',{exact:true});
+  for(const width of [1366,844,621,390,320]){
+    await page.setViewportSize({width,height:800});
+    const layout=await draft.evaluate(box=>({
+      heading:box.querySelector('h2').getBoundingClientRect().width,
+      key:box.querySelector('input[readonly]').getBoundingClientRect().width,
+      button:box.querySelector('.en-btn').getBoundingClientRect().width,
+      overflow:box.scrollWidth-box.clientWidth
+    }));
+    assert.ok(layout.heading>120&&layout.key>200&&layout.button>100&&!layout.overflow,
+      width+' px: '+JSON.stringify(layout));
+  }
+  assert.equal(await secret.getAttribute('type'),'password');
+  await button('Показать').click();
+  assert.equal(await secret.inputValue(),ticket);
+  await button('Скрыть').click();
+  assert.equal(await secret.getAttribute('type'),'password');
+  await draft.locator('summary').click();
+  await draft.locator('input:not([readonly])[type=password]').fill('invalid');
+  await button('Восстановить').click();
+  await draft.getByText('Нужно 64 знака.',{exact:false}).waitFor();
+  assert.equal((await saved()).ticket,ticket);
+  await button('Закрыть').click();
+  await page.setViewportSize({width:1366,height:800});
+  console.log('Desktop and mobile draft layout, key visibility and invalid recovery OK');
   mode='slow';
   await send();await waitUpload();
   await page.clock.fastForward(31000);

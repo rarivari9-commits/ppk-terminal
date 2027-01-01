@@ -354,27 +354,36 @@
         }
         f=next;box.close();draw();feedback.textContent='Копия загружена. Проверьте поля перед отправкой.';
       };
+      download.classList.add('en-main');
       row.append(download,restore,file);
-      box.append(tip('В файле будут тексты, оценки, вещи и изображения без секретного ключа. Храните его у себя.'),row,note);
+      box.append(row,tip('Копия содержит тексты, оценки, вещи и изображения. Секретный ключ в файл не входит.'),note);
     }
     function options(){
-      const box=dialog(root,'Черновик анкеты');
-      box.append(tip('Черновик хранится в этом браузере. Открывайте его с той же страницы и под тем же аккаунтом. На общем компьютере удалите местную копию после работы.'));
+      const box=dialog(root,locked()?'Копия анкеты':'Черновик анкеты');
+      box.classList.add('en-draft');
+      if(!locked())box.append(tip('Черновик хранится в этом браузере. Чтобы сохранить его отдельно, скачайте копию.'));
       if(!locked())backupControls(box);
       if(!operatorId){
         if(book.status||book.attempt){
           const code=el('input');code.readOnly=true;code.type='password';code.value=book.ticket;code.autocomplete='off';
           code.setAttribute('aria-label','Секретный ключ');
-          const actions=el('div','en-row');
+          const actions=el('div','en-row en-key-actions');
+          const notice=el('div','en-tip');notice.setAttribute('role','status');
           const show=link('Показать',()=>{code.type=code.type==='password'?'text':'password';show.textContent=code.type==='text'?'Скрыть':'Показать';});
           const cp=link('Скопировать ключ',async()=>{
-            try{await navigator.clipboard.writeText(code.value);cp.textContent='Скопировано';}
-            catch{code.type='text';show.textContent='Скрыть';code.focus();code.select();cp.textContent='Скопируйте выделенный ключ';}
+            try{await navigator.clipboard.writeText(code.value);notice.textContent='Ключ скопирован.';}
+            catch{
+              code.type='text';show.textContent='Скрыть';code.focus();code.select();
+              notice.textContent='Ключ выделен. Нажмите Ctrl+C или выберите «Копировать» в меню выделения.';
+            }
           });
           actions.append(code,show,cp);
-          box.append(el('h3','','Ключ анкеты'),tip('Ключ работает только после получения анкеты комиссией. Он даёт доступ к анкете и правкам после возврата. Держите его в секрете.'),actions);
-        }
-        const restore=el('input'),label=el('label','en-field','Восстановить по ключу');
+          box.append(el('h3','','Ключ анкеты'),tip((book.status?'':'Для отправки ключ не нужен. Он заработает, когда комиссия получит анкету. ')+
+            'Сохраните его для доступа с другого устройства. Никому его не передавайте.'),actions,notice);
+        }else box.append(tip('Для отправки ключ не нужен. После отправки сохраните его здесь, чтобы открыть анкету на другом устройстве.'));
+        const recovery=el('details','en-recovery');
+        recovery.append(el('summary','','Восстановить отправленную анкету по ключу'));
+        const restore=el('input'),label=el('label','en-field','Ключ из другого браузера или с другого устройства');
         restore.autocomplete='off';restore.spellcheck=false;restore.type='password';restore.placeholder='Секретный ключ отправленной анкеты';
         label.append(restore);
         const err=el('div','en-danger');err.setAttribute('role','alert');
@@ -392,7 +401,7 @@
           }catch(e){err.textContent=message(e);}
           finally{go.disabled=waiting=false;}
         });
-        box.append(label,go,err);
+        recovery.append(label,go,err);box.append(recovery);
       }else box.append(tip('Личная запись · '+owner+'. Статус отправленной анкеты доступен при входе на любом устройстве.'));
       const remove=link('Удалить местную копию',()=>{
         if(waiting||checking||uploading)return;
@@ -402,6 +411,7 @@
           clearItem();box.close();book=cache.load();f=book.form;draw();if(operatorId)status();
         }catch(e){remove.textContent=e.message;}
       });
+      remove.classList.add('en-remove');
       box.append(remove);box.showModal();
     }
     function login(){

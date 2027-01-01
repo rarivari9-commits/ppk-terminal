@@ -189,6 +189,28 @@ body[data-species] #hub:after{background:linear-gradient(108deg,var(--en-fog),#0
 .en-dialog #identity-form button{margin:0}
 .en-dialog #identity-form input{margin:0}
 .en-dialog .en-danger:empty{display:none}
+/* A dialog has one column. The six-column form's field spans must not
+   create implicit tracks alongside the draft heading and key controls. */
+.en-dialog>.en-field{grid-column:1/-1}
+.en-dialog.en-draft[open]{gap:14px;padding-top:0;scroll-padding-top:86px}
+.en-draft>*{min-width:0;max-width:100%}
+.en-draft>.en-tools{position:sticky;top:0;z-index:2;background:var(--en-fog,#061423);padding-block:14px;gap:6px 12px}
+.en-draft .en-link,.en-draft summary{min-height:38px;display:flex;align-items:center}
+.en-draft .en-row{gap:8px 18px}
+.en-draft h3{width:100%;border-top:1px solid var(--line);padding-top:16px}
+.en-draft>.en-key-actions>input{flex-basis:100%;width:100%;font:16px/1.4 var(--code);letter-spacing:.04em}
+.en-draft [role=status]:empty{display:none}
+.en-draft .en-recovery{width:100%;border-block:1px solid var(--line);padding-block:6px}
+.en-draft summary{cursor:pointer;color:var(--signal);gap:10px}
+.en-draft summary:before{content:'+'}
+.en-draft details[open] summary:before{content:'−'}
+.en-draft .en-recovery>*:not(summary){margin-block:10px}
+.en-draft .en-remove{color:#ffb798}
+@media(max-width:500px){
+ .en-draft .en-row>.en-btn{width:100%}
+ .en-draft>.en-tools h2{font-size:20px}
+ .en-draft>.en-tools{padding-block:8px}
+}
 @media(max-width:1050px){
  .en-cap strong{display:none}
  .en-save{margin-left:0;margin-right:auto}
