@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#100d22"><title>Бит Ульма · Доги против Серого</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%23ff8b21' d='M25 2h30L36 26h21L10 63l12-28H5z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="ui.css">
+</head><body data-mode="home">
+<svg style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8 5V19M16 5V19" stroke-width="4" stroke-linecap="square"/></symbol>
+<symbol id="cross" viewBox="0 0 24 24"><path d="M5 5L19 19M19 5L5 19"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="M8 5L15 12L8 19" stroke-width="3.7"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M5 2L22 12L5 22Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="arrow" viewBox="0 0 64 64"><path d="M32 3L61 32L49 44L41 35V60H23V35L15 44L3 32Z" fill="currentColor"/></symbol>
+</defs></svg>
+<canvas id="club" aria-label="Танцевальная дуэль в подземном ангаре. Слева Серый, справа Доги."></canvas>
+<main id="stage">
+<header>
+<button class="icon" id="break" title="Пауза · Esc" aria-label="Пауза"><svg><use href="#pause"/></svg></button>
+</header><section id="home">
+<div class="launch">
+<button id="go" class="mainbtn" disabled><svg><use href="#play"/></svg><span>ИГРАТЬ</span></button>
+<button id="learn" disabled>ОБУЧЕНИЕ</button>
+</div></section>
+<button id="boost" aria-label="Включить сандевистан" title="Сандевистан · Shift">
+<svg viewBox="0 0 30 36"><path d="M13 1h16L18 14h10L4 36l7-16H2Z" fill="currentColor" stroke="none"/></svg>
+<span><i><b id="fill"></b></i></span>
+<em id="key">SHIFT</em></button>
+<div id="touch"></div></main>
+<dialog id="modal"><div id="panel"></div></dialog>
+<script src="loud.js"></script><script src="atlas.js"></script><script src="lights6.js"></script><script src="stage3d.js"></script><script src="chart.js"></script><script src="engine8.js"></script><script src="sync8.js"></script><script src="pyro4.js"></script><script src="crowd8.js"></script><script src="drones8.js"></script><script src="fx7.js"></script><script src="fly8.js"></script><script src="scenery8.js"></script><script src="ink8.js"></script><script src="game.js"></script>
+</body></html>
