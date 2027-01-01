@@ -338,6 +338,7 @@
             !Array.isArray(form.images)||form.images.length>4||!form.images.every(M.isImage)||
             (form.portrait&&!M.isImage(form.portrait))||I.validate(form.inventory))throw Error();
           next={...form,assessment:D.normalize(form.assessment)};
+          updateSeedGrant(next);
           if(M.validate(next,cfg).form)throw Error();
         }catch{note.textContent='Не удалось прочитать копию EVO-5. Черновик не изменён.';return;}
         if(!ready()||!box.open||current!==book||locked())return;
@@ -415,6 +416,17 @@
     }
     function provision(){
       f.inventory=I.withEvo(f.inventory,f.specialties.includes('evoadmin'));
+    }
+    // A saved or imported pre-v5 draft can have the old wallet even if the
+    // bundled and remote rules already agree. Leave all packed items intact.
+    function updateSeedGrant(form){
+      if(form.scenario!=='seed'||locked())return false;
+      const plan=cfg.scenarios.find(s=>s.id==='seed'&&s.active);
+      if(!plan)return false;
+      const wallet=I.start(form.inventory.limit,plan.grants,plan.locked).wallet;
+      if(JSON.stringify(wallet)===JSON.stringify(form.inventory.wallet))return false;
+      form.inventory={...form.inventory,wallet};
+      return true;
     }
     function syncMarks(plan=scenario()){
       const marks=new Set(f.assessment.marks);
@@ -557,7 +569,7 @@
         if(!locked()&&changed){
           if(!scenario()?.locked||!f.inventory?.items?.some(i=>i.slot!=='base')){syncMarks();resetBag();save();}
           else {f.scenario='';resetBag();save();}
-        }
+        }else if(updateSeedGrant(f))save();
         if(!locked()&&((book.step===2&&previousVersion!==latest.version)||book.step===last||([5,6].includes(book.step)&&changed))&&!well.contains(document.activeElement)){
           // A parallel status request may already have reported a network error.
           const notice=feedback.textContent;
@@ -772,12 +784,17 @@
         const grants=I.start(22000,s.grants,s.locked).wallet.filter(t=>t.amount);
         const money=el('div','en-row');
         for(const t of grants)money.append(el('span','en-grant','+'+t.amount+' · '+t.name));
+        if(s.id==='seed'&&grants.length){
+          const sum=grants.reduce((total,t)=>total+t.amount,0);
+          article.append(el('strong','en-tag','Выплата за участие · '+sum.toLocaleString('ru-RU')+' тал.'));
+        }
         if(grants.length)article.append(money);
         if(s.bonus)article.append(tip(s.bonus));
         if(f.scenario===s.id){
           const custom=s.id==='custom';
-          field(article,'scenarioText',custom?'Ваша завязка':'Детали сценария · по желанию',3000,
-            {big:true,lines:3,hint:s.locked?'': 'Где вы сейчас? Что осталось за спиной и что берёте с собой?'});
+          const seed=s.id==='seed';
+          field(article,'scenarioText',custom?'Ваша завязка':seed?'Растение и дата вживления · можно указать в биографии':'Детали сценария · по желанию',3000,
+            {big:true,lines:3,hint:seed?'Какое растение вы выбрали? Когда вам вживили семя? Что изменилось первым?':s.locked?'': 'Где вы сейчас? Что осталось за спиной и что берёте с собой?'});
         }else article.append(button('Выбрать сценарий',()=>commit(s),'en-btn en-main'));
       }
       plans.forEach((s,i)=>{
