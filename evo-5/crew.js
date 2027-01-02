@@ -1,4 +1,4 @@
-// EVO-5. The public watch list uses only a call sign, role, species and aggregates.
+// The list keeps its small payload. Public cards are read one at a time.
 // Body telemetry is mounted only in the signed-in operator's medical display.
 (() => {
   'use strict';
@@ -95,13 +95,19 @@
 
   const roles=new Map((window.PPKQualificationData?.skills||[]).map(({name,id,category})=>
     [name,['medic','surgeon','vet'].includes(id)?'medical':Object.hasOwn(glyphs,id)?id:category]));
-  function row(member){
+  function row(member,open){
     const entry=el('li','crew-line');
     const role=member.role||'Конвоир',kind=roles.get(role);
     const badge=el('span','crew-mark');
     badge.append(icon(kind||'other'));
     const id=el('div','crew-id');
-    id.append(el('strong','',member.callSign||member.name||'Конвоир'),el('span','',member.race));
+    const name=member.callSign||member.name||'Конвоир';
+    const trigger=el('button','crew-open',name);
+    trigger.type='button';
+    trigger.setAttribute('aria-haspopup','dialog');
+    trigger.setAttribute('aria-label','Карточка конвоира · '+name);
+    trigger.onclick=open;
+    id.append(trigger,el('span','',member.race));
     const rep=el('div','crew-grade'),{average,count}=member.reputation||{};
     if(Number.isFinite(average)&&count>0){
       const score=el('strong','',average.toFixed(1).replace('.',',')+' / 5');
@@ -113,7 +119,7 @@
     return entry;
   }
   const norm=s=>s.toLocaleLowerCase('ru').replaceAll('ё','е').trim();
-  function mount(page,state,{archive,retry,offline}){
+  function mount(page,state,{archive,retry,offline,readCard}){
     const root=el('section','crew'),head=el('div','crew-head'),total=el('span','crew-total');
     total.setAttribute('role','status');
     const file=el('button','crew-archive','Архив сезонов');
@@ -140,7 +146,14 @@
     const empty=el('div','crew-empty'),note=el('p');
     empty.append(note,reset,reload);
     root.append(head,filters,list,empty);page.append(root);
-    let members=[],connected=null;
+    let members=[],connected=null,card=null;
+    function inspect(subset,index){
+      if(card)return;
+      card=window.PPKCrewCard.open(root,subset,index,readCard,stale=>{
+        card=null;
+        if(stale&&root.isConnected)retry();
+      });
+    }
     function show(){
       const term=norm(state.query);
       const subset=members.filter(m=>{
@@ -151,7 +164,7 @@
       });
       total.textContent=(subset.length===members.length?'':subset.length+' / ')+members.length;
       total.hidden=!members.length;
-      list.replaceChildren(...subset.map(row));
+      list.replaceChildren(...subset.map((m,i)=>row(m,()=>inspect(subset,i))));
       list.hidden=!subset.length;empty.hidden=!list.hidden;
       reset.hidden=!members.length;
       reload.hidden=connected!==false||offline;
@@ -180,7 +193,7 @@
       filters.hidden=!members.length;
       show();page.scrollTop=top;
     }
-    return {update};
+    return {update,destroy(){card?.close();}};
   }
   window.PPKCrew=Object.freeze({mount,service,needs});
 })();

@@ -1,4 +1,4 @@
-/* EVO-5 / working registry. Nothing mimics a clickable row. */
+/* EVO-5 / working registry */
 .crew-icon{
   display:block;width:1.26em;height:1.26em;flex:none;fill:none;stroke:currentColor;
   stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round
@@ -33,7 +33,7 @@
 .crew-filters select{cursor:pointer}
 .crew-list{list-style:none;padding:0;margin:0}
 .crew-line{
-  --gap:clamp(12px,1.6vw,32px);display:grid;align-items:center;gap:var(--gap);
+  --gap:clamp(12px,1.6vw,32px);position:relative;display:grid;align-items:center;gap:var(--gap);
   grid-template-columns:auto minmax(0,1.05fr) minmax(0,.98fr) minmax(305px,1.9fr) minmax(108px,.6fr);
   border-bottom:1px solid var(--line);padding:clamp(15px,2.5vh,32px) var(--gap);
   background:linear-gradient(95deg,#13445ea1,#051c2fe6 40%,#041529a6);
@@ -56,7 +56,12 @@
 }
 .crew-mark .crew-icon{width:53%;height:53%}
 .crew-id{display:grid;gap:4px;line-height:1.25}
-.crew-id strong{font:600 clamp(19px,1.6vw,30px)/1.15 var(--display);letter-spacing:.025em;color:#e5faff}
+.crew-open{padding:0;text-align:left;overflow-wrap:anywhere;font:600 clamp(19px,1.6vw,30px)/1.15 var(--display);letter-spacing:.025em;color:#e5faff}
+.crew-open:after{content:'';position:absolute;inset:0;z-index:1}
+.crew-open:before{content:'';float:right;margin:.37em .16em 0 .45em;width:.37em;height:.37em;transform:rotate(45deg);border:solid var(--signal);border-width:2px 2px 0 0}
+.crew-line:focus-within{box-shadow:inset 0 0 0 2px var(--signal);background-color:#16496599}
+.crew-open:focus-visible{outline:none}
+.crew-line:is(:hover,:focus-within) .crew-open{color:#fff;text-shadow:0 0 10px #57c5ffb3}
 .crew-id span,.crew-grade span{font-size:.91em;color:#9ebed6}
 .crew-role{color:#b4dcef}
 .crew-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;margin:0;text-align:center}

@@ -310,7 +310,7 @@
   function draw() {
     const token=++viewRevision;
     waitingView=false;
-    crew=null;
+    crew?.destroy();crew=null;
     orders?.destroy();orders=null;
     registration?.destroy();registration=null;delete document.body.dataset.species;
     inv?.destroy(); inv=null; bioScreen?.destroy?.();bioScreen=null;flip=null;
@@ -351,7 +351,8 @@
         el('p','','Мастерская ещё не открыта.'));
       page.append(bay);
     } else if(section==='team'){
-      crew=window.PPKCrew.mount(page,crewFilter,{archive:openArchive,retry:()=>refresh(true),offline});
+      const readCard=room?.evoCrew||((id,signal)=>api.request('evo/crew?id='+encodeURIComponent(id),{signal}));
+      crew=window.PPKCrew.mount(page,crewFilter,{archive:openArchive,retry:()=>refresh(true),offline,readCard});
       crew.update(data.roster,connected);
     }
   }

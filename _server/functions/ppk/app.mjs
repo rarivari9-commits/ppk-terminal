@@ -933,6 +933,39 @@ async function evoShelf(repo) {
   },true);
   return result({documents:docs.map(row=>evoDocument(row,false))});
 }
+// A public card is keyed by the roster UUID, never the player's account ID.
+// Keep it separate from /evo polling and from the owner's unrestricted file.
+async function crewCard(repo,id) {
+  const missing='Конвоир больше не числится в реестре.';
+  if(!uuid.test(id||''))fail(404,missing);
+  const filter='eq.'+id;
+  // The same view as the list checks acceptance, deletion and account status.
+  const [visible]=await repo.select('evo_roster',{id:filter,select:'id'});
+  if(!visible)fail(404,missing);
+  const [sheet]=await repo.select('evo_characters',{
+    id:filter,accepted:'eq.true',removed:'eq.false',
+    select:'uid,appearance:profile->dossier->>appearance,portrait:profile->fileEdits->>portrait,'+
+      'assessment:profile->fileEdits->assessment,commission:profile->fileEdits->commission'
+  });
+  if(!sheet)fail(404,missing);
+  // Empty strings deliberately clear an old portrait or description.
+  const fallback=['portrait','appearance','assessment','commission'].filter(k=>sheet[k]==null);
+  const [original]=fallback.length?await repo.select('applications',{
+    uid:'eq.'+sheet.uid,status:'eq.accepted',
+    select:fallback.map(k=>k==='commission'?k:k==='assessment'?'assessment:form->assessment':k+':form->>'+k).join(',')
+  }):[];
+  const field=k=>sheet[k]??original?.[k];
+  const rating=raw=>{
+    if(!raw||!Array.isArray(raw.scores))return null;
+    // Document issuers, authenticity and free-form notes are private.
+    const {scores,x,y,marks}=globalThis.PPKQualificationData.normalize(raw);
+    return {scores,x,y,marks};
+  };
+  const portrait=field('portrait'),appearance=field('appearance');
+  return result({id,portrait:enrollment.isImage(portrait)?portrait:'',
+    appearance:typeof appearance==='string'?appearance.trim().slice(0,4000):'',
+    assessment:rating(field('assessment')),commission:rating(field('commission'))});
+}
 async function evoList(repo, session) {
   const uid=session?.uid;
   const [roster,[own]] = await Promise.all([
@@ -1510,6 +1543,7 @@ async function route(repo, request) {
   if (!write && request.method !== 'GET') fail(405,'Метод недоступен.');
   if (path === '/login' && write) return login(repo,request,await jsonBody(request));
   if (path === '/evo/shelf' && !write) return evoShelf(repo);
+  if (path === '/evo/crew' && !write) return crewCard(repo,url.searchParams.get('id'));
   if (path === '/evo/edition' && !write) return edition(repo,url.searchParams,false);
   if (path === '/archive' && !write) return archiveList(repo,false);
   if (!write && path==='/enrollment/config') return result(await enrollmentConfig(repo));

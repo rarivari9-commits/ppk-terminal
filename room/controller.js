@@ -126,7 +126,7 @@
   }
   const ui=window.PPKEvoDisplay.panel,projector=window.PPKEvoProjection;
   let dockTimer=0,monitorTimer=0,dockUser=null,visibleDock=false;
-  const sourceURL=()=>new URL(window.PPK_EVO_URL||'../evo-5/index.html?v=perf1',location.href);
+  const sourceURL=()=>new URL(window.PPK_EVO_URL||'../evo-5/index.html?v=card1',location.href);
   function releaseEvo(){
     projector.attach(null);showingStandby=false;dockedEvo?.remove();dockedEvo=null;
     visibleDock=false;ui.jobs=0;PPKEvoDisplay.show();

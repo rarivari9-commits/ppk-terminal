@@ -39,10 +39,15 @@ async function fixture() {
     async select(name,query,all) {
       let rows=data[name];
       if (name==='evo_roster') {
-        rows=data.evo_characters.filter(row=>row.accepted && data.accounts.some(a=>a.id===row.uid && a.active))
+        rows=data.evo_characters.filter(row=>row.accepted && !row.removed && data.accounts.some(a=>a.id===row.uid && a.active && !a.removed))
           .map(({id,profile:p})=>({id,name:p.name,callsign:p.callSign,race:p.race,role:p.role}));
       }
-      const result=rows.filter(row=>match(row,query));
+      let result=rows.filter(row=>match(row,query));
+      // The public card selects individual JSON fields using PostgREST aliases.
+      if(query.select?.includes('->'))result=result.map(row=>Object.fromEntries(query.select.split(',').map(col=>{
+        const [alias,path=alias]=col.split(':');
+        return [alias,path.split(/->>?/).reduce((item,key)=>item?.[key],row)??null];
+      })));
       return structuredClone(all ? result : result.slice(0,1));
     },
     async write(name,method,query,next) {
@@ -475,6 +480,38 @@ test('a live inventory lock does not weaken the no-gear scenario at registration
   const full={...bag,items:[{...model.demo().items.find(i=>i.id==='pack')}]};
   assert.equal(model.validate(full),'');
   assert.match(model.validateStart(full,22000,{},true),/заблокирован/);
+});
+test('public crew card follows the roster and never exposes the underlying application',async()=>{
+  const {send,data}=await fixture(),app=sampleApplication(),id=crypto.randomUUID();
+  const path='evo/crew?id='+id;
+  const account=data.accounts[0];
+  const portrait='data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+  assert.ok(E.isImage(portrait));
+  app.form.portrait=portrait;
+  app.form.assessment.marks=['identity','health','unknown'];
+  app.form.assessment.documents={identity:{issuer:'secret',fake:true}};
+  data.applications.push(sampleApplication('pending'),app);
+  const sheet={id,uid:3,removed:false,accepted:true,profile:{...profile}};
+  data.evo_characters.push(sheet);
+  await send('evo/crew?id=3',null,null,404);
+  await send('evo/crew?id='+crypto.randomUUID(),null,null,404);
+  for(const [record,flag] of [[account,'active'],[account,'removed'],[sheet,'accepted'],[sheet,'removed']]){
+    record[flag]=!record[flag];await send(path,null,null,404);record[flag]=!record[flag];
+  }
+  const expected={id,appearance:app.form.appearance,portrait,
+    assessment:{scores:score(3).scores,x:-3,y:3,marks:['health','identity']},
+    commission:{scores:score(2).scores,x:-2,y:2,marks:[]}};
+  assert.deepEqual(await send(path),expected);
+  sheet.profile.fileEdits={portrait:'',commission:score(0),comment:'secret',discord:'fixture'};
+  sheet.profile.dossier={appearance:'Новый плащ',character:'Секрет'};
+  assert.deepEqual(await send(path,'other'),{...expected,portrait:'',appearance:'Новый плащ',
+    commission:{scores:score(0).scores,x:0,y:0,marks:[]}});
+  sheet.profile.dossier.appearance='';
+  sheet.profile.fileEdits={portrait:'https://example.test/a.jpg',assessment:{scores:[0,-10,11,null]},images:[portrait]};
+  app.status='revision';
+  assert.deepEqual(await send(path),{id,portrait:'',appearance:'',commission:null,
+    assessment:{scores:[0,-10,null,null,null,null,null,null],x:null,y:null,marks:[]}});
+  assert.doesNotMatch(JSON.stringify(await send('evo?view=terminal')),/portrait|appearance|commission|assessment/);
 });
 test('independent player and commission overrides are private, versioned and survive legacy edits',async()=>{
   const {send,data}=await fixture(),app=sampleApplication(),original=structuredClone(app);
